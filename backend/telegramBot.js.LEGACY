@@ -1,0 +1,127 @@
+import TelegramBot from 'node-telegram-bot-api';
+
+class SkynetTelegram {
+    constructor() {
+        this.token = process.env.TELEGRAM_BOT_TOKEN;
+        this.chatId = process.env.TELEGRAM_CHAT_ID;
+        
+        if (this.token && this.chatId) {
+            this.bot = new TelegramBot(this.token, { polling: true });
+            console.log("📱 [TELEGRAM] Enlace de telemetría y Comandos Armado.");
+            this.initCommands();
+        } else {
+            console.warn("⚠️ [TELEGRAM] Faltan credenciales en el .env. Telemetría desactivada.");
+        }
+    }
+
+    initCommands() {
+        this.bot.onText(/\/status/, (msg) => {
+            if (msg.chat.id.toString() !== this.chatId) return;
+            const config = global.warRoomConfig || { rsiTrigger: 30, trailingStopPct: 1.5, minVolume: 1000000 };
+            const positions = global.shadowState ? global.shadowState.positions.length : 0;
+            const reply = `🤖 <b>SKYNET STATUS</b>\n\n🎛️ <b>War Room Matrix:</b>\n├ RSI Trigger: ${config.rsiTrigger}\n├ Trailing Stop: ${config.trailingStopPct}%\n└ Min Volume: ${(config.minVolume / 1000000).toFixed(1)}M\n\n⚔️ <b>Posiciones Activas:</b> ${positions}`;
+            this.sendAlert(reply);
+        });
+
+        this.bot.onText(/\/rsi (.+)/, async (msg, match) => {
+            if (msg.chat.id.toString() !== this.chatId) return;
+            const val = parseFloat(match[1]);
+            if (val) await this.updateConfig({ rsiTrigger: val }, `RSI cambiado a ${val}`);
+        });
+
+        this.bot.onText(/\/trailing (.+)/, async (msg, match) => {
+            if (msg.chat.id.toString() !== this.chatId) return;
+            const val = parseFloat(match[1]);
+            if (val) await this.updateConfig({ trailingStopPct: val }, `Trailing Stop cambiado a ${val}%`);
+        });
+
+        this.bot.onText(/\/vol (.+)/, async (msg, match) => {
+            if (msg.chat.id.toString() !== this.chatId) return;
+            const val = parseFloat(match[1]) * 1000000;
+            if (val) await this.updateConfig({ minVolume: val }, `Min Volumen cambiado a ${match[1]}M`);
+        });
+
+        this.bot.onText(/\/killswitch/, (msg) => {
+            if (msg.chat.id.toString() !== this.chatId) return;
+            // Logic handled separately or manually. We can add a webhook call or just mock it:
+            this.sendAlert(`⚠️ <b>ATENCIÓN:</b> El Killswitch global debe invocarse desde el HUD o añadiendo el endpoint.`);
+        });
+    }
+
+    async updateConfig(payload, successMsg) {
+        try {
+            await fetch('http://localhost:3001/api/config/update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            this.sendAlert(`✅ <b>Sinapsis Alterada:</b> ${successMsg}`);
+        } catch(e) {
+            this.sendAlert(`❌ <b>Error:</b> Falló la inyección sináptica.`);
+        }
+    }
+
+    async sendAlert(message) {
+        if (!this.bot) return;
+        try {
+            await this.bot.sendMessage(this.chatId, message, { parse_mode: 'HTML' });
+        } catch (error) {
+            console.error("[TELEGRAM ERROR] No se pudo enviar el mensaje:", error.message);
+        }
+    }
+
+    async sendTradeExecution(pair, side, amount, price, reason) {
+        const icon = side === 'BUY' ? '🟢' : '🔴';
+        const msg = `
+<b>${icon} EJECUCIÓN SKYNET: ${pair}</b>
+<b>Acción:</b> ${side}
+<b>Monto:</b> $${amount}
+<b>Precio:</b> $${price}
+<b>Motivo:</b> <i>${reason}</i>
+        `;
+        await this.sendAlert(msg);
+    }
+
+    async sendTradeOpenAlert(trade, currentBalance) {
+        const isLong = trade.side === 'buy';
+        const icon = isLong ? '🟢' : '🔴';
+        const type = isLong ? 'LONG' : 'SHORT';
+        const sl = trade.slPrice ? `$${trade.slPrice.toFixed(2)}` : 'OFF';
+        const tp = trade.tpPrice ? `$${trade.tpPrice.toFixed(2)}` : 'OFF';
+        
+        const msg = `
+${icon} <b>SKYNET ENTRY:</b> ${type} ${trade.symbol}
+
+📊 <b>Detalles:</b>
+├─ Entrada: $${trade.entryPrice.toFixed(2)}
+├─ SL: ${sl}
+├─ TP: ${tp}
+├─ Margen: $${(trade.margin || 0).toFixed(2)}
+└─ Balance: $${currentBalance.toFixed(2)}
+
+📝 <b>Motivo:</b> <i>${trade.reason || 'Estrategia Skynet 2.0'}</i>
+        `;
+        await this.sendAlert(msg);
+    }
+
+    async sendTradeCloseAlert(trade, currentBalance) {
+        const isProfit = trade.realizedPnL >= 0;
+        const icon = isProfit ? '✅' : '❌';
+        const pnlSign = isProfit ? '+' : '';
+        
+        const msg = `
+${icon} <b>SKYNET EXIT:</b> ${trade.symbol}
+
+💰 <b>PnL:</b> ${pnlSign}$${trade.realizedPnL.toFixed(2)} (${(trade.roe || 0).toFixed(2)}%)
+📊 <b>Detalles:</b>
+├─ Entrada: $${trade.entryPrice.toFixed(2)}
+├─ Salida: $${trade.execPrice.toFixed(2)}
+├─ Fee: $${trade.fee.toFixed(2)}
+├─ Motivo: ${trade.exitReason || 'MANUAL'}
+└─ Balance: $${currentBalance.toFixed(2)}
+        `;
+        await this.sendAlert(msg);
+    }
+}
+
+export default new SkynetTelegram();

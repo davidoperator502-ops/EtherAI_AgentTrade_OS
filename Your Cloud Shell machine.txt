@@ -1,0 +1,37 @@
+Your Cloud Shell machine comes with 5GB of storage for your home directory. Your Cloud Shell (machine and home directory) are located in: Germany Central (Frankfurt).
+You are using Cloud Shell in tenancy davidoperator421 as OCI local user davidoperator421@gmail.com
+
+Type `help` for more info.
+davidopera@cloudshell:~ (eu-frankfurt-1)$ mkdir -p ~/.ssh
+davidopera@cloudshell:~ (eu-frankfurt-1)$ cd ~/.ssh
+davidopera@cloudshell:.ssh (eu-frankfurt-1)$ ssh-keygen -b 2048 -t rsa -f etherai-key -N ""
+Generating public/private rsa key pair.
+Your identification has been saved in etherai-key.
+Your public key has been saved in etherai-key.pub.
+The key fingerprint is:
+SHA256:GnVXfgJnXOYv4y+wNZRscj23HhsukW86vF5pRp29Obg davidopera@b8b86b87f770
+The key's randomart image is:
++---[RSA 2048]----+
+|            ..+.o|
+|             *.o |
+|        . . ..ooo|
+|       . . .. *+B|
+|      . S    =+oB|
+|       o    .+=*+|
+|      .     .=*X+|
+|            .+*B.|
+|            .E*..|
++----[SHA256]-----+
+davidopera@cloudshell:.ssh (eu-frankfurt-1)$ ls
+etherai-key  etherai-key.pub
+davidopera@cloudshell:.ssh (eu-frankfurt-1)$ cat etherai-key.pub
+ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDpEkmbAD84/Hqn+pjglsvCUTeoJvJ6q4MTjOd/yCrnk8HeV/MkrDg+lJyAyfeMFsHJLnsd4MfrAxWmWrLHnMuMQDQtRRdrW6puqCDNZdAbXzUv7qqW7MChXuBMQq2rg46ItiSwBc6solkAfhe39SdBOD9hDJk6l5h3L8WiucdVsxKwJ1B9aec1JfyvsL+tbLCA3y+kMykwPmK54pfhg3fPAzM3fhDsW3YZT6a+zonMKhtg2w1J9bWHbz44SWmX7KBTJ/loa9vi6/lGXKLnG46+MLvOaOtJw5PWmmCQBq+ABP/aWEmbVIBmWMqeqmh/RJwpgDBHj85mNKFUgbksDIVp davidopera@b8b86b87f770
+davidopera@cloudshell:.ssh (eu-frankfurt-1)$ ssh -i ~/etherai-key opc@130.61.119.92
+Warning: Identity file /home/davidopera/etherai-key not accessible: No such file or directory.
+The authenticity of host '130.61.119.92 (130.61.119.92)' can't be established.
+ECDSA key fingerprint is SHA256:M23qDaW1O/UJwlt5wbMTfdk4IDiDrg/Z7I5tLDMvet0.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? 
+
+
+
+ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDpEkmbAD84/Hqn+pjglsvCUTeoJvJ6q4MTjOd/yCrnk8HeV/MkrDg+lJyAyfeMFsHJLnsd4MfrAxWmWrLHnMuMQDQtRRdrW6puqCDNZdAbXzUv7qqW7MChXuBMQq2rg46ItiSwBc6solkAfhe39SdBOD9hDJk6l5h3L8WiucdVsxKwJ1B9aec1JfyvsL+tbLCA3y+kMykwPmK54pfhg3fPAzM3fhDsW3YZT6a+zonMKhtg2w1J9bWHbz44SWmX7KBTJ/loa9vi6/lGXKLnG46+MLvOaOtJw5PWmmCQBq+ABP/aWEmbVIBmWMqeqmh/RJwpgDBHj85mNKFUgbksDIVp davidopera@b8b86b87f770

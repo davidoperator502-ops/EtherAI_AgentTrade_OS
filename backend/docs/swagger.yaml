@@ -1,0 +1,243 @@
+/**
+ * Fleet Command API - Swagger Documentation
+ * EtherAI AgentTrade OS - V89.1
+ * 
+ * Endpoints disponibles para la gestión de Fleet Command
+ */
+
+export const fleetSwagger = {
+  openapi: '3.0.0',
+  info: {
+    title: 'Fleet Command API',
+    description: `
+## 🎛️ Fleet Command Ultimate V89.1
+
+Sistema de control de múltiples flotas con gestión de riesgo adaptativa.
+
+### Características:
+- ✅ Control de capital y activos
+- ✅ Modos de riesgo (Conservative/Balanced/Aggressive)
+- ✅ Perfiles guardados con persistencia
+- ✅ Historial de cambios
+- ✅ Métricas por modo
+- ✅ Backtest histórico
+- ✅ Alertas de mercado
+- ✅ Compartir perfiles
+- ✅ Reportes diarios
+    `,
+    version: '89.1.0',
+    contact: {
+      name: 'EtherAI Support',
+      email: 'davicho@example.com'
+    }
+  },
+  servers: [
+    {
+      url: 'http://localhost:3001',
+      description: 'Development Server'
+    },
+    {
+      url: 'https://api.davicho.live',
+      description: 'Production Server'
+    }
+  ],
+  tags: [
+    { name: 'Fleet Config', description: 'Gestión de configuración de flota' },
+    { name: 'Fleet Profiles', description: 'Perfiles de configuración' },
+    { name: 'Fleet Metrics', description: 'Métricas y estadísticas' },
+    { name: 'Fleet Analysis', description: 'Análisis y backtest' },
+    { name: 'Public', description: 'Endpoints públicos (sin auth)' }
+  ],
+  paths: {
+    '/api/admin/fleet/config': {
+      get: {
+        tags: ['Fleet Config'],
+        summary: 'Obtener configuración actual',
+        responses: {
+          '200': {
+            description: 'Configuración actual',
+            content: {
+              'application/json': {
+                example: {
+                  success: true,
+                  config: {
+                    activeCapital: 1000,
+                    activeSymbols: ['BTCUSDT', 'ETHUSDT'],
+                    mode: 'Balanced',
+                    isRunning: true,
+                    lastUpdated: 1774441979033
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      post: {
+        tags: ['Fleet Config'],
+        summary: 'Actualizar configuración',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  capital: { type: 'number', description: 'Capital en USD' },
+                  symbols: { type: 'array', items: { type: 'string' }, description: 'Símbolos' },
+                  mode: { type: 'string', enum: ['Conservative', 'Balanced', 'Aggressive'] },
+                  isRunning: { type: 'boolean' }
+                }
+              },
+              example: {
+                capital: 5000,
+                symbols: ['BTCUSDT', 'ETHUSDT'],
+                mode: 'Aggressive',
+                isRunning: true
+              }
+            }
+          }
+        },
+        responses: {
+          '200': { description: 'Configuración actualizada' },
+          '400': { description: 'Error de validación' }
+        }
+      }
+    },
+    '/api/admin/fleet/profiles': {
+      get: {
+        tags: ['Fleet Profiles'],
+        summary: 'Listar todos los perfiles'
+      },
+      post: {
+        tags: ['Fleet Profiles'],
+        summary: 'Crear nuevo perfil',
+        requestBody: {
+          content: {
+            'application/json': {
+              example: {
+                name: 'Mi Perfil',
+                profile: {
+                  activeCapital: 1000,
+                  activeSymbols: ['BTCUSDT'],
+                  mode: 'Balanced',
+                  isRunning: true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    '/api/admin/fleet/profiles/{name}': {
+      delete: {
+        tags: ['Fleet Profiles'],
+        summary: 'Eliminar perfil',
+        parameters: [
+          { name: 'name', in: 'path', required: true, schema: { type: 'string' } }
+        ]
+      }
+    },
+    '/api/admin/fleet/profiles/{name}/apply': {
+      post: {
+        tags: ['Fleet Profiles'],
+        summary: 'Aplicar perfil'
+      }
+    },
+    '/api/admin/fleet/history': {
+      get: {
+        tags: ['Fleet Config'],
+        summary: 'Obtener historial de cambios'
+      }
+    },
+    '/api/admin/fleet/metrics': {
+      get: {
+        tags: ['Fleet Metrics'],
+        summary: 'Obtener métricas por modo',
+        responses: {
+          '200': {
+            content: {
+              'application/json': {
+                example: {
+                  success: true,
+                  metrics: {
+                    modeStats: {
+                      Conservative: { trades: 0, pnl: 0 },
+                      Balanced: { trades: 10, pnl: -0.007 },
+                      Aggressive: { trades: 0, pnl: 0 }
+                    },
+                    winRates: { Balanced: '20.0' },
+                    activePositions: 0,
+                    balance: 10000000.33
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    '/api/admin/fleet/backtest': {
+      get: {
+        tags: ['Fleet Analysis'],
+        summary: 'Ejecutar backtest histórico',
+        parameters: [
+          { name: 'days', in: 'query', schema: { type: 'number', default: 30 } },
+          { name: 'mode', in: 'query', schema: { type: 'string', enum: ['Conservative', 'Balanced', 'Aggressive'] } }
+        ]
+      }
+    },
+    '/api/admin/fleet/export': {
+      post: {
+        tags: ['Fleet Profiles'],
+        summary: 'Exportar configuración completa'
+      }
+    },
+    '/api/admin/fleet/import': {
+      post: {
+        tags: ['Fleet Profiles'],
+        summary: 'Importar perfiles'
+      }
+    },
+    '/api/admin/fleet/profiles/{name}/share': {
+      get: {
+        tags: ['Fleet Profiles'],
+        summary: 'Generar código para compartir perfil'
+      }
+    },
+    '/api/admin/fleet/report/daily': {
+      post: {
+        tags: ['Fleet Metrics'],
+        summary: 'Generar reporte diario',
+        requestBody: {
+          content: {
+            'application/json': {
+              example: { sendEmail: false }
+            }
+          }
+        }
+      }
+    },
+    '/api/admin/fleet/market-alert': {
+      get: {
+        tags: ['Fleet Analysis'],
+        summary: 'Obtener alertas de mercado'
+      }
+    },
+    '/api/fleet/public/status': {
+      get: {
+        tags: ['Public'],
+        summary: 'Estado público (sin auth)',
+        description: 'Información básica sin necesidad de autenticación'
+      }
+    },
+    '/api/fleet/public/metrics': {
+      get: {
+        tags: ['Public'],
+        summary: 'Métricas públicas (sin auth)'
+      }
+    }
+  }
+};
+
+export default fleetSwagger;

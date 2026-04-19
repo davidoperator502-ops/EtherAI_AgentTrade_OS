@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: etherai-redis
+    command: redis-server --appendonly no --save "" --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - etherai-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  redis-cluster:
+    image: redis:7-alpine
+    container_name: etherai-redis-cluster
+    command: >
+      redis-server
+      --cluster-enabled yes
+      --cluster-config-file nodes.conf
+      --cluster-node-timeout 5000
+      --appendonly no
+      --save ""
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    ports:
+      - "7001-7006:7001-7006"
+    volumes:
+      - redis-cluster-data:/data
+    networks:
+      - etherai-network
+
+volumes:
+  redis-data:
+  redis-cluster-data:
+
+networks:
+  etherai-network:
+    driver: bridge

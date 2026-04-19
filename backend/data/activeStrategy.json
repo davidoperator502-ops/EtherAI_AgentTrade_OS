@@ -1,0 +1,11 @@
+{
+  "version": 1775076692662,
+  "emaShort": 7,
+  "emaLong": 50,
+  "rsiBuyThreshold": 30,
+  "rsiSellThreshold": 65,
+  "slPercent": 0.005,
+  "tpPercent": 0.03,
+  "tradeSize": 0.001,
+  "enabled": true
+}

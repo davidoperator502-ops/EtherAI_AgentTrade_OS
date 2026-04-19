@@ -1,0 +1,17 @@
+node_modules
+.env
+.env.local
+.git
+.gitignore
+*.log
+*.md
+dist
+build
+coverage
+.vscode
+.idea
+*.test.js
+*.spec.js
+docker-compose.yml
+Dockerfile*
+setup-cloud.sh

@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1774493347532,
+    "timestamp": "2026-03-26T02:49:07.532Z",
+    "activeCapital": 100,
+    "activeSymbols": [
+      "BTCUSDT"
+    ],
+    "mode": "Balanced",
+    "isRunning": true
+  },
+  {
+    "id": 1774488148636,
+    "timestamp": "2026-03-26T01:22:28.636Z",
+    "activeCapital": 100,
+    "activeSymbols": [
+      "BTCUSDT"
+    ],
+    "mode": "Balanced",
+    "isRunning": true
+  },
+  {
+    "id": 1774451620657,
+    "timestamp": "2026-03-25T15:13:40.657Z",
+    "activeCapital": 100,
+    "activeSymbols": [
+      "BTCUSDT"
+    ],
+    "mode": "Balanced",
+    "isRunning": true
+  },
+  {
+    "id": 1774446684901,
+    "timestamp": "2026-03-25T13:51:24.901Z",
+    "activeCapital": 100,
+    "activeSymbols": [
+      "BTCUSDT"
+    ],
+    "mode": "Balanced",
+    "isRunning": true
+  }
+]

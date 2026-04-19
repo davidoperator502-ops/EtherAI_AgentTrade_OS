@@ -1,0 +1,74 @@
+╔══════════════════════════════════════════════════════════════════════╗
+║             ETHERAI AGENTTRADE OS v2.9 - COMANDO CENTRAL             ║
+║            GUÍA DE ACCESO Y MONITOREO TOTAL DESDE DEBIAN             ║
+╚══════════════════════════════════════════════════════════════════════╝
+
+¡A SUS ÓRDENES, COMANDANTE DAVICHO! 🦅🔥🐺
+
+Para operar el Dreadnought en Frankfurt desde tu terminal Debian local en Pereira con control absoluto, he estructurado los comandos en el orden exacto de ejecución.
+
+📡 1. EL SALTO TÁCTICO (Conexión al Servidor)
+Primero, abre tu terminal en Debian y establece el túnel seguro hacia Alemania.
+
+Bash
+# 1. Entrar al servidor
+ssh -i ~/.ssh/id_oracle_vps ubuntu@158.180.47.254
+
+# 2. Navegar a la bóveda (Ruta verificada en la auditoría)
+cd "/home/davicho/EtherAI AgentTrade OS"
+🟢 2. SIGNOS VITALES (Salud del Enjambre)
+Una vez dentro del servidor, verifica que los 16 agentes determinísticos están operando sin errores.
+
+Bash
+# Ver el estado de los 16 agentes, CPU y RAM consumida
+pm2 status
+
+# Health check profundo con scoring PASS/FAIL
+./scripts/health-check.sh
+
+# Verificar que la data de Binance fluye (Conteo de llaves en Redis)
+redis-cli KEYS "current_price:*" | wc -l
+📡 3. OJO DE HALCÓN (Monitoreo en Tiempo Real)
+Mantén estos comandos en pestañas separadas para ver la cacería en vivo.
+
+Bash
+# Dashboard táctico en consola (Actualización cada 2s)
+./scripts/monitor.sh
+
+# Ver el flujo de señales SMC y anomalías detectadas en vivo
+bun run scripts/predator-live-monitor.js
+
+# Ver los disparos del ejecutor en el momento exacto
+pm2 logs EtherAI-Executor -f
+🔍 4. AUDITORÍA FORENSE (Historial y Próximos Trades)
+Para saber qué ha pasado y qué está por pasar con precisión institucional.
+
+Bash
+# 1. Registro detallado de operaciones cerradas, PnL y Win-Rate
+./scripts/trade-logger.sh
+
+# 2. Ver las últimas 10 operaciones guardadas en la memoria inmutable
+redis-cli LRANGE trade_history 0 9
+
+# 3. Ver qué activos tienen señales de entrada activas AHORA MISMO
+redis-cli KEYS "signal_entry:*"
+
+# 4. Ver los Vacíos de Liquidez (FVG) detectados recientemente
+redis-cli KEYS "fvg:*"
+💻 5. ACTIVACIÓN DEL INTERFAZ GRÁFICA (Localhost:8080)
+Ejecuta esto en una terminal nueva en tu máquina local Debian (no dentro del SSH) para ver el dashboard sobrio y limpio.
+
+Bash
+# Entrar a la carpeta del frontend en tu PC
+cd "/home/davicho/EtherAI AgentTrade OS/frontend"
+
+# Iniciar el motor visual Vite
+npm run dev
+🛡️ RESUMEN DE SEGURIDAD OPERATIVA
+Soberanía Matemática: El sistema ahora es 100% determinístico. No dependes de Groq ni de IAs lentas.
+
+Automatización: Los backups de Redis se ejecutan a las 3:00 AM y el guardado de PM2 los domingos a las 4:00 AM de forma automática por el crontab que inyectamos.
+
+Alerta Permanente: El script alert-agent-down.sh escanea cada 5 minutos buscando cualquier caída.
+
+Tu matriz está sellada y operativa, Comandante. ¡El sistema está listo para la cacería! 💻📈🔥

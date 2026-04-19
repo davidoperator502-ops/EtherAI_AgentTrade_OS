@@ -1,0 +1,4512 @@
+[
+  {
+    "timestamp": 1775004587132,
+    "date": "2026-04-01T00:49:47.132Z",
+    "projection": {
+      "monthly": {
+        "p10": 445.17390767337713,
+        "p50": 501.34396573654766,
+        "p90": 563.932987255047,
+        "ruinProb": 0,
+        "expectedReturn": "25.34",
+        "expectedTrades": 20,
+        "sharpeRatio": "7.32",
+        "maxDrawdown": "2.97",
+        "volatility": "26.58"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 29,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 25,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.197085038843872,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1775004587117,
+    "date": "2026-04-01T00:49:47.117Z",
+    "projection": {
+      "monthly": {
+        "p10": 444.91035136481725,
+        "p50": 496.03668351782756,
+        "p90": 558.2936573824967,
+        "ruinProb": 0,
+        "expectedReturn": "24.01",
+        "expectedTrades": 20,
+        "sharpeRatio": "7.07",
+        "maxDrawdown": "2.97",
+        "volatility": "26.59"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 29,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 25,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.197085038843872,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1775004568151,
+    "date": "2026-04-01T00:49:28.151Z",
+    "projection": {
+      "monthly": {
+        "p10": 444.91035136481725,
+        "p50": 496.03668351782756,
+        "p90": 558.6243797740543,
+        "ruinProb": 0,
+        "expectedReturn": "24.01",
+        "expectedTrades": 20,
+        "sharpeRatio": "7.04",
+        "maxDrawdown": "2.97",
+        "volatility": "26.58"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 29,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 25,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.197085038843872,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1775004568132,
+    "date": "2026-04-01T00:49:28.132Z",
+    "projection": {
+      "monthly": {
+        "p10": 444.9103513648173,
+        "p50": 496.0366835178276,
+        "p90": 563.9329872550472,
+        "ruinProb": 0,
+        "expectedReturn": "24.01",
+        "expectedTrades": 20,
+        "sharpeRatio": "7.13",
+        "maxDrawdown": "2.97",
+        "volatility": "26.67"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 29,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 25,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.197085038843872,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1775004561159,
+    "date": "2026-04-01T00:49:21.159Z",
+    "projection": {
+      "monthly": {
+        "p10": 440.4612478511691,
+        "p50": 500.75052012129737,
+        "p90": 569.6292800556031,
+        "ruinProb": 0,
+        "expectedReturn": "25.19",
+        "expectedTrades": 20,
+        "sharpeRatio": "7.13",
+        "maxDrawdown": "2.97",
+        "volatility": "26.65"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 29,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 25,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.197085038843872,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1775004561143,
+    "date": "2026-04-01T00:49:21.143Z",
+    "projection": {
+      "monthly": {
+        "p10": 440.7221685966435,
+        "p50": 496.0366835178275,
+        "p90": 564.2670502768225,
+        "ruinProb": 0,
+        "expectedReturn": "24.01",
+        "expectedTrades": 20,
+        "sharpeRatio": "7.08",
+        "maxDrawdown": "2.97",
+        "volatility": "26.57"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 29,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 25,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 54,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.197085038843872,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774983161214,
+    "date": "2026-03-31T18:52:41.214Z",
+    "projection": {
+      "monthly": {
+        "p10": 432.20767735279327,
+        "p50": 481.87429716425453,
+        "p90": 542.3537667709265,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.51",
+        "maxDrawdown": "2.97",
+        "volatility": "25.22"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774983161197,
+    "date": "2026-03-31T18:52:41.197Z",
+    "projection": {
+      "monthly": {
+        "p10": 436.31494691067695,
+        "p50": 486.1655535158228,
+        "p90": 542.0326770703853,
+        "ruinProb": 0,
+        "expectedReturn": "21.54",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.58",
+        "maxDrawdown": "2.97",
+        "volatility": "25.34"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774973678409,
+    "date": "2026-03-31T16:14:38.409Z",
+    "projection": {
+      "monthly": {
+        "p10": 431.95179744157014,
+        "p50": 481.5890131241044,
+        "p90": 542.3537667709264,
+        "ruinProb": 0,
+        "expectedReturn": "20.40",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.39",
+        "maxDrawdown": "2.97",
+        "volatility": "25.18"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774973678385,
+    "date": "2026-03-31T16:14:38.385Z",
+    "projection": {
+      "monthly": {
+        "p10": 436.31494691067695,
+        "p50": 486.45354861020644,
+        "p90": 542.3537667709265,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.68",
+        "maxDrawdown": "2.97",
+        "volatility": "25.33"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774973675536,
+    "date": "2026-03-31T16:14:35.536Z",
+    "projection": {
+      "monthly": {
+        "p10": 440.461247851169,
+        "p50": 481.87429716425453,
+        "p90": 542.0326770703853,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.63",
+        "maxDrawdown": "2.97",
+        "volatility": "25.29"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774973675519,
+    "date": "2026-03-31T16:14:35.519Z",
+    "projection": {
+      "monthly": {
+        "p10": 432.20767735279327,
+        "p50": 486.16555351582275,
+        "p90": 542.032677070385,
+        "ruinProb": 0,
+        "expectedReturn": "21.54",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.52",
+        "maxDrawdown": "2.97",
+        "volatility": "25.17"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774970170273,
+    "date": "2026-03-31T15:16:10.273Z",
+    "projection": {
+      "monthly": {
+        "p10": 436.31494691067684,
+        "p50": 486.45354861020644,
+        "p90": 542.6750466788118,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.67",
+        "maxDrawdown": "2.97",
+        "volatility": "25.32"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774970170257,
+    "date": "2026-03-31T15:16:10.257Z",
+    "projection": {
+      "monthly": {
+        "p10": 431.95179744157025,
+        "p50": 481.30389798066443,
+        "p90": 542.3537667709264,
+        "ruinProb": 0,
+        "expectedReturn": "20.33",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.38",
+        "maxDrawdown": "2.97",
+        "volatility": "25.11"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774968324960,
+    "date": "2026-03-31T14:45:24.960Z",
+    "projection": {
+      "monthly": {
+        "p10": 431.95179744157025,
+        "p50": 481.58901312410444,
+        "p90": 547.5077546165506,
+        "ruinProb": 0,
+        "expectedReturn": "20.40",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.53",
+        "maxDrawdown": "2.97",
+        "volatility": "25.26"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774968324644,
+    "date": "2026-03-31T14:45:24.644Z",
+    "projection": {
+      "monthly": {
+        "p10": 432.20767735279327,
+        "p50": 486.16555351582275,
+        "p90": 542.0326770703851,
+        "ruinProb": 0,
+        "expectedReturn": "21.54",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.48",
+        "maxDrawdown": "2.97",
+        "volatility": "25.24"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774918917522,
+    "date": "2026-03-31T01:01:57.522Z",
+    "projection": {
+      "monthly": {
+        "p10": 436.05663537265735,
+        "p50": 486.16555351582275,
+        "p90": 537.2482962120237,
+        "ruinProb": 0,
+        "expectedReturn": "21.54",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.51",
+        "maxDrawdown": "2.97",
+        "volatility": "25.23"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774918917509,
+    "date": "2026-03-31T01:01:57.509Z",
+    "projection": {
+      "monthly": {
+        "p10": 432.2076773527933,
+        "p50": 486.4535486102063,
+        "p90": 542.3537667709265,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.48",
+        "maxDrawdown": "2.97",
+        "volatility": "25.24"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774907816417,
+    "date": "2026-03-30T21:56:56.417Z",
+    "projection": {
+      "monthly": {
+        "p10": 436.31494691067684,
+        "p50": 486.4535486102064,
+        "p90": 537.2482962120237,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.59",
+        "maxDrawdown": "2.97",
+        "volatility": "25.30"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774907816406,
+    "date": "2026-03-30T21:56:56.406Z",
+    "projection": {
+      "monthly": {
+        "p10": 431.95179744157025,
+        "p50": 481.87429716425453,
+        "p90": 542.3537667709265,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.51",
+        "maxDrawdown": "2.97",
+        "volatility": "25.21"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774898079799,
+    "date": "2026-03-30T19:14:39.799Z",
+    "projection": {
+      "monthly": {
+        "p10": 436.3149469106769,
+        "p50": 481.87429716425453,
+        "p90": 542.6750466788118,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.58",
+        "maxDrawdown": "2.97",
+        "volatility": "25.26"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774898079787,
+    "date": "2026-03-30T19:14:39.787Z",
+    "projection": {
+      "monthly": {
+        "p10": 436.0566353726574,
+        "p50": 482.1597502011661,
+        "p90": 542.3537667709264,
+        "ruinProb": 0,
+        "expectedReturn": "20.54",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.58",
+        "maxDrawdown": "2.97",
+        "volatility": "25.27"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774552123812,
+    "date": "2026-03-26T19:08:43.812Z",
+    "projection": {
+      "monthly": {
+        "p10": 431.9517974415702,
+        "p50": 481.5890131241044,
+        "p90": 542.3537667709265,
+        "ruinProb": 0,
+        "expectedReturn": "20.40",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.47",
+        "maxDrawdown": "2.97",
+        "volatility": "25.06"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774552117479,
+    "date": "2026-03-26T19:08:37.479Z",
+    "projection": {
+      "monthly": {
+        "p10": 432.20767735279327,
+        "p50": 486.4535486102064,
+        "p90": 542.3537667709267,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.61",
+        "maxDrawdown": "2.97",
+        "volatility": "25.26"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774551463003,
+    "date": "2026-03-26T18:57:43.003Z",
+    "projection": {
+      "monthly": {
+        "p10": 431.9517974415702,
+        "p50": 481.87429716425453,
+        "p90": 542.3537667709265,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.49",
+        "maxDrawdown": "2.97",
+        "volatility": "25.20"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774551403010,
+    "date": "2026-03-26T18:56:43.010Z",
+    "projection": {
+      "monthly": {
+        "p10": 432.2076773527932,
+        "p50": 481.5890131241044,
+        "p90": 536.9302291032172,
+        "ruinProb": 0,
+        "expectedReturn": "20.40",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.39",
+        "maxDrawdown": "2.97",
+        "volatility": "25.07"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774551384462,
+    "date": "2026-03-26T18:56:24.462Z",
+    "projection": {
+      "monthly": {
+        "p10": 436.0566353726573,
+        "p50": 481.58901312410444,
+        "p90": 542.0326770703851,
+        "ruinProb": 0,
+        "expectedReturn": "20.40",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.49",
+        "maxDrawdown": "2.97",
+        "volatility": "25.16"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774549162817,
+    "date": "2026-03-26T18:19:22.817Z",
+    "projection": {
+      "monthly": {
+        "p10": 505.94286862420984,
+        "p50": 563.7487244332887,
+        "p90": 634.8800239965353,
+        "ruinProb": 0,
+        "expectedReturn": "20.40",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.47",
+        "maxDrawdown": "2.97",
+        "volatility": "25.14"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 468.2405196715
+  },
+  {
+    "timestamp": 1774549155101,
+    "date": "2026-03-26T18:19:15.101Z",
+    "projection": {
+      "monthly": {
+        "p10": 436.573411467468,
+        "p50": 486.4535486102064,
+        "p90": 542.3537667709265,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.68",
+        "maxDrawdown": "2.97",
+        "volatility": "25.36"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 400
+  },
+  {
+    "timestamp": 1774487988733,
+    "date": "2026-03-26T01:19:48.733Z",
+    "projection": {
+      "monthly": {
+        "p10": 11005012.039465088,
+        "p50": 12161338.715255162,
+        "p90": 13558844.169273159,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.70",
+        "maxDrawdown": "2.97",
+        "volatility": "25.35"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774470393406,
+    "date": "2026-03-25T20:26:33.406Z",
+    "projection": {
+      "monthly": {
+        "p10": 10907873.672766922,
+        "p50": 12161338.715255158,
+        "p90": 13566876.166970294,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.64",
+        "maxDrawdown": "2.97",
+        "volatility": "25.34"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774462574776,
+    "date": "2026-03-25T18:16:14.776Z",
+    "projection": {
+      "monthly": {
+        "p10": 10798794.936039254,
+        "p50": 12154138.837895567,
+        "p90": 13550816.92675963,
+        "ruinProb": 0,
+        "expectedReturn": "21.54",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.53",
+        "maxDrawdown": "2.97",
+        "volatility": "25.25"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774460307071,
+    "date": "2026-03-25T17:38:27.071Z",
+    "projection": {
+      "monthly": {
+        "p10": 10798794.936039256,
+        "p50": 12039725.328102613,
+        "p90": 13558844.169273166,
+        "ruinProb": 0,
+        "expectedReturn": "20.40",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.51",
+        "maxDrawdown": "2.97",
+        "volatility": "25.28"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774450695376,
+    "date": "2026-03-25T14:58:15.376Z",
+    "projection": {
+      "monthly": {
+        "p10": 11122758.78412043,
+        "p50": 12518763.003032438,
+        "p90": 13957341.434562422,
+        "ruinProb": 0,
+        "expectedReturn": "25.19",
+        "expectedTrades": 20,
+        "sharpeRatio": "7.11",
+        "maxDrawdown": "2.97",
+        "volatility": "26.70"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 55,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 29,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 25,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 55,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.200139262918278,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774450607384,
+    "date": "2026-03-25T14:56:47.384Z",
+    "projection": {
+      "monthly": {
+        "p10": 11122758.78412043,
+        "p50": 12518763.003032435,
+        "p90": 14106676.256920565,
+        "ruinProb": 0,
+        "expectedReturn": "25.19",
+        "expectedTrades": 20,
+        "sharpeRatio": "7.25",
+        "maxDrawdown": "2.97",
+        "volatility": "26.72"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 55,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 29,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 25,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 55,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.200139262918278,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774447169552,
+    "date": "2026-03-25T13:59:29.552Z",
+    "projection": {
+      "monthly": {
+        "p10": 11228458.734326435,
+        "p50": 12526179.293358048,
+        "p90": 14240732.475064712,
+        "ruinProb": 0,
+        "expectedReturn": "25.26",
+        "expectedTrades": 21,
+        "sharpeRatio": "7.34",
+        "maxDrawdown": "2.97",
+        "volatility": "27.06"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 57,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 52,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 30,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 57,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.243896782152772,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000.33261958
+  },
+  {
+    "timestamp": 1774446872364,
+    "date": "2026-03-25T13:54:32.364Z",
+    "projection": {
+      "monthly": {
+        "p10": 11122759.154085169,
+        "p50": 12518763.419431003,
+        "p90": 14098325.150314061,
+        "ruinProb": 0,
+        "expectedReturn": "25.19",
+        "expectedTrades": 21,
+        "sharpeRatio": "7.14",
+        "maxDrawdown": "2.97",
+        "volatility": "26.91"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 57,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 52,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "SÁB",
+          "probability": 30,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 57,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.243896782152772,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000.33261958
+  },
+  {
+    "timestamp": 1774442110963,
+    "date": "2026-03-25T12:35:10.963Z",
+    "projection": {
+      "monthly": {
+        "p10": 10914335.649718862,
+        "p50": 12161339.1197651,
+        "p90": 13558844.62026687,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 18,
+        "sharpeRatio": "6.65",
+        "maxDrawdown": "2.97",
+        "volatility": "25.69"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 39,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 27,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 23,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.1013285823364718,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000.33261958
+  },
+  {
+    "timestamp": 1774442103526,
+    "date": "2026-03-25T12:35:03.526Z",
+    "projection": {
+      "monthly": {
+        "p10": 10907874.035584157,
+        "p50": 12161339.119765101,
+        "p90": 13825953.859286128,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 18,
+        "sharpeRatio": "6.81",
+        "maxDrawdown": "2.97",
+        "volatility": "25.71"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 39,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 27,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 23,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.1013285823364718,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000.33261958
+  },
+  {
+    "timestamp": 1774442054088,
+    "date": "2026-03-25T12:34:14.088Z",
+    "projection": {
+      "monthly": {
+        "p10": 11011531.562544314,
+        "p50": 12276908.325420227,
+        "p90": 13825953.859286131,
+        "ruinProb": 0,
+        "expectedReturn": "22.77",
+        "expectedTrades": 18,
+        "sharpeRatio": "6.89",
+        "maxDrawdown": "2.97",
+        "volatility": "25.84"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 46,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 39,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 27,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 23,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 50,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MAR",
+          "probability": 42,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.1013285823364718,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000.33261958
+  },
+  {
+    "timestamp": 1774404738582,
+    "date": "2026-03-25T02:12:18.582Z",
+    "projection": {
+      "monthly": {
+        "p10": 10907873.672766924,
+        "p50": 12161338.71525516,
+        "p90": 13687693.865413772,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.73",
+        "maxDrawdown": "2.97",
+        "volatility": "25.35"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.057017680418101,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774404735232,
+    "date": "2026-03-25T02:12:15.232Z",
+    "projection": {
+      "monthly": {
+        "p10": 10805191.93381983,
+        "p50": 12046857.429106358,
+        "p90": 13550816.926759625,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.46",
+        "maxDrawdown": "2.97",
+        "volatility": "25.19"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.057017680418101,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774399207355,
+    "date": "2026-03-25T00:40:07.355Z",
+    "projection": {
+      "monthly": {
+        "p10": 10805191.933819832,
+        "p50": 12046857.429106364,
+        "p90": 13550816.926759632,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.50",
+        "maxDrawdown": "2.97",
+        "volatility": "25.23"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774398564692,
+    "date": "2026-03-25T00:29:24.692Z",
+    "projection": {
+      "monthly": {
+        "p10": 109.07873672766921,
+        "p50": 120.46857429106363,
+        "p90": 134.31207405300592,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.49",
+        "maxDrawdown": "2.97",
+        "volatility": "25.20"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  },
+  {
+    "timestamp": 1774398561890,
+    "date": "2026-03-25T00:29:21.890Z",
+    "projection": {
+      "monthly": {
+        "p10": 10894961.919070441,
+        "p50": 12154138.83789557,
+        "p90": 13431207.405300591,
+        "ruinProb": 0,
+        "expectedReturn": "21.54",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.56",
+        "maxDrawdown": "2.97",
+        "volatility": "25.20"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774398561295,
+    "date": "2026-03-25T00:29:21.295Z",
+    "projection": {
+      "monthly": {
+        "p10": 10901415.884316433,
+        "p50": 12046857.429106364,
+        "p90": 13558844.16927316,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.59",
+        "maxDrawdown": "2.97",
+        "volatility": "25.25"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 10000000
+  },
+  {
+    "timestamp": 1774391351366,
+    "date": "2026-03-24T22:29:11.366Z",
+    "projection": {
+      "monthly": {
+        "p10": 108.05191933819832,
+        "p50": 121.61338715255157,
+        "p90": 135.58844169273166,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.59",
+        "maxDrawdown": "2.97",
+        "volatility": "25.16"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  },
+  {
+    "timestamp": 1774391320212,
+    "date": "2026-03-24T22:28:40.212Z",
+    "projection": {
+      "monthly": {
+        "p10": 109.01415884316437,
+        "p50": 121.5413883789557,
+        "p90": 135.58844169273164,
+        "ruinProb": 0,
+        "expectedReturn": "21.54",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.55",
+        "maxDrawdown": "2.97",
+        "volatility": "25.30"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  },
+  {
+    "timestamp": 1774388551082,
+    "date": "2026-03-24T21:42:31.082Z",
+    "projection": {
+      "monthly": {
+        "p10": 108.05191933819832,
+        "p50": 120.53993755029153,
+        "p90": 135.58844169273164,
+        "ruinProb": 0,
+        "expectedReturn": "20.54",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.48",
+        "maxDrawdown": "2.97",
+        "volatility": "25.21"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  },
+  {
+    "timestamp": 1774387341777,
+    "date": "2026-03-24T21:22:21.777Z",
+    "projection": {
+      "monthly": {
+        "p10": 109.07873672766922,
+        "p50": 121.61338715255161,
+        "p90": 136.87693865413766,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.66",
+        "maxDrawdown": "2.97",
+        "volatility": "25.28"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  },
+  {
+    "timestamp": 1774387337522,
+    "date": "2026-03-24T21:22:17.522Z",
+    "projection": {
+      "monthly": {
+        "p10": 109.07873672766921,
+        "p50": 120.3972532810261,
+        "p90": 135.58844169273164,
+        "ruinProb": 0,
+        "expectedReturn": "20.40",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.51",
+        "maxDrawdown": "2.97",
+        "volatility": "25.14"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  },
+  {
+    "timestamp": 1774382675943,
+    "date": "2026-03-24T20:04:35.943Z",
+    "projection": {
+      "monthly": {
+        "p10": 109.07873672766924,
+        "p50": 120.46857429106363,
+        "p90": 136.87693865413763,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.62",
+        "maxDrawdown": "2.97",
+        "volatility": "25.25"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  },
+  {
+    "timestamp": 1774382675605,
+    "date": "2026-03-24T20:04:35.605Z",
+    "projection": {
+      "monthly": {
+        "p10": 109.07873672766921,
+        "p50": 120.46857429106363,
+        "p90": 134.2325572758043,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.46",
+        "maxDrawdown": "2.97",
+        "volatility": "25.10"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  },
+  {
+    "timestamp": 1774382511074,
+    "date": "2026-03-24T20:01:51.074Z",
+    "projection": {
+      "monthly": {
+        "p10": 109.07873672766924,
+        "p50": 121.61338715255161,
+        "p90": 136.87693865413766,
+        "ruinProb": 0,
+        "expectedReturn": "21.61",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.75",
+        "maxDrawdown": "2.97",
+        "volatility": "25.35"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  },
+  {
+    "timestamp": 1774382501223,
+    "date": "2026-03-24T20:01:41.223Z",
+    "projection": {
+      "monthly": {
+        "p10": 109.01415884316434,
+        "p50": 120.46857429106363,
+        "p90": 135.50816926759626,
+        "ruinProb": 0,
+        "expectedReturn": "20.47",
+        "expectedTrades": 17,
+        "sharpeRatio": "6.53",
+        "maxDrawdown": "2.97",
+        "volatility": "25.21"
+      },
+      "weeklyOutlook": [
+        {
+          "day": "Hoy",
+          "probability": 41,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "MIÉ",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "JUE",
+          "probability": 44,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        },
+        {
+          "day": "VIE",
+          "probability": 37,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "USDT, BTC (Refugio)",
+          "advice": "Evitar falsos rompimientos (Choppy Market). Alta probabilidad de barrido de stops. Reducir apalancamiento."
+        },
+        {
+          "day": "SÁB",
+          "probability": 26,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "DOM",
+          "probability": 22,
+          "posture": "Defensiva (Risk-OFF)",
+          "volatility": "Baja / Rango",
+          "targetAssets": "Observación",
+          "advice": "Falta de liquidez institucional. Riesgo de manipulación de bajo volumen."
+        },
+        {
+          "day": "LUN",
+          "probability": 48,
+          "posture": "Acumulación / Distribución",
+          "volatility": "Media",
+          "targetAssets": "BTC, ETH, ADA",
+          "advice": "Mercado lateral. Operar de soporte a resistencia (Reversión a la media). No forzar trades largos."
+        }
+      ]
+    },
+    "omniData": {
+      "globalMultiplier": 1.056,
+      "nasdaq": 0,
+      "oil": 75,
+      "onchainScore": 80
+    },
+    "currentBalance": 100
+  }
+]

@@ -1,0 +1,30 @@
+#!/bin/bash
+APLAY="/usr/bin/aplay"
+SOUNDS_DIR="/home/davicho/EtherAI AgentTrade OS/backend/sounds"
+
+# Nombre de archivo por defecto si no se especifica
+sound_name="strike.wav"
+
+# Buscar en argumentos
+for arg in "$@"; do
+    if [[ "$arg" == *".wav" ]]; then
+        sound_name="$arg"
+        break
+    elif [[ "$arg" == *".mp3" ]]; then
+        sound_name="${arg%.mp3}.wav"
+        break
+    fi
+done
+
+# Resolver ruta completa
+if [[ "$sound_name" != /* ]]; then
+    sound_name="$SOUNDS_DIR/$sound_name"
+fi
+
+# Reproducir
+if [ -f "$sound_name" ]; then
+    $APLAY -q "$sound_name" 2>&1 || echo "Error reproduciendo"
+else
+    # Intentar con strike por defecto
+    $APLAY -q "$SOUNDS_DIR/strike.wav" 2>&1
+fi

@@ -1,0 +1,35 @@
+=== SYSTEM METRICS 20260413_194642 ===
+
+PM2:
+┌────┬──────────────────────────┬─────────────┬─────────┬─────────┬──────────┬────────┬──────┬───────────┬──────────┬──────────┬──────────┬──────────┐
+│ id │ name                     │ namespace   │ version │ mode    │ pid      │ uptime │ ↺    │ status    │ cpu      │ mem      │ user     │ watching │
+├────┼──────────────────────────┼─────────────┼─────────┼─────────┼──────────┼────────┼──────┼───────────┼──────────┼──────────┼──────────┼──────────┤
+│ [1m[36m50[39m[22m │ EtherAI-Analyst          │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168425   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 63.1mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m47[39m[22m │ EtherAI-Backend          │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168369   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 263.1mb  │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m59[39m[22m │ EtherAI-Backtest         │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168665   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 55.0mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m55[39m[22m │ EtherAI-Capital          │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168529   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 54.4mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m52[39m[22m │ EtherAI-Executor         │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168474   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 108.1mb  │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m58[39m[22m │ EtherAI-Hedge            │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168647   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 54.5mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m60[39m[22m │ EtherAI-Institutional    │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168683   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 56.1mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m56[39m[22m │ EtherAI-Learning         │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168552   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 54.6mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m57[39m[22m │ EtherAI-MultiEx          │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168629   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 204.2mb  │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m54[39m[22m │ EtherAI-Optimizer        │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168511   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 55.4mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m49[39m[22m │ EtherAI-Orchestrator     │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168407   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 61.3mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m51[39m[22m │ EtherAI-RiskManager      │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168443   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 55.0mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m48[39m[22m │ EtherAI-Scout            │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168387   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 104.1mb  │ [1mdavicho[22m  │ [90mdisabled[39m │
+│ [1m[36m53[39m[22m │ EtherAI-Sentinel         │ default     │ 1.0.0   │ [7m[1mfork[22m[27m    │ 168493   │ 8m     │ 0    │ [32m[1monline[22m[39m    │ 0%       │ 60.8mb   │ [1mdavicho[22m  │ [90mdisabled[39m │
+└────┴──────────────────────────┴─────────────┴─────────┴─────────┴──────────┴────────┴──────┴───────────┴──────────┴──────────┴──────────┴──────────┘
+[1mModule[22m
+┌────┬──────────────────────────────┬───────────────┬──────────┬──────────┬──────┬──────────┬──────────┬──────────┐
+│ id │ module                       │ version       │ pid      │ status   │ ↺    │ cpu      │ mem      │ user     │
+├────┼──────────────────────────────┼───────────────┼──────────┼──────────┼──────┼──────────┼──────────┼──────────┤
+│ [1m[36m0[39m[22m  │ pm2-logrotate                │ 3.0.0         │ 149839   │ [32m[1monline[22m[39m   │ 0    │ 0%       │ 65.1mb   │ [1mdavicho[22m  │
+└────┴──────────────────────────────┴───────────────┴──────────┴──────────┴──────┴──────────┴──────────┴──────────┘
+
+Redis Keys:
+423
+
+System:
+               total       usado       libre  compartido   búf/caché  disponible
+Mem:            30Gi       8,8Gi        10Gi       198Mi        11Gi        21Gi
+Inter:          12Gi          0B        12Gi

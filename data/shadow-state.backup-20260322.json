@@ -1,0 +1,175 @@
+{
+  "bank": {
+    "balance": 15.023155664860006,
+    "equity": 100
+  },
+  "positions": [
+    {
+      "id": "SHADOW-1774049917346",
+      "symbol": "BTCUSDT",
+      "side": "buy",
+      "size": 0.0005,
+      "entryPrice": 70546.645695,
+      "unrealizedPnl": -0.0352733228475,
+      "fee": 0.0352733228475,
+      "tpPrice": 70899.37892347499,
+      "slPrice": 70335.005757915,
+      "tpPercent": 0.5,
+      "slPercent": 0.3,
+      "unrealizedPnL": -0.9390411703474993
+    },
+    {
+      "id": "SHADOW-1774049953609",
+      "symbol": "BTCUSDT",
+      "side": "buy",
+      "size": 0.0005,
+      "entryPrice": 70539.11193,
+      "unrealizedPnl": -0.035269555965000005,
+      "fee": 0.035269555965000005,
+      "tpPrice": 70891.80748964999,
+      "slPrice": 70327.49459421,
+      "tpPercent": 0.5,
+      "slPercent": 0.3,
+      "unrealizedPnL": -0.9352705209649993
+    }
+  ],
+  "tradesHistory": [
+    {
+      "id": "SHADOW-1774025504102",
+      "symbol": "BTCUSDT",
+      "side": "buy",
+      "size": 0.0005,
+      "execPrice": 69679.69243499999,
+      "fee": 0.0348398462175,
+      "realizedPnL": 0,
+      "time": 1774025504102
+    },
+    {
+      "id": "SHADOW-1774025506284",
+      "symbol": "ETHUSDT",
+      "side": "buy",
+      "size": 0.01,
+      "execPrice": 2132.695815,
+      "fee": 0.02132695815,
+      "realizedPnL": 0,
+      "time": 1774025506284
+    },
+    {
+      "id": "SHADOW-1774025508462",
+      "symbol": "SOLUSDT",
+      "side": "buy",
+      "size": 0.1,
+      "execPrice": 88.72434,
+      "fee": 0.008872434,
+      "realizedPnL": 0,
+      "time": 1774025508462,
+      "exitType": "MANUAL_CLOSE",
+      "tpPrice": 70028.09089717499,
+      "slPrice": 69470.65335769499
+    },
+    {
+      "id": "SHADOW-1774025518223",
+      "symbol": "BTCUSDT",
+      "side": "sell",
+      "size": 0.0005,
+      "execPrice": 69600.54232000001,
+      "fee": 0.03480027116,
+      "realizedPnL": -0.10921517487749109,
+      "time": 1774025518223,
+      "exitType": "MANUAL_CLOSE",
+      "tpPrice": 2143.359294075,
+      "slPrice": 2126.297727555
+    },
+    {
+      "id": "SHADOW-1774025519402",
+      "symbol": "ETHUSDT",
+      "side": "sell",
+      "size": 0.01,
+      "execPrice": 2130.384275,
+      "fee": 0.02130384275,
+      "realizedPnL": -0.0657462009000015,
+      "time": 1774025519402,
+      "exitType": "MANUAL_CLOSE",
+      "tpPrice": 89.16796169999999,
+      "slPrice": 88.45816698
+    },
+    {
+      "id": "SHADOW-1774025520584",
+      "symbol": "SOLUSDT",
+      "side": "sell",
+      "size": 0.1,
+      "execPrice": 88.585685,
+      "fee": 0.0088585685,
+      "realizedPnL": -0.0315965025,
+      "time": 1774025520584
+    },
+    {
+      "id": "SHADOW-1774035456767",
+      "symbol": "BTCUSDT",
+      "side": "buy",
+      "size": 0.0005,
+      "execPrice": 69739.25219999999,
+      "fee": 0.034869626099999995,
+      "realizedPnL": 0,
+      "time": 1774035456767,
+      "exitType": "MANUAL_CLOSE",
+      "tpPrice": 70087.94846099998,
+      "slPrice": 69530.03444339999
+    },
+    {
+      "id": "SHADOW-1774035623324",
+      "symbol": "BTCUSDT",
+      "side": "sell",
+      "size": 0.0005,
+      "execPrice": 69772.4963,
+      "fee": 0.03488624815,
+      "realizedPnL": -0.05313382424999459,
+      "time": 1774035623324
+    },
+    {
+      "id": "SHADOW-1774049917346",
+      "symbol": "BTCUSDT",
+      "side": "buy",
+      "size": 0.0005,
+      "execPrice": 70546.645695,
+      "fee": 0.0352733228475,
+      "realizedPnL": 0,
+      "time": 1774049917346
+    },
+    {
+      "id": "SHADOW-1774049953609",
+      "symbol": "BTCUSDT",
+      "side": "buy",
+      "size": 0.0005,
+      "execPrice": 70539.11193,
+      "fee": 0.035269555965000005,
+      "realizedPnL": 0,
+      "time": 1774049953609
+    },
+    {
+      "id": "SHADOW-1774117296615",
+      "symbol": "BTCUSDT",
+      "side": "buy",
+      "size": 0.0002,
+      "execPrice": 70448.2065,
+      "fee": 0.0140896413,
+      "realizedPnL": 0,
+      "time": 1774117296615
+    }
+  ],
+  "currentPrices": {
+    "BTCUSDT": 68739.11,
+    "ETHUSDT": 2081.45,
+    "SOLUSDT": 87.38,
+    "BNBUSDT": 630.39,
+    "ADAUSDT": 0.2554,
+    "XRPUSDT": 1.3939
+  },
+  "totalRealizedPnL": -0.2596917025274872,
+  "lastIgnition": {
+    "confidence": 42,
+    "rsi": 45.65315695617613,
+    "adx": 37.4938586435205,
+    "timestamp": 1774196339453
+  }
+}

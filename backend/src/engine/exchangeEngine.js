@@ -1,0 +1,168 @@
+import ccxt from 'ccxt';
+
+class ExchangeEngine {
+  constructor() {
+    this.exchangeId = process.env.EXCHANGE_ID || 'binance';
+    this.exchange = null;
+    this.initialized = false;
+    this.redis = null;
+    this.init();
+  }
+
+  async init() {
+    const executorMode = process.env.EXECUTOR_MODE || 'PAPER';
+    const isLive = executorMode === 'LIVE' && process.env.LIVE_TRADING_ENABLED === 'true';
+    
+    // Shadow Mirror v6.0: soporta EXCHANGE_API_KEY (genérico) y BINANCE_API_KEY (legacy)
+    const apiKey = process.env.EXCHANGE_API_KEY || process.env.BINANCE_API_KEY;
+    const apiSecret = process.env.EXCHANGE_API_SECRET || process.env.BINANCE_API_SECRET;
+
+    if (isLive && apiKey && apiSecret) {
+      try {
+        const exchangeClass = ccxt[this.exchangeId];
+        if (!exchangeClass) {
+          console.error('[EXCHANGE ENGINE] ❌ Exchange no soportado:', this.exchangeId);
+          return;
+        }
+        this.exchange = new exchangeClass({
+          apiKey: apiKey,
+          secret: apiSecret,
+          enableRateLimit: true,
+          options: { defaultType: 'future' }
+        });
+        
+        const maxLeverage = parseInt(process.env.LIVE_MAX_LEVERAGE || '2');
+        try {
+          await this.exchange.setLeverage(maxLeverage, undefined, { marginMode: 'isolated' });
+          console.log(`[EXCHANGE ENGINE] 🔒 Apalancamiento configurado: ${maxLeverage}x`);
+        } catch (e) {
+          console.log(`[EXCHANGE ENGINE] ⚠️ No se pudo configurar apalancamiento: ${e.message}`);
+        }
+        
+        console.log(`[EXCHANGE ENGINE] 🔴 LIVE TRADING (${executorMode}) EN ${this.exchangeId.toUpperCase()}`);
+        console.log(`[EXCHANGE ENGINE] 🔑 API Key: ${apiKey.slice(0, 10)}...`);
+        this.initialized = true;
+      } catch (err) {
+        console.error('[EXCHANGE ENGINE] ❌ Error inicializando:', err.message);
+      }
+    } else {
+      console.log(`[EXCHANGE ENGINE] 🟢 MODO ${executorMode} (${executorMode === 'LIVE' ? 'LIVE SIMULADO' : 'PAPER TRADING'})`);
+      console.log(`[EXCHANGE ENGINE] ℹ️ Para activar LIVE REAL, configura LIVE_TRADING_ENABLED=true y EXECUTOR_MODE=LIVE en .env`);
+      await this.initRedis();
+    }
+  }
+
+  async initRedis() {
+    try {
+      const Redis = require('ioredis');
+      this.redis = new Redis({
+        host: process.env.REDIS_HOST || '127.0.0.1',
+        port: process.env.REDIS_PORT || 6379,
+        lazyConnect: true
+      });
+      await this.redis.connect();
+      console.log('[EXCHANGE ENGINE] ✅ Redis conectado para precios');
+    } catch (e) {
+      console.log('[EXCHANGE ENGINE] ⚠️ Redis no disponible, usando fallback');
+    }
+  }
+
+  normalizeSymbol(symbol) {
+    if (!symbol) return symbol;
+    return symbol.replace(/USDT$/i, '/USDT');
+  }
+
+  async getRealPrice(symbol) {
+    if (!this.redis) return null;
+    try {
+      const normalized = symbol.replace('/', '').replace('USDT', 'USDT');
+      const price = await this.redis.get(`current_price:${normalized}`);
+      return price ? parseFloat(price) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', forceLive = false) {
+    const executorMode = process.env.EXECUTOR_MODE || 'PAPER';
+    const normalizeSymbol = (s) => s.replace(/USDT$/i, '/USDT');
+    const normalized = normalizeSymbol(symbol);
+
+    const isLiveMode = forceLive || (executorMode === 'LIVE' && process.env.LIVE_TRADING_ENABLED === 'true');
+
+    if (!isLiveMode || !this.exchange) {
+      let currentPrice = price;
+      
+      if (!currentPrice && this.redis) {
+        const realPrice = await this.getRealPrice(symbol);
+        if (realPrice) currentPrice = realPrice;
+      }
+      
+      currentPrice = currentPrice || 1.0;
+      
+      const mockOrder = {
+        id: `SIM-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+        symbol: normalized,
+        side: side.toLowerCase(),
+        amount: parseFloat(amount),
+        price: currentPrice,
+        average: currentPrice,
+        cost: currentPrice * parseFloat(amount),
+        status: 'closed',
+        filled: parseFloat(amount),
+        remaining: 0,
+        type: orderType.toLowerCase(),
+        timestamp: Date.now(),
+        datetime: new Date().toISOString()
+      };
+      
+      console.log(`[${executorMode} EXECUTION] 📝 Orden ${orderType} ${side} ${amount} ${normalized} @ $${currentPrice.toFixed(6)}`);
+      return mockOrder;
+    }
+
+    try {
+      console.log(`[${executorMode} EXECUTION] 🚀 Orden real en ${this.exchangeId}: ${side} ${amount} ${normalized}`);
+
+      let order;
+      const orderSide = side.toLowerCase();
+      const orderAmount = parseFloat(amount);
+
+      if (orderType === 'MARKET') {
+        order = await this.exchange.createMarketOrder(normalized, orderSide, orderAmount);
+      } else if (orderType === 'LIMIT' && price) {
+        order = await this.exchange.createLimitOrder(normalized, orderSide, orderAmount, parseFloat(price));
+      } else if (orderType === 'STOP_LOSS' && price) {
+        order = await this.exchange.createStopLossOrder(normalized, orderSide, orderAmount, parseFloat(price));
+      } else {
+        throw new Error(`Tipo de orden no soportado: ${orderType}`);
+      }
+
+      console.log(`[${executorMode} EXECUTION] ✅ ID: ${order.id} | ${order.side} | ${order.amount} @ $${order.average || order.price}`);
+      
+      return {
+        id: order.id,
+        symbol: order.symbol,
+        side: order.side,
+        amount: order.amount,
+        price: order.average || order.price,
+        average: order.average || order.price,
+        status: order.status,
+        timestamp: order.timestamp,
+        datetime: order.datetime
+      };
+    } catch (error) {
+      console.error(`[${executorMode} EXECUTION] ❌ Error:`, error.message);
+      throw error;
+    }
+  }
+
+  isReady() {
+    const executorMode = process.env.EXECUTOR_MODE || 'PAPER';
+    if (executorMode === 'LIVE' && process.env.LIVE_TRADING_ENABLED === 'true') {
+      return this.initialized && this.exchange !== null;
+    }
+    return true;
+  }
+}
+
+export default new ExchangeEngine();

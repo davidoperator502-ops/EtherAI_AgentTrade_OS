@@ -1,0 +1,33 @@
+version: '3.8'
+
+services:
+  etherai-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: etherai-core
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - USE_TESTNET=false
+      - LIVE_TRADING=false
+      - VITE_SUPABASE_URL=${VITE_SUPABASE_URL}
+      - VITE_SUPABASE_ANON_KEY=${VITE_SUPABASE_ANON_KEY}
+    volumes:
+      - ./logs:/app/logs
+      - ./shadow-state.json:/app/shadow-state.json
+    networks:
+      - etherai-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3001/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+networks:
+  etherai-network:
+    driver: bridge

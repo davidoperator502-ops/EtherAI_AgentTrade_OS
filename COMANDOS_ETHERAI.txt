@@ -1,0 +1,205 @@
+╔══════════════════════════════════════════════════════════════════════════╗
+║       ETHERAI AGENTTRADE OS v2.9 - MATRIZ MAESTRA DE COMANDOS             ║
+║            Comodoro David | Debian 13 | Pereira                          ║
+╚══════════════════════════════════════════════════════════════════════════╝
+
+═══════════════════════════════════════════════════════════════════════════
+🟢 FASE 1: RECONOCIMIENTO Y SALUD DE LA MATRIZ (Health Check)
+═══════════════════════════════════════════════════════════════════════════
+
+┌─ COMANDOS DE VERIFICACIÓN BÁSICA ────────────────────────────────────────┐
+
+  pm2 list                              # Lista todos los procesos EtherAI con status
+                                      # esencial para ver qué agente cayó
+
+  pm2 jlist | jq '.[] | select(.name | startswith("EtherAI")) | {name,pm2_env.status,memory}'
+                                      # JSON completo de agentes - mejor parsing
+
+  ./scripts/health-check.sh            # Health check completo con scoring PASS/FAIL
+                                      # Verifica Redis, PM2, Scouts, Señales, Trades
+
+  ./scripts/swarm-status.sh            # Estado del enjambre con métricas Omega Shield
+
+  redis-cli ping                        # Test básico de conexión Redis
+  redis-cli INFO stats                 # Estadísticas de comandos Redis procesadas
+
+┌─ MONITOREO DE MEMORIA Y CPU ──────────────────────────────────────────────┐
+
+  ./scripts/monitor-memory.sh          # Consumo de RAM por agente PM2
+
+  free -h                              # RAM total del sistema
+
+  redis-cli INFO memory                # Memoria usada por Redis
+
+  pm2 show [nombre]                    # Detalle de memoria y uptime de agente específico
+
+═══════════════════════════════════════════════════════════════════════════
+📡 FASE 2: MONITOREO DEL FLUJO EN VIVO (Live Radar)
+═══════════════════════════════════════════════════════════════════════════
+
+┌─ DASHBOARDS VISUALES ─────────────────────────────────────────────────────┐
+
+  ./start-radar.sh                     # Abre dashboard /stream-hud en modo kiosko
+                                      # Muestra 80 activos fluyendo en tiempo real
+
+  ./start-broadcast.sh                 # Similar a radar pero con broadcast completo
+                                      # Auto-inicia backend si no está corriendo
+
+  npm run dev                          # Dashboard desarrollo en puerto 8080
+                                      # Acceso manual: http://localhost:8080
+
+┌─ TERMINALES EN VIVO ─────────────────────────────────────────────────────┐
+
+  ./scripts/monitor.sh                  # Dashboard continuo (loop 2s) con:
+                                      # - Lista PM2, CPU/RAM, Redis, Puertos clave
+                                      # - Últimos logs de Orchestrator y Scout
+
+  ./scripts/trade-logger.sh            # Logger de trades en tiempo real
+                                      # Muestra últimas señales detectadas con Entry/Dir/HotScore
+
+  pm2 logs [agente] -f                 # Logs en vivo de agente específico
+                                      # ejemplos: orchestrator, scout, executor
+
+═══════════════════════════════════════════════════════════════════════════
+🔍 FASE 3: AUDITORÍA FORENSE INMUTABLE (Historial de Ejecución)
+═══════════════════════════════════════════════════════════════════════════
+
+┌─ LOGS DE EJECUCIÓN ──────────────────────────────────────────────────────┐
+
+  pm2 logs [nombre] --nostream --lines [n]
+                                      # Logs históricos de agente específico
+                                      # ejemplos: pm2 logs EtherAI-Executor --lines 50
+
+  pm2 logs --err --nostream            # Solo errores de todos los agentes
+
+  tail -f /tmp/etherai-*.log           # Logs crudos escritos a archivos
+
+┌─ REGISTRO DE TRADES ──────────────────────────────────────────────────────┐
+
+  redis-cli LRANGE trade_history 0 -1  # Historial completo de trades ejecutados
+
+  redis-cli LRANGE signals_24h 0 -1    # Señales de las últimas 24 horas
+
+  curl http://localhost:3001/api/trades # Endpoint de trades (si existe)
+
+┌─ VERIFICACIÓN DE STOP LOSS / TAKE PROFIT ────────────────────────────────┐
+
+  redis-cli GET "trade:active:[symbol]"  # Trade activo con SL/TP configurados
+
+  redis-cli HGETALL "position:[symbol]" # Hash con entry, sl, tp, size
+
+═══════════════════════════════════════════════════════════════════════════
+🎯 FASE 4: CACERÍA ACTUAL Y PRÓXIMAS OPERACIONES (Forward Looking)
+═══════════════════════════════════════════════════════════════════════════
+
+┌─ MEMORIA EN VIVO (REDIS KEYS) ────────────────────────────────────────────┐
+
+  redis-cli KEYS "signal_entry:*"       # Activos con señal activa actualmente
+
+  redis-cli KEYS "current_price:*"      # Todos los precios en memoria
+
+  redis-cli KEYS "fvg:*"                # Vacíos de Liquidez detectados
+
+  redis-cli KEYS "position:*"           # Posiciones abiertas actualmente
+
+  redis-cli KEYS "hotScore:*"           # HotScores de todos los activos
+
+┌─ CONSULTAS DE MERCADO ───────────────────────────────────────────────────┐
+
+  redis-cli MGET signal_entry:BTCUSDT signal_entry:ETHUSDT signal_entry:SOLUSDT
+                                      # Señales actuales de activos específicos
+
+  redis-cli GET "hotscore:BTCUSDT"      # HotScore de BTC en tiempo real
+
+  redis-cli GET "current_price:BTCUSDT" # Precio actual de BTC
+
+  redis-cli ZRANGE hot_signals 0 -1 WITHSCORES
+                                      #Señales ordenadas por score (mayor a menor)
+
+═══════════════════════════════════════════════════════════════════════════
+🛑 FASE 5: PROTOCOLOS DE EMERGENCIA (Panic Buttons)
+═══════════════════════════════════════════════════════════════════════════
+
+┌─ PARADA DE EMERGENCIA ───────────────────────────────────────────────────┐
+
+  ./scripts/stop-full.sh                # Detiene todos los agentes PM2
+                                      # Purga procesos y guarda estado
+
+  pm2 delete all                        # Elimina TODOS los procesos inmediatamente
+
+  pkill -f "EtherAI"                    # Mata todos los procesos por nombre
+
+┌─ REINICIO COMPLETO ───────────────────────────────────────────────────────┐
+
+  ./scripts/start-full.sh               # Reinicia el sistema completo (15+ agentes)
+                                      # Incluye: Backend, Scout, Orchestrator,
+                                      # Operator, RiskManager, Executor, Sentinel,
+                                      # Optimizer, Capital, Learning, MultiEx,
+                                      # Hedge, Backtest, Predictor, CapitalInst,
+                                      # Dashboard, Foresight
+
+  pm2 restart all                       # Reinicia todos los agentes activos
+
+  ./scripts/restart-full.sh             # Script de restart completo
+
+┌─ PURGA DE DATOS ──────────────────────────────────────────────────────────┐
+
+  redis-cli FLUSHALL                    # PURGAR toda la base de datos Redis
+                                      # ⚠️ ÚSALO SOLO EN EMERGENCIA - BORRA TODO
+
+  redis-cli KEYS "*" | xargs redis-cli DEL # Purga keys específicas
+
+═══════════════════════════════════════════════════════════════════════════
+🔧 COMANDOS ADICIONALES ÚTILES
+═══════════════════════════════════════════════════════════════════════════
+
+  pm2 mon                               # Monitor interactivo de PM2 (tui)
+
+  pm2 save                              # Guardar estado actual de procesos
+
+  pm2 resurrect                         # Restaurar procesos guardados
+
+  bun run start                         # Iniciar backend + frontend simultáneamente
+
+  bun run dev                           # Solo frontend en modo desarrollo
+
+  redis-cli MONITOR                     # Ver todos los comandos Redis en tiempo real
+
+  redis-cli DEBUG SLEEP 10             # Simular latencia de red
+
+  docker-compose up -d                 # Levantar servicios Docker (Redis, etc)
+
+═══════════════════════════════════════════════════════════════════════════
+📊 ARQUITECTURA DEL ENJAMBRE (15 AGENTES PM2)
+═══════════════════════════════════════════════════════════════════════════
+
+  [CORE]
+  ├─ EtherAI-Backend       → API Server (Puerto 3001)
+  ├─ EtherAI-Dashboard     → Frontend React (Puerto 8080)
+  └─ EtherAI-Foresight     → Next.js API (Puerto 3005)
+
+  [SCOUT]
+  ├─ EtherAI-Scout         → Radar 80+ activos (WebSocket Binance)
+
+  [ANALYSIS]
+  ├─ EtherAI-Orchestrator  → Cerebro coordinador de señales
+  ├─ EtherAI-Operator       → Analista de mercado
+  └─ EtherAI-Predictor     → IA predictiva (Grok)
+
+  [EXECUTION]
+  ├─ EtherAI-Executor       → Ejecutor de órdenes
+  ├─ EtherAI-MultiEx       → Motor multi-exchange
+  └─ EtherAI-Hedge         → Agente de cobertura
+
+  [RISK]
+  ├─ EtherAI-RiskManager   → Guardián de capital
+  └─ EtherAI-Sentinel      → Monitoreo de salud
+
+  [OPTIMIZATION]
+  ├─ EtherAI-Optimizer     → Optimizador de estrategias
+  ├─ EtherAI-Capital      → Asignador de capital
+  ├─ EtherAI-Learning     → Auto-aprendizaje
+  ├─ EtherAI-CapitalInst  → Gestión institucional
+  └─ EtherAI-Backtest    → Live backtesting
+
+═══════════════════════════════════════════════════════════════════════════

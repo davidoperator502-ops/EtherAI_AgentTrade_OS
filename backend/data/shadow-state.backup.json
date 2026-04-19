@@ -1,0 +1,104 @@
+{
+  "bank": {
+    "balance": 400,
+    "equity": 400
+  },
+  "positions": [],
+  "tradesHistory": [],
+  "currentPrices": {
+    "BTCUSDT": 67833.43,
+    "ETHUSDT": 2094.12,
+    "SOLUSDT": 82.82,
+    "BNBUSDT": 615.72,
+    "ADAUSDT": 0.2426,
+    "XRPUSDT": 1.3366
+  },
+  "totalRealizedPnL": 0,
+  "auditLogs": [],
+  "portfolios": [
+    {
+      "id": "F-100",
+      "name": "Micro Scout",
+      "balance": 400,
+      "initialBalance": 400,
+      "mode": "Conservative",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "BNBUSDT"
+      ],
+      "maxDrawdownPct": 5,
+      "isActive": true,
+      "strategy": "Micro Scalper"
+    },
+    {
+      "id": "F-1K",
+      "name": "Tactical Squad",
+      "balance": 1000,
+      "initialBalance": 1000,
+      "mode": "Balanced",
+      "symbols": [
+        "BTCUSDT",
+        "SOLUSDT"
+      ],
+      "maxDrawdownPct": 10,
+      "isActive": false,
+      "strategy": "Swing Hunter"
+    },
+    {
+      "id": "F-10K",
+      "name": "Strike Fleet",
+      "balance": 10000,
+      "initialBalance": 10000,
+      "mode": "Aggressive",
+      "symbols": [
+        "ETHUSDT",
+        "BNBUSDT"
+      ],
+      "maxDrawdownPct": 15,
+      "isActive": false,
+      "strategy": "Momentum Rider"
+    },
+    {
+      "id": "F-1M",
+      "name": "Leviathan Core",
+      "balance": 1000000,
+      "initialBalance": 1000000,
+      "mode": "Aggressive",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "BNBUSDT"
+      ],
+      "maxDrawdownPct": 20,
+      "isActive": false,
+      "strategy": "Institutional"
+    }
+  ],
+  "change24h": {
+    "SOL": -1.11,
+    "BTC": -0.12,
+    "ETH": 0.883,
+    "BNB": -0.05,
+    "XRP": -0.09,
+    "ADA": -2.019
+  },
+  "lastIgnition": {
+    "confidence": 65,
+    "rsi": 52.92008813712049,
+    "adx": 77.68389292165352,
+    "timestamp": 1775009315483
+  },
+  "lastSilentAnalysis": {
+    "timestamp": 1775009400006,
+    "regime": {
+      "regime": "SEMI_TENDENCIAL",
+      "verdict": "CAUTELA",
+      "reason": "Tendencia débil",
+      "color": "#0A84FF"
+    },
+    "holdStreak": 0
+  }
+}

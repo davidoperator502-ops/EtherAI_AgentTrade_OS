@@ -1,0 +1,31 @@
+{
+  "bank": {
+    "balance": 1000,
+    "equity": 1000
+  },
+  "positions": [],
+  "tradesHistory": [
+    {
+      "id": "SWARM-1775080375709",
+      "symbol": "TEST_COIN_0USDT",
+      "side": "buy",
+      "size": 6.666666666666668,
+      "predictedEntry": 100,
+      "entryPrice": 100,
+      "fee": 0.6666666666666667,
+      "realizedPnl": 0,
+      "time": 1775080375709,
+      "entryType": "SWARM_ENTRY_VOTE"
+    }
+  ],
+  "currentPrices": {
+    "BTCUSDT": 68239.3,
+    "ETHUSDT": 2152.48,
+    "SOLUSDT": 81.51,
+    "BNBUSDT": 614.15,
+    "ADAUSDT": 0.2492,
+    "XRPUSDT": 1.3517
+  },
+  "totalRealizedPnL": 0,
+  "auditLogs": []
+}

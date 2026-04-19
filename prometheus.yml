@@ -1,0 +1,73 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 'etherai-agenttrade'
+    environment: 'production'
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+
+rule_files:
+  - 'alerts.yml'
+
+scrape_configs:
+  - job_name: 'etherai-backend'
+    static_configs:
+      - targets: ['host.docker.internal:3001']
+        labels:
+          service: 'backend'
+          version: '1.0.0'
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['host.docker.internal:6379']
+        labels:
+          service: 'redis'
+
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['host.docker.internal:9100']
+        labels:
+          service: 'node-exporter'
+
+alerting_rules:
+  - alert: HighErrorRate
+    expr: rate(http_request_total{status_code=~"5.."}[5m]) > 0.05
+    for: 5m
+    labels:
+      severity: critical
+    annotations:
+      summary: "High error rate detected"
+      description: "Error rate is {{ $value | humanizePercentage }}"
+
+  - alert: HighResponseTime
+    expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "High response time"
+      description: "95th percentile response time is {{ $value }}s"
+
+  - alert: NoActivePositions
+    expr: etherai_positions_active == 0
+    for: 30m
+    labels:
+      severity: info
+    annotations:
+      summary: "No active positions"
+      description: "No positions open for 30 minutes"
+
+  - alert: HighDrawdown
+    expr: etherai_risk_metrics{maxDrawdown} > 0.20
+    for: 10m
+    labels:
+      severity: critical
+    annotations:
+      summary: "High drawdown detected"
+      description: "Drawdown is {{ $value | humanizePercentage }}"

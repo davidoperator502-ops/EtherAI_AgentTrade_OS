@@ -1,0 +1,30 @@
+FROM oven/bun:1 AS builder
+WORKDIR /app
+
+COPY package.json bun.lockb* ./
+RUN bun install --frozen-lockfile
+
+COPY server.js .
+COPY sentimentEngine.js .
+COPY mlPredictor.js .
+COPY mailer.js .
+COPY omniEngine.js .
+COPY forecastEngine.js .
+COPY api ./api
+
+FROM oven/bun:1-slim
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /app .
+
+ENV NODE_ENV=production
+ENV PORT=3001
+
+EXPOSE 3001 3002
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:3001/health || exit 1
+
+CMD ["bun", "run", "server.js"]

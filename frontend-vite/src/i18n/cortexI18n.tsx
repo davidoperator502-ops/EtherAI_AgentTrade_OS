@@ -1,0 +1,217 @@
+import { createContext, useContext, useState, useCallback, ReactNode } from 'react';
+
+export const translations = {
+  es: {
+    overview: 'Resumen',
+    ledger: 'Registro',
+    research: 'Investigación',
+    cms: 'Distribución',
+    executiveAI: 'Síntesis AI Ejecutiva',
+    predictiveAI: 'Síntesis AI Predictiva',
+    grossPnlDelta: 'Delta P&L Bruto',
+    avgSlippage: 'Slippage Promedio',
+    totalAnomalies: 'Anomalías Totales',
+    deviationWaterfall: 'Waterfall de Desviación',
+    xaiAudio: 'Síntesis de Audio XAI',
+    predictiveAudio: 'Síntesis de Audio Predictivo',
+    deepResearch: 'Studio de Investigación Profunda',
+    mediaEngine: 'Motor de Medios',
+    forensicLedger: 'Registro Forense',
+    confidence: 'Confianza',
+    rootCause: 'Causa Raíz',
+    attributions: 'Atribuciones',
+    counterfactual: 'Contrafactual',
+    playing: 'Reproduciendo',
+    generating: 'Generando...',
+    ready: 'Listo',
+    export: 'Exportar',
+    applyContingency: 'Aplicar Contingencia',
+    riskEngineSync: 'Sincronizar Motor de Riesgo',
+    markets: 'Mercados',
+    allMarkets: 'Todos',
+    crypto: 'Crypto',
+    forex: 'Forex',
+    indices: 'Índices',
+    commodities: 'Materias Primas',
+    modePredictive: 'MODO: PREDICTIVO',
+    grossPnl: 'Impacto Acumulado',
+    historical: 'Histórico',
+    critical: 'Eventos críticos',
+    targetPlan: 'Plan Objetivo',
+    expectedClose: 'Cierre Esperado',
+    slippageExposed: 'Slippage Expuesto',
+    probability: 'Probabilidad de Éxito',
+    monteCarlo: 'Monte-Carlo',
+    regenerarScript: 'Regenerar Script',
+    sintetizando: 'Sintetizando...',
+    rawDataIngestion: 'Ingestión de Datos Crudos',
+    podcastOutput: 'Configuración de Podcast',
+    voice: 'Voz',
+    duration: 'Duración Est.',
+    autoSync: 'Auto-Sync a CMS',
+    forecastContingency: 'Pronóstico y Plan de Contingencia',
+    forensicAnalysis: 'Análisis Forense de Causa Raíz',
+    generatedBy: 'Generado automáticamente por',
+    stochasticProjection: 'Proyección Estocástica y Varianza',
+    executiveSummary: 'Resumen Ejecutivo y Contexto',
+    microstructure: 'Análisis de Micro-Estructura',
+    reasoningChain: 'Cadena de Razonamiento',
+    riskAttribution: 'Desglose de Atribución de Riesgo',
+    shapValues: 'Valores SHAP',
+    mitigation: 'Directiva de Mitigación Algorítmica',
+    metadata: 'Metadata de Episodio',
+    episodeTitle: 'Título del Episodio',
+    description: 'Descripción',
+    distribution: 'Canales de Distribución',
+    publish: 'Publicar Podcast',
+    success: 'Distribuido Exitosamente',
+    processing: 'Procesando Transcodificación...',
+    alphaRecovery: 'Recuperación de Alpha',
+    dynamicTolerance: 'Tolerancia Dinámica',
+    cancel: 'Cancelar',
+    applyChanges: 'Aplicar Cambios al Motor',
+    simularLedgerEmpty: 'Ledger Simulado Vacío',
+    predictModeNote: 'En modo predictivo, las transacciones individuales aún no han ocurrido.',
+    noRecords: 'No hay registros para este mercado.',
+    delta: 'Delta',
+    aiConfidence: 'Confianza IA',
+    chainReasoning: 'Cadena de Razonamiento',
+    whatIf: 'Simulación What-If',
+    paramAdjustment: 'Ajuste Paramétrico',
+    reality: 'Realidad',
+    ideal: 'Ideal',
+    unlockInsight: 'Desbloquea el Insight Institucional',
+    accessFull: 'Accede a la transcripción completa, backtests y simulador de contingencia.',
+    upgrade: 'Upgrade',
+    analysesPerMonth: 'Análisis/Mes',
+    premiumDeepAnalysis: 'Análisis Profundo Premium',
+    futureBriefing: 'Briefing Futuro',
+    unlockBriefing: 'Desbloquea el Briefing Futuro',
+    accessSimulation: 'Accede a la simulación completa.',
+    simulationsPerMonth: 'Simulaciones/Mes',
+  },
+  en: {
+    overview: 'Overview',
+    ledger: 'Ledger',
+    research: 'Research',
+    cms: 'CMS',
+    executiveAI: 'Executive AI Synthesis',
+    predictiveAI: 'Predictive AI Synthesis',
+    grossPnlDelta: 'Gross P&L Delta',
+    avgSlippage: 'Avg Slippage',
+    totalAnomalies: 'Total Anomalies',
+    deviationWaterfall: 'Deviation Waterfall',
+    xaiAudio: 'XAI Audio Synthesis',
+    predictiveAudio: 'Predictive Audio Synthesis',
+    deepResearch: 'Deep Research Studio',
+    mediaEngine: 'Media Engine',
+    forensicLedger: 'Forensic Ledger',
+    confidence: 'Confidence',
+    rootCause: 'Root Cause',
+    attributions: 'Attributions',
+    counterfactual: 'Counterfactual',
+    playing: 'Playing',
+    generating: 'Generating...',
+    ready: 'Ready',
+    export: 'Export',
+    applyContingency: 'Apply Contingency',
+    riskEngineSync: 'Risk Engine Sync',
+    markets: 'Markets',
+    allMarkets: 'All',
+    crypto: 'Crypto',
+    forex: 'Forex',
+    indices: 'Indices',
+    commodities: 'Commodities',
+    modePredictive: 'MODE: PREDICTIVE',
+    grossPnl: 'Accumulated Impact',
+    historical: 'Historical',
+    critical: 'Critical Events',
+    targetPlan: 'Target Plan',
+    expectedClose: 'Expected Close',
+    slippageExposed: 'Slippage Exposed',
+    probability: 'Success Probability',
+    monteCarlo: 'Monte-Carlo',
+    regenerarScript: 'Regenerate Script',
+    sintetizando: 'Synthesizing...',
+    rawDataIngestion: 'Raw Data Ingestion',
+    podcastOutput: 'Podcast Output Config',
+    voice: 'Voice',
+    duration: 'Est. Duration',
+    autoSync: 'Auto-Sync to CMS',
+    forecastContingency: 'Forecast & Contingency Plan',
+    forensicAnalysis: 'Forensic Root-Cause Analysis',
+    generatedBy: 'Auto-generated by',
+    stochasticProjection: 'Stochastic Projection & Variance',
+    executiveSummary: 'Executive Summary & Context',
+    microstructure: 'Micro-Structure Analysis',
+    reasoningChain: 'Reasoning Chain',
+    riskAttribution: 'Risk Attribution Breakdown',
+    shapValues: 'SHAP Values',
+    mitigation: 'Algorithmic Mitigation Directive',
+    metadata: 'Episode Metadata',
+    episodeTitle: 'Episode Title',
+    description: 'Description',
+    distribution: 'Distribution Channels',
+    publish: 'Publish Podcast',
+    success: 'Successfully Distributed',
+    processing: 'Processing Transcoding...',
+    alphaRecovery: 'Alpha Recovery',
+    dynamicTolerance: 'Dynamic Tolerance',
+    cancel: 'Cancel',
+    applyChanges: 'Apply Changes to Engine',
+    simularLedgerEmpty: 'Simulated Ledger Empty',
+    predictModeNote: 'In predictive mode, individual transactions have not occurred yet.',
+    noRecords: 'No records for this market.',
+    delta: 'Delta',
+    aiConfidence: 'AI Confidence',
+    chainReasoning: 'Chain of Reasoning',
+    whatIf: 'What-If Simulation',
+    paramAdjustment: 'Parametric Adjustment',
+    reality: 'Reality',
+    ideal: 'Ideal',
+    unlockInsight: 'Unlock Institutional Insight',
+    accessFull: 'Access full transcription, backtests and contingency simulator.',
+    upgrade: 'Upgrade',
+    analysesPerMonth: 'Analyses/Month',
+    premiumDeepAnalysis: 'Premium Deep Analysis',
+    futureBriefing: 'Future Briefing',
+    unlockBriefing: 'Unlock Future Briefing',
+    accessSimulation: 'Access full simulation.',
+    simulationsPerMonth: 'Simulations/Month',
+  }
+};
+
+export type Language = 'es' | 'en';
+export type TranslationKey = keyof typeof translations.es;
+
+interface I18nContextType {
+  language: Language;
+  setLanguage: (lang: Language) => void;
+  t: (key: TranslationKey) => string;
+}
+
+const I18nContext = createContext<I18nContextType | null>(null);
+
+export const I18nProvider = ({ children, defaultLanguage = 'es' }: { children: ReactNode; defaultLanguage?: Language }) => {
+  const [language, setLanguage] = useState<Language>(defaultLanguage);
+
+  const t = useCallback((key: TranslationKey): string => {
+    return translations[language][key] || translations.es[key] || key;
+  }, [language]);
+
+  return (
+    <I18nContext.Provider value={{ language, setLanguage, t }}>
+      {children}
+    </I18nContext.Provider>
+  );
+};
+
+export const useI18n = (): I18nContextType => {
+  const context = useContext(I18nContext);
+  if (!context) {
+    throw new Error('useI18n must be used within an I18nProvider');
+  }
+  return context;
+};
+
+export default translations;

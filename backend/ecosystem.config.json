@@ -1,0 +1,25 @@
+{
+  "apps": [{
+    "name": "etherai-backend",
+    "script": "server.js",
+    "cwd": ".",
+    "instances": 1,
+    "autorestart": true,
+    "watch": false,
+    "max_memory_restart": "2G",
+    "env_file": "./.env.local",
+    "env": {
+      "NODE_ENV": "production",
+      "NODE_OPTIONS": "--max-old-space-size=4096 --max-semi-space-size=128 --expose-gc --env-file=.env.local"
+    },
+    "error_file": "./logs/etherai-error.log",
+    "out_file": "./logs/etherai-out.log",
+    "log_date_format": "YYYY-MM-DD HH:mm:ss Z",
+    "merge_logs": true,
+    "max_restarts": 10,
+    "min_uptime": "10s",
+    "listen_timeout": 8000,
+    "kill_timeout": 5000,
+    "exp_backoff_restart_delay": 100
+  }]
+}

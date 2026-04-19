@@ -1,0 +1,137 @@
+{
+  "bank": {
+    "balance": 133.33333333333331,
+    "equity": 133.33333333333331
+  },
+  "positions": [
+    {
+      "id": "SWARM-1775059220470",
+      "symbol": "BTCUSDT",
+      "side": "buy",
+      "size": 0.0038710958002820387,
+      "entryPrice": 68886.61,
+      "unrealizedPnl": 0,
+      "fee": 0.2666666666666667,
+      "tpPrice": 69575.4761,
+      "slPrice": 67508.8778,
+      "tpPercent": 1,
+      "slPercent": 2,
+      "highestPriceReached": 68886.61,
+      "trailingActive": false,
+      "breakEvenActivated": false,
+      "swarmEntry": true,
+      "unrealizedPnL": -0.5806512470275429
+    }
+  ],
+  "tradesHistory": [
+    {
+      "id": "SWARM-1775059220470",
+      "symbol": "BTCUSDT",
+      "side": "buy",
+      "size": 0.0038710958002820387,
+      "predictedEntry": 68886.61,
+      "entryPrice": 68886.61,
+      "fee": 0.2666666666666667,
+      "realizedPnl": 0,
+      "time": 1775059220470,
+      "entryType": "SWARM_ENTRY_VOTE"
+    }
+  ],
+  "currentPrices": {
+    "BTCUSDT": 68805.5,
+    "ETHUSDT": 2145.23,
+    "SOLUSDT": 85.14,
+    "BNBUSDT": 617,
+    "ADAUSDT": 0.2497,
+    "XRPUSDT": 1.3594
+  },
+  "totalRealizedPnL": 0,
+  "auditLogs": [],
+  "portfolios": [
+    {
+      "id": "F-100",
+      "name": "Micro Scout",
+      "balance": 400,
+      "initialBalance": 400,
+      "mode": "Conservative",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "BNBUSDT"
+      ],
+      "maxDrawdownPct": 5,
+      "isActive": true,
+      "strategy": "Micro Scalper"
+    },
+    {
+      "id": "F-1K",
+      "name": "Tactical Squad",
+      "balance": 1000,
+      "initialBalance": 1000,
+      "mode": "Balanced",
+      "symbols": [
+        "BTCUSDT",
+        "SOLUSDT"
+      ],
+      "maxDrawdownPct": 10,
+      "isActive": false,
+      "strategy": "Swing Hunter"
+    },
+    {
+      "id": "F-10K",
+      "name": "Strike Fleet",
+      "balance": 10000,
+      "initialBalance": 10000,
+      "mode": "Aggressive",
+      "symbols": [
+        "ETHUSDT",
+        "BNBUSDT"
+      ],
+      "maxDrawdownPct": 15,
+      "isActive": false,
+      "strategy": "Momentum Rider"
+    },
+    {
+      "id": "F-1M",
+      "name": "Leviathan Core",
+      "balance": 1000000,
+      "initialBalance": 1000000,
+      "mode": "Aggressive",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "BNBUSDT"
+      ],
+      "maxDrawdownPct": 20,
+      "isActive": false,
+      "strategy": "Institutional"
+    }
+  ],
+  "change24h": {
+    "ADA": 4.872,
+    "XRP": 2.411,
+    "SOL": 3.753,
+    "BTC": 1.825,
+    "ETH": 2.736,
+    "BNB": 0.567
+  },
+  "lastIgnition": {
+    "confidence": 45,
+    "rsi": 57.01526211892924,
+    "adx": 33.941303393099346,
+    "timestamp": 1775061108490
+  },
+  "lastSilentAnalysis": {
+    "timestamp": 1775061900006,
+    "regime": {
+      "regime": "SEMI_TENDENCIAL",
+      "verdict": "CAUTELA",
+      "reason": "Tendencia débil",
+      "color": "#0A84FF"
+    },
+    "holdStreak": 0
+  },
+  "peakEquity": 400
+}

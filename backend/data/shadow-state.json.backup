@@ -1,0 +1,27 @@
+{
+  "bank": {
+    "balance": 400,
+    "equity": 400
+  },
+  "positions": [],
+  "tradesHistory": [],
+  "currentPrices": {
+    "SOLUSDT": 82.76,
+    "BTCUSDT": 65822.49,
+    "ETHUSDT": 1982.49,
+    "BNBUSDT": 608.94,
+    "ADAUSDT": 0.2472,
+    "XRPUSDT": 1.3304
+  },
+  "totalRealizedPnl": 0,
+  "lastIgnition": {
+    "confidence": 58,
+    "rsi": 37.94250476479848,
+    "adx": 78.8003990607961,
+    "timestamp": 1774632372135
+  },
+  "killswitchActive": false,
+  "system": {
+    "autoPilot": true
+  }
+}

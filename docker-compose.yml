@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7.2-alpine
+    container_name: etherai-redis-streams
+    command: >
+      redis-server
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+      --tcp-keepalive 60
+      --timeout 0
+      --save ""
+      --appendonly no
+      --loglevel notice
+    ports:
+      - "6379:6379"
+    networks:
+      - etherai-swarm
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+  etherai-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: etherai-backend
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    volumes:
+      - ./state:/app/state
+      - ./data:/app/data
+      - ./.env.local:/app/.env.local:ro
+    networks:
+      - etherai-swarm
+    expose:
+      - "3001"
+
+networks:
+  etherai-swarm:
+    driver: bridge
