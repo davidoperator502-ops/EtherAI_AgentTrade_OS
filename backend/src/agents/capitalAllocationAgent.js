@@ -3,13 +3,17 @@ import Redis from 'ioredis';
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
 
+// ━━ OMNI-VOLATILITY v7.0 — DOCTRINA $100 FIJOS ━━
+// Ya no se divide el capital por estrategia. Cada trade = $100 exactos.
+// El CapitalAgent ahora calcula exposición total y capacidad restante.
+const POSITION_SIZE_USD = parseFloat(process.env.POSITION_SIZE_USD || '100');
+
 const RISK_PARAMS = {
   maxPortfolioRisk: 0.05,
-  maxPositionSize: 0.10,
   maxDrawdownStop: 0.10,
-  minKellyFraction: 0.01,
-  varConfidence: 0.95,
-  correlationThreshold: 0.7
+  // v7.0: Máximo de trades simultáneos (leído de env)
+  paperMaxTrades: parseInt(process.env.PAPER_MAX_CONCURRENT_TRADES || '50'),
+  liveMaxTrades: parseInt(process.env.LIVE_MAX_CONCURRENT_TRADES || '15'),
 };
 
 const redis = new Redis({
@@ -90,52 +94,46 @@ async function reallocateCapital(metrics) {
   
   if (maxDrawdown >= RISK_PARAMS.maxDrawdownStop) {
     console.log('[CAPITAL] ⚠️ Drawdown máximo alcanzado, reduciendo exposición');
-    for (const key in currentAllocation) {
-      currentAllocation[key].weight *= 0.5;
-    }
+    await redis.set('capital:allocation', JSON.stringify({ emergency: true, reason: 'max_drawdown', timestamp: Date.now() }));
     return { emergency: true, reason: 'max_drawdown' };
   }
   
-  const newAllocation = {};
-  const kellyValues = {};
+  // ━━ v7.0: Calcular capacidad del sistema con $100 fijos ━━
+  const [paperOpen, liveOpen] = await Promise.all([
+    redis.scard('executor:paper:open_trades'),
+    redis.scard('executor:live:open_trades')
+  ]);
   
-  for (const [name, strategy] of Object.entries(strategies)) {
-    const kelly = await calculateKelly(strategy);
-    kellyValues[name] = kelly;
-  }
-  
-  const totalKelly = Object.values(kellyValues).reduce((a, b) => a + b, 0);
-  
-  for (const [name, strategy] of Object.entries(strategies)) {
-    const normalizedWeight = totalKelly > 0 ? kellyValues[name] / totalKelly : strategy.weight;
-    newAllocation[name] = {
-      ...strategy,
-      weight: normalizedWeight,
-      kelly: kellyValues[name]
-    };
-  }
-  
-  const var95 = await calculatePortfolioVaR(newAllocation, portfolioValue);
-  const riskLevel = portfolioValue > 0 ? var95 / portfolioValue : 0;
-  
-  currentAllocation = newAllocation;
+  const paperExposure = paperOpen * POSITION_SIZE_USD;
+  const liveExposure = liveOpen * POSITION_SIZE_USD;
   
   const result = {
-    strategies: Object.fromEntries(
-      Object.entries(newAllocation).map(([k, v]) => [k, v.weight])
-    ),
+    doctrine: 'OMNI-VOLATILITY_V7',
+    positionSizeUSD: POSITION_SIZE_USD,
+    paper: {
+      openTrades: paperOpen,
+      maxTrades: RISK_PARAMS.paperMaxTrades,
+      exposure: paperExposure,
+      remainingCapacity: (RISK_PARAMS.paperMaxTrades - paperOpen) * POSITION_SIZE_USD,
+      headroom: RISK_PARAMS.paperMaxTrades - paperOpen
+    },
+    live: {
+      openTrades: liveOpen,
+      maxTrades: RISK_PARAMS.liveMaxTrades,
+      exposure: liveExposure,
+      remainingCapacity: (RISK_PARAMS.liveMaxTrades - liveOpen) * POSITION_SIZE_USD,
+      headroom: RISK_PARAMS.liveMaxTrades - liveOpen
+    },
+    totalExposure: paperExposure + liveExposure,
     totalCapital: portfolioValue,
-    riskLevel,
-    kellyOptimal: Math.max(...Object.values(kellyValues)),
-    adjustedKelly: totalKelly / Object.keys(strategies).length,
-    var_95: var95,
+    riskLevel: portfolioValue > 0 ? (paperExposure + liveExposure) / portfolioValue : 0,
     timestamp: Date.now()
   };
   
   await redis.set('capital:allocation', JSON.stringify(result));
   await redis.publish('CAPITAL_REALLOCATED', JSON.stringify(result));
   
-  console.log('[CAPITAL] 📊 Reasignación:', JSON.stringify(result).substring(0, 100));
+  console.log(`[CAPITAL] 📊 v7.0 PAPER:${paperOpen}/${RISK_PARAMS.paperMaxTrades} ($${paperExposure}) | LIVE:${liveOpen}/${RISK_PARAMS.liveMaxTrades} ($${liveExposure}) | Risk: ${(result.riskLevel * 100).toFixed(1)}%`);
   return result;
 }
 

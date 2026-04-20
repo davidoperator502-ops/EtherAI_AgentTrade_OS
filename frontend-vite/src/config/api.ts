@@ -17,6 +17,12 @@ export const API_ENDPOINTS = {
   FLEET_METRICS: `${API_BASE_URL}/api/admin/fleet/metrics`,
   SYSTEM_STATUS: `${API_BASE_URL}/api/system/status`,
   SYSTEM_HEALTH: `${API_BASE_URL}/api/system/health`,
+  // ━━ v7.0 OMNI-VOLATILITY — Endpoints de barreras y sectores ━━
+  V7_STATUS: `${API_BASE_URL}/api/v7/status`,
+  V7_SECTORS: `${API_BASE_URL}/api/v7/sectors`,
+  V7_SECTORS_UPDATE: `${API_BASE_URL}/api/v7/sectors`,
+  V7_BARRIER_METRICS: `${API_BASE_URL}/api/v7/barrier-metrics`,
+  V7_CORRELATION_MATRIX: `${API_BASE_URL}/api/v7/correlation-matrix`,
 };
 
 export default API_BASE_URL;

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { RefreshCw, Clock, TrendingUp, TrendingDown, Activity, ArrowUpRight, ArrowDownRight, FileText, BookOpen, Loader2, Download, ChevronDown, ChevronUp, Target, Crosshair, AlertOctagon, Wifi, WifiOff, Zap, TrendingUpDown } from 'lucide-react';
+import { RefreshCw, Clock, TrendingUp, TrendingDown, Activity, ArrowUpRight, ArrowDownRight, FileText, BookOpen, Loader2, Download, ChevronDown, ChevronUp, Target, Crosshair, AlertOctagon, Wifi, WifiOff, Zap, TrendingUpDown, Shield, ShieldAlert, BarChart3, Layers, Network } from 'lucide-react';
 import { createChart, ColorType, CandlestickSeries, Time, CandlestickData } from 'lightweight-charts';
 import { ComposedChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceDot, ReferenceLine, Label } from 'recharts';
 import html2canvas from 'html2canvas';
@@ -7,6 +7,8 @@ import { jsPDF } from 'jspdf';
 import { io, Socket } from 'socket.io-client';
 import { socketManager } from '@/lib/BinanceSocketManager';
 import { createClient } from '@supabase/supabase-js';
+import { useV7Metrics } from '@/hooks/useV7Metrics';
+import CorrelationHeatmap from './CorrelationHeatmap';
 
 const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL || 'https://agagjyeedkacydgyctwf.supabase.co',
@@ -46,6 +48,12 @@ const sanitizeTradeData = (trades: any[]): any[] => {
     const createdAt = trade.created_at || trade.timestamp || trade.time;
     const formattedTime = formatInstitutionalDate(createdAt);
     
+    // ━━ v7.1: Extraer campos de fricción (soporta camelCase y snake_case) ━━
+    const feesSimulated = Number(trade.feesSimulated) || Number(trade.fees_simulated) || 0;
+    const rawEntryPrice = Number(trade.rawEntryPrice) || Number(trade.raw_entry_price) || Number(trade.entry) || 0;
+    const slippageApplied = Number(trade.slippageApplied) || Number(trade.slippage_applied) || 0;
+    const pnlAbsoluteRaw = Number(trade.pnlAbsoluteRaw) || pnl + feesSimulated;
+    
     return {
       ...trade,
       time: formattedTime,
@@ -53,7 +61,12 @@ const sanitizeTradeData = (trades: any[]): any[] => {
       pnl: isNaN(pnl) ? '0.00' : pnl.toFixed(2),
       entry: isNaN(entry) ? '0' : entry.toFixed(2),
       exit: isNaN(entry) ? '0' : entry.toFixed(2),
-      direction: trade.direction || trade.side?.toUpperCase() || 'LONG'
+      direction: trade.direction || trade.side?.toUpperCase() || 'LONG',
+      // ━━ v7.1: Campos de fricción ━━
+      feesSimulated,
+      rawEntryPrice,
+      slippageApplied,
+      pnlAbsoluteRaw,
     };
   }).filter(t => Number(t.entry) > 0 && Number(t.pnl) !== 0);
 };
@@ -79,6 +92,18 @@ interface Trade {
   tp2?: string;
   tp3?: string;
   sl?: string;
+  // ━━ v7.0 Omni-Volatility Asimétrica ━━
+  sector?: string;            // Sector del activo (L1_Mayor, Memecoin, DeFi, etc.)
+  positionSizeUSD?: number;   // $100 fijos por trade
+  atrSource?: string;         // 'redis' | 'signal' | 'api' | 'estimated'
+  leverage?: number;          // Apalancamiento usado
+  marginUsed?: number;        // Margen real utilizado
+  trigger?: string;           // 'TRAILING_STOP' | 'STOP_LOSS' | 'MAX_RISK' | 'DEFCON_FLASH_CRASH'
+  // ━━ v7.1 Fricción del Mundo Real ━━
+  feesSimulated?: number;      // Comisiones (0.2% total)
+  rawEntryPrice?: number;     // Precio sin slippage
+  slippageApplied?: number;   // Diferencia por slippage
+  pnlAbsoluteRaw?: number;     // PnL antes de comisiones
 }
 
 interface DailyReport {
@@ -594,7 +619,13 @@ const QuantAuditView: React.FC = () => {
   const [wsConnected, setWsConnected] = useState(false);
   const [livePrice, setLivePrice] = useState<number | null>(null);
   const [chartDataLive, setChartDataLive] = useState<ChartDataPoint[] | null>(null);
+  const [showV7Panel, setShowV7Panel] = useState(false);
+  const [showCorrelationMatrix, setShowCorrelationMatrix] = useState(false);
+  const [selectedCorrelationPair, setSelectedCorrelationPair] = useState<{ s1: string; s2: string; corr: number } | null>(null);
   const reportContainerRef = useRef<HTMLDivElement>(null);
+
+  // ━━ v7.0 Omni-Volatility Metrics: Barreras, Sectores, DEFCON ━━
+  const { status: v7Status, sectors: v7Sectors, barrierMetrics: v7Barriers, loading: v7Loading, updateSector, sectorForSymbol, isTop30ATR } = useV7Metrics(30000);
 
   useEffect(() => {
     localStorage.setItem('audit_activeTicker', activeTicker);
@@ -922,8 +953,9 @@ const filteredTrades = useMemo(() => {
   const pnlValue = report ? parseFloat(report.metrics.totalPnL) : 0;
   const isPositive = pnlValue >= 0;
 
+  // ━━ v7.1: Métricas de fricción agregadas ━━
   const filteredMetrics = useMemo(() => {
-    if (!report) return { totalPnL: 0, winRate: 0, totalVolume: 0, totalTrades: 0, sharpeRatio: 0, maxDrawdown: 0, profitFactor: 0, avgWin: 0, avgLoss: 0, expectancy: 0 };
+    if (!report) return { totalPnL: 0, winRate: 0, totalVolume: 0, totalTrades: 0, sharpeRatio: 0, maxDrawdown: 0, profitFactor: 0, avgWin: 0, avgLoss: 0, expectancy: 0, totalFees: 0, totalSlippage: 0 };
     
     const filtered = filteredTrades.length > 0 ? filteredTrades : (report?.trades || []);
     const totalPnL = filtered.reduce((acc, t) => acc + (parseFloat(t.pnl) || 0), 0);
@@ -931,6 +963,9 @@ const filteredTrades = useMemo(() => {
     const losses = filtered.filter(t => parseFloat(t.pnl) < 0);
     const winRate = filtered.length > 0 ? (wins.length / filtered.length * 100).toFixed(1) : '0';
     const totalVolume = filtered.reduce((acc, t) => acc + parseFloat(t.entry) + parseFloat(t.exit), 0);
+    // ━━ v7.1: Calcular totales de fricción ━━
+    const totalFees = filtered.reduce((acc, t) => acc + (t.feesSimulated || 0), 0);
+    const totalSlippage = filtered.reduce((acc, t) => acc + Math.abs(t.slippageApplied || 0), 0);
     
     const avgWin = wins.length > 0 ? wins.reduce((sum, t) => sum + parseFloat(t.pnl), 0) / wins.length : 0;
     const avgLoss = losses.length > 0 ? Math.abs(losses.reduce((sum, t) => sum + parseFloat(t.pnl), 0) / losses.length) : 0;
@@ -968,7 +1003,10 @@ const filteredTrades = useMemo(() => {
       profitFactor: parseFloat(profitFactor.toFixed(2)),
       avgWin: parseFloat(avgWin.toFixed(2)),
       avgLoss: parseFloat(avgLoss.toFixed(2)),
-      expectancy: parseFloat(expectancy.toFixed(2))
+      expectancy: parseFloat(expectancy.toFixed(2)),
+      // ━━ v7.1: Métricas de fricción ━━
+      totalFees: parseFloat(totalFees.toFixed(2)),
+      totalSlippage: parseFloat(totalSlippage.toFixed(2))
     };
   }, [report, filteredTrades]);
 
@@ -1132,6 +1170,25 @@ const filteredTrades = useMemo(() => {
                     {filteredMetrics.profitFactor}
                   </span>
                 </div>
+                {/* ━━ v7.1: Fricción Total ━━ */}
+                {filteredMetrics.totalFees > 0 && (
+                  <div className="flex items-center gap-1">
+                    <Zap size={12} className="text-[#ff6b6b]" />
+                    <span className="text-[10px] text-neutral-400">Fees:</span>
+                    <span className="text-xs font-bold text-[#ff6b6b]">
+                      -${filteredMetrics.totalFees}
+                    </span>
+                  </div>
+                )}
+                {filteredMetrics.totalSlippage > 0 && (
+                  <div className="flex items-center gap-1">
+                    <TrendingUp size={12} className="text-[#ffa502]" />
+                    <span className="text-[10px] text-neutral-400">Slip:</span>
+                    <span className="text-xs font-bold text-[#ffa502]">
+                      {filteredMetrics.totalSlippage.toFixed(2)}%
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1183,6 +1240,40 @@ const filteredTrades = useMemo(() => {
                 >
                   <Download className={`w-4 h-4 ${exporting ? 'animate-bounce' : ''}`} />
                 </button>
+                {/* ━━ v7.0: Botón de Barreras y Sectores ━━ */}
+                <button
+                  onClick={() => setShowV7Panel(!showV7Panel)}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all ${
+                    showV7Panel
+                      ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-400'
+                      : 'bg-[#1a1a1a] border-white/5 text-slate-400 hover:text-white hover:border-white/10'
+                  }`}
+                >
+                  <Shield className="w-4 h-4" />
+                  <span className="text-[10px] font-bold tracking-wider">BARRERAS</span>
+                  {v7Barriers && (
+                    <span className="text-[9px] font-mono text-emerald-400">
+                      {v7Barriers.volatilityBarrier.top30Count}/{v7Barriers.volatilityBarrier.totalRanked}
+                    </span>
+                  )}
+                </button>
+                {/* ━━ v7.1: Botón Correlation Matrix ━━ */}
+                <button
+                  onClick={() => setShowCorrelationMatrix(!showCorrelationMatrix)}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all ${
+                    showCorrelationMatrix
+                      ? 'bg-purple-500/20 border-purple-500/40 text-purple-400'
+                      : 'bg-[#1a1a1a] border-white/5 text-slate-400 hover:text-white hover:border-white/10'
+                  }`}
+                >
+                  <Network className="w-4 h-4" />
+                  <span className="text-[10px] font-bold tracking-wider">CORRELATION</span>
+                  {v7Barriers?.correlationBarrier && (
+                    <span className="text-[9px] font-mono text-purple-400">
+                      {v7Barriers.correlationBarrier.symbolsTracked > 0 ? v7Barriers.correlationBarrier.symbolsTracked : '0'}
+                    </span>
+                  )}
+                </button>
               </div>
             </div>
           </div>
@@ -1222,6 +1313,157 @@ const filteredTrades = useMemo(() => {
           <span className="text-[10px] text-neutral-600">
             ({filteredTrades.length > 0 ? filteredTrades.length : report?.trades.length || 0} ops)
           </span>
+        </div>
+      )}
+
+      {/* ━━ v7.0 BARRIERS PANEL — Barrera ATR, Sectores, DEFCON ━━ */}
+      {showV7Panel && (
+        <div className="px-6 py-3 bg-[#0d0d0f]/90 border-b border-cyan-500/20 space-y-3 animate-in slide-in-from-top-1 duration-200">
+          <div className="flex items-center gap-2 mb-2">
+            <Shield className="w-4 h-4 text-cyan-400" />
+            <span className="text-xs font-bold text-cyan-400 tracking-wider">OMNI-VOLATILITY v7.0 — BARRERAS</span>
+            {v7Status && (
+              <span className="text-[9px] font-mono text-neutral-500 ml-2">{v7Status.doctrine}</span>
+            )}
+          </div>
+
+          {/* DEFCON Status */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-1">DEFCON Threshold</div>
+              <div className={`text-sm font-bold font-mono ${
+                (v7Barriers?.defcon?.flashCrashThreshold ?? -0.09) <= -0.09 ? 'text-emerald-400' : 'text-red-400'
+              }`}>
+                {((v7Barriers?.defcon?.flashCrashThreshold ?? -0.09) * 100).toFixed(0)}%
+              </div>
+              <div className="text-[8px] text-neutral-600">Cripto-realidad</div>
+            </div>
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-1">ATR Barrera</div>
+              <div className="text-sm font-bold text-amber-400 font-mono">
+                Top {v7Barriers?.volatilityBarrier?.percentile || '30%'}
+              </div>
+              <div className="text-[8px] text-neutral-600">
+                {v7Barriers?.volatilityBarrier?.top30Count ?? 0}/{v7Barriers?.volatilityBarrier?.totalRanked ?? 0} activos
+              </div>
+            </div>
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-1">Señales Rechazadas</div>
+              <div className="flex gap-3">
+                <div>
+                  <span className="text-sm font-bold text-red-400 font-mono">{v7Barriers?.volatilityBarrier?.rejected ?? 0}</span>
+                  <span className="text-[8px] text-neutral-600 ml-1">ATR</span>
+                </div>
+                <div>
+                  <span className="text-sm font-bold text-orange-400 font-mono">{v7Barriers?.sectorBarrier?.rejected ?? 0}</span>
+                  <span className="text-[8px] text-neutral-600 ml-1">Sector</span>
+                </div>
+              </div>
+            </div>
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-1">Kill Switch</div>
+              <div className={`text-sm font-bold font-mono ${
+                v7Status?.killSwitch?.engaged ? 'text-red-400' : 'text-emerald-400'
+              }`}>
+                {v7Status?.killSwitch?.engaged ? '🔴 ENGAGED' : '🟢 CLEAR'}
+              </div>
+            </div>
+          </div>
+
+          {/* Top 30% ATR Symbols */}
+          {v7Barriers?.volatilityBarrier?.top30Symbols && v7Barriers.volatilityBarrier.top30Symbols.length > 0 && (
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-2 flex items-center gap-1">
+                <BarChart3 size={10} /> TOP 30% ATR — Pasan la Barrera de Volatilidad
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {v7Barriers.volatilityBarrier.top30Symbols.map((s: { symbol: string; atrPct: number }) => (
+                  <span key={s.symbol} className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded text-[9px] font-mono">
+                    {s.symbol.replace('USDT', '')} <span className="text-emerald-500/60">{s.atrPct.toFixed(2)}%</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Sector Distribution */}
+          {v7Sectors?.sectors && (
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-2 flex items-center gap-1">
+                <Layers size={10} /> SECTORES ({v7Sectors.totalAssets} activos — máx {v7Barriers?.sectorBarrier?.maxConcurrent ?? 3} trades/sector)
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {Object.entries(v7Sectors.sectors).sort((a, b) => b[1].length - a[1].length).map(([sector, symbols]: [string, any]) => {
+                  const colorMap: Record<string, string> = {
+                    L1_Mayor: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+                    Memecoin: 'bg-orange-500/10 text-orange-400 border-orange-500/20',
+                    AI_DePIN: 'bg-violet-500/10 text-violet-400 border-violet-500/20',
+                    DeFi: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+                    L2: 'bg-teal-500/10 text-teal-400 border-teal-500/20',
+                    Remesa: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+                    Gaming: 'bg-pink-500/10 text-pink-400 border-pink-500/20',
+                    Storage: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20',
+                    Exchange_Token: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
+                  };
+                  return (
+                    <span key={sector} className={`px-1.5 py-0.5 rounded text-[9px] border ${colorMap[sector] || 'bg-neutral-500/10 text-neutral-400 border-neutral-500/20'}`}>
+                      {sector.replace('_', ' ')} <span className="opacity-60">{(symbols as string[]).length}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ━━ v7.1 CORRELATION MATRIX PANEL — Heatmap 57×57 ━━ */}
+      {showCorrelationMatrix && (
+        <div className="px-6 py-3 bg-[#0d0d0f]/90 border-b border-purple-500/20 animate-in slide-in-from-top-1 duration-200">
+          <div className="flex items-center gap-2 mb-3">
+            <Network className="w-4 h-4 text-purple-400" />
+            <span className="text-xs font-bold text-purple-400 tracking-wider">OMNI-VOLATILITY v7.1 — CORRELATION MATRIX</span>
+            <span className="text-[9px] font-mono text-neutral-500 ml-2">
+              {v7Barriers?.correlationBarrier?.symbolsTracked || 0} símbolos trackeados • {v7Barriers?.correlationBarrier?.pairsCalculated || 0} pares
+            </span>
+          </div>
+
+          {/* Correlation Barrier Stats */}
+          <div className="grid grid-cols-4 gap-2 mb-3">
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-1">Peer Limit</div>
+              <div className="text-sm font-bold text-purple-400 font-mono">
+                {v7Barriers?.correlationBarrier?.peerLimit || 2} máx
+              </div>
+            </div>
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-1">Umbral</div>
+              <div className="text-sm font-bold text-red-400 font-mono">
+                {((v7Barriers?.correlationBarrier?.threshold || 0.75) * 100).toFixed(0)}%
+              </div>
+            </div>
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-1">Cobertura</div>
+              <div className="text-sm font-bold text-cyan-400 font-mono">
+                {v7Barriers?.correlationBarrier?.coverage || '0%'}
+              </div>
+            </div>
+            <div className="bg-[#111] rounded-lg p-2 border border-white/5">
+              <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-1">Rechazados</div>
+              <div className="text-sm font-bold text-orange-400 font-mono">
+                {v7Barriers?.correlationBarrier?.rejected || 0}
+              </div>
+            </div>
+          </div>
+
+          {/* Heatmap Component */}
+          <CorrelationHeatmap
+            maxSymbols={24}
+            onPairSelect={(s1, s2, corr) => {
+              console.log(`Selected pair: ${s1} ↔ ${s2} = ${corr}`);
+              setSelectedCorrelationPair({ s1, s2, corr });
+            }}
+          />
         </div>
       )}
 
@@ -1514,10 +1756,15 @@ const filteredTrades = useMemo(() => {
                       <th className="w-10 px-2 py-3"></th>
                       <th className="text-left px-4 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Fecha / Hora</th>
                       <th className="text-left px-4 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Activo</th>
+                      <th className="text-left px-3 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Sector</th>
                       <th className="text-left px-4 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Dirección</th>
                       <th className="text-right px-4 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Entrada</th>
-                      <th className="text-right px-4 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Salida</th>
+                      <th className="text-right px-3 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Posición</th>
                       <th className="text-right px-4 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">PnL</th>
+                      {/* ━━ v7.1 Fricción ━━ */}
+                      <th className="text-right px-3 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Fees</th>
+                      <th className="text-right px-3 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Slip</th>
+                      <th className="text-left px-4 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Gatillo</th>
                       <th className="text-left px-4 py-3 text-[10px] text-neutral-500 font-bold tracking-widest uppercase">Justificación IA</th>
                     </tr>
                   </thead>
@@ -1559,6 +1806,20 @@ const filteredTrades = useMemo(() => {
                                 <span className="text-[9px] text-neutral-600">USDT</span>
                               </div>
                             </td>
+                            {/* ━━ v7.0: Sector ━━ */}
+                            <td className="px-3 py-3">
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider ${
+                                trade.sector === 'Memecoin' ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20' :
+                                trade.sector === 'AI_DePIN' ? 'bg-violet-500/10 text-violet-400 border border-violet-500/20' :
+                                trade.sector === 'DeFi' ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20' :
+                                trade.sector === 'L2' ? 'bg-teal-500/10 text-teal-400 border border-teal-500/20' :
+                                trade.sector === 'L1_Mayor' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
+                                trade.sector === 'Remesa' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
+                                'bg-neutral-500/10 text-neutral-400 border border-neutral-500/20'
+                              }`}>
+                                {(trade.sector || '?').replace('_', ' ')}
+                              </span>
+                            </td>
                             <td className="px-4 py-3">
                               <span className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-wider ${
                                 trade.direction === 'LONG' 
@@ -1571,8 +1832,10 @@ const filteredTrades = useMemo(() => {
                             <td className="px-4 py-3 text-right">
                               <span className="font-mono text-xs text-neutral-300">${parseFloat(trade.entry).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                             </td>
-                            <td className="px-4 py-3 text-right">
-                              <span className="font-mono text-xs text-neutral-300">${parseFloat(trade.exit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            {/* ━━ v7.0: Posición $100 Fijos + Leverage ━━ */}
+                            <td className="px-3 py-3 text-right">
+                              <span className="font-mono text-xs text-cyan-300">${trade.positionSizeUSD || 100}</span>
+                              <span className="text-[9px] text-neutral-600 ml-1">{trade.leverage || 2}x</span>
                             </td>
                             <td className="px-4 py-3 text-right">
                               <div className="flex items-center justify-end gap-1">
@@ -1583,6 +1846,38 @@ const filteredTrades = useMemo(() => {
                                   ({trade.pnlPercent}%)
                                 </span>
                               </div>
+                            </td>
+                            {/* ━━ v7.1: Fricción - FEES ━━ */}
+                            <td className="px-3 py-3 text-right">
+                              {trade.feesSimulated && trade.feesSimulated > 0 ? (
+                                <span className="font-mono text-xs text-[#ff6b6b]">
+                                  -${trade.feesSimulated.toFixed(2)}
+                                </span>
+                              ) : (
+                                <span className="text-neutral-600">—</span>
+                              )}
+                            </td>
+                            {/* ━━ v7.1: Fricción - SLIPPAGE ━━ */}
+                            <td className="px-3 py-3 text-right">
+                              {trade.slippageApplied && Math.abs(trade.slippageApplied) > 0 ? (
+                                <span className="font-mono text-xs text-[#ffa502]">
+                                  {trade.slippageApplied > 0 ? '+' : ''}{(trade.slippageApplied * 100).toFixed(2)}%
+                                </span>
+                              ) : (
+                                <span className="text-neutral-600">—</span>
+                              )}
+                            </td>
+                            {/* ━━ v7.0: Gatillo / Trigger ━━ */}
+                            <td className="px-4 py-3">
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wider ${
+                                (trade.trigger || trade.reason) === 'DEFCON_FLASH_CRASH' ? 'bg-red-500/20 text-red-400 border border-red-500/40' :
+                                (trade.trigger || trade.reason) === 'TRAILING_STOP' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
+                                (trade.trigger || trade.reason) === 'STOP_LOSS' ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20' :
+                                (trade.trigger || trade.reason) === 'MAX_RISK' ? 'bg-red-500/10 text-red-300 border border-red-500/20' :
+                                'bg-neutral-500/10 text-neutral-400 border border-neutral-500/20'
+                              }`}>
+                                {(trade.trigger || trade.reason || '—').replace(/_/g, ' ').substring(0, 18)}
+                              </span>
                             </td>
                             <td className="px-4 py-3">
                               <div className="max-w-[280px]">
@@ -1597,7 +1892,7 @@ const filteredTrades = useMemo(() => {
                           {/* EXPANDABLE ROW */}
                           {isExpanded && (
                             <tr className="border-b border-[#222] bg-[#0a0a0a]">
-                              <td colSpan={8} className="p-0">
+                              <td colSpan={10} className="p-0">
                                 <div className="p-4 flex flex-col gap-4 animate-in slide-in-from-top-2 duration-200">
                                   <div className="flex justify-between items-center text-xs text-neutral-500 px-2">
                                     <span className="font-mono">ID: {trade.id}</span>

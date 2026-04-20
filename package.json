@@ -29,7 +29,11 @@
     "warroom": "node scripts/warroom.js",
     "time-heist": "bash scripts/time_heist.sh",
     "warroom:eth": "node scripts/warroom.js --symbol ETHUSDT --days 90 --balance 100 --train",
-    "warroom:sol": "node scripts/warroom.js --symbol SOLUSDT --days 90 --balance 100 --train"
+    "warroom:sol": "node scripts/warroom.js --symbol SOLUSDT --days 90 --balance 100 --train",
+    "audit:overnight": "node scripts/overnight-audit-report.js",
+    "audit:overnight:custom": "node scripts/overnight-audit-report.js --baseline",
+    "oracle": "node backend/scripts/quantum-oracle-dashboard.js",
+    "oracle:audit": "node backend/scripts/quant-audit-dashboard.js"
   },
   "build": {
     "appId": "com.davicho.etherai",
@@ -85,6 +89,7 @@
     "ccxt": "^4.5.44",
     "chart.js": "^4.5.1",
     "class-variance-authority": "^0.7.1",
+    "cli-table3": "^0.6.5",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "cors": "^2.8.6",

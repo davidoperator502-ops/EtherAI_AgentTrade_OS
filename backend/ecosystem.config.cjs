@@ -43,15 +43,16 @@ module.exports = {
       env: { NODE_ENV: 'production' }
     },
     // ═══════════════════════════════════════════════════════════════════
-    // MIRROR INTELLIGENCE v6.0 - SHADOW MIRROR (Paridad Cuántica)
-    // Brazo Izquierdo: SIMULACIÓN ($100 Paper)
-    // Brazo Derecho: FUEGO REAL ($100 Live)
+    // MIRROR INTELLIGENCE v7.0 - OMNI-VOLATILITY ASIMÉTRICA
+    // Brazo Izquierdo: ASPIRADORA MASIVA — 50 trades PAPER (recolección de datos)
+    // Brazo Derecho: FRANCOTIRADOR DE ÉLITE — 15 trades LIVE (ejecución quirúrgica)
+    // Posición fija: $100 USD por trade (Munición Perforante)
     // ═══════════════════════════════════════════════════════════════════
     {
       name: 'EtherAI-Executor-PAPER',
       script: './src/agents/executorAgent.js',
       cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
-      max_memory_restart: '200M',
+      max_memory_restart: '500M',
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_backoff_restart_delay: 100,
@@ -59,10 +60,10 @@ module.exports = {
         NODE_ENV: 'production',
         EXECUTOR_MODE: 'PAPER',
         REDIS_PREFIX: 'executor:paper',
-        VAULT_CAPITAL: 100,
-        MAX_CONCURRENT_TRADES: 3,
+        VAULT_CAPITAL: 5000,
+        MAX_CONCURRENT_TRADES: 50,
+        POSITION_SIZE_USD: 100,
         MAX_LEVERAGE: 2,
-        MIN_POSITION_SIZE: 33,
         LIVE_TRADING_ENABLED: 'false'
       }
     },
@@ -78,10 +79,10 @@ module.exports = {
         NODE_ENV: 'production',
         EXECUTOR_MODE: 'LIVE',
         REDIS_PREFIX: 'executor:live',
-        VAULT_CAPITAL: 100,
-        MAX_CONCURRENT_TRADES: 3,
+        VAULT_CAPITAL: 1500,
+        MAX_CONCURRENT_TRADES: 15,
+        POSITION_SIZE_USD: 100,
         MAX_LEVERAGE: 2,
-        MIN_POSITION_SIZE: 33,
         LIVE_TRADING_ENABLED: 'false'
         // Para activar fuego REAL: cambiar LIVE_TRADING_ENABLED a 'true'
         // Las API Keys se leen desde .env.production en el servidor
@@ -308,6 +309,49 @@ module.exports = {
       autorestart: true,
       exp_backoff_restart_delay: 100,
       env: { NODE_ENV: 'production' }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
+    // QUANTUM ORACLE — Panel Predictivo (El Parabrisas)
+    // Monitoreo en vivo de operaciones, proyecciones de tiempo, slippage
+    // y volatilidad. Se actualiza cada 3 segundos.
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-Oracle-Dashboard',
+      script: './scripts/quantum-oracle-dashboard.js',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '200M',
+      autorestart: true,
+      exp_backoff_restart_delay: 100,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⛽ ATR BACKFILLER — Gasolina para el Oráculo (Cada 30 minutos)
+    // Descarga ATR(14) de 60 activos desde Binance y escribe en Redis
+    // Garantiza que Analyst y RiskManager tengan datos frescos siempre
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-ATR-Backfill',
+      script: './scripts/omni-v7-atr-backfill.js',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '300M',
+      cron_restart: '0 */30 * * * *',
+      autorestart: true,
+      exp_backoff_restart_delay: 5000,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
     },
 
     // ═══════════════════════════════════════════════════════════════════

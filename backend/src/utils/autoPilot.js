@@ -302,7 +302,34 @@ async function executeVirtualTrade(symbol, side, size, slPercent = 0.005, tpPerc
     
     const isLong = side === 'buy' || side === 'LONG';
     
-    if (!tpPercent || tpPercent === 0 || tpPercent === "0.00") {
+    // ━━ OMNI-VOLATILITY v7.0 — ESCUDOS DINÁMICOS ATR ━━
+    // Intentar leer ATR desde Redis para calcular SL/TP dinámicos
+    let atrValue = null;
+    try {
+        const redisAtr = await global.swarmRedis?.get(`atr:${cleanSymbol}`);
+        if (redisAtr && parseFloat(redisAtr) > 0) {
+            atrValue = parseFloat(redisAtr);
+        }
+    } catch (_) {}
+
+    if (atrValue && atrValue > 0) {
+        // SL = Entry ± (ATR * 1.5)  |  TP = Entry ± (ATR * 3)
+        const atrSlMultiplier = options?.slAtrMultiplier || 1.5;
+        const atrTpMultiplier = options?.tpAtrMultiplier || 3.0;
+        
+        if (isLong) {
+            slPrice = execPrice - (atrValue * atrSlMultiplier);
+            tpPrice = execPrice + (atrValue * atrTpMultiplier);
+        } else {
+            slPrice = execPrice + (atrValue * atrSlMultiplier);
+            tpPrice = execPrice - (atrValue * atrTpMultiplier);
+        }
+        
+        finalSlPercent = Math.abs(execPrice - slPrice) / execPrice;
+        finalTpPercent = Math.abs(tpPrice - execPrice) / execPrice;
+        
+        global.dispatchQuantLog('INFO', `📡 [ATR-SHIELD] ${cleanSymbol} ATR=${atrValue.toFixed(4)} | SL=${slPrice.toFixed(2)} | TP=${tpPrice.toFixed(2)}`);
+    } else if (!tpPercent || tpPercent === 0 || tpPercent === "0.00") {
         finalTpPercent = 0.02;
         tpPrice = isLong ? execPrice * 1.02 : execPrice * 0.98;
         global.dispatchQuantLog('WARN', `🛡️ [RISK ENFORCER] TP $0.00 detectado. Forzando TP por defecto: $${tpPrice.toFixed(2)}`);
@@ -703,16 +730,10 @@ async function decideTier(symbol, currentPrice, confidence, fundBalance = null, 
         mode = global.fleetConfig.mode || 'Balanced';
     }
     
-    const modeMultiplier = mode === 'Aggressive' ? 1.5 : (mode === 'Conservative' ? 0.5 : 1.0);
-
-    const riskPerTradePct = 0.25;
-    const usdMargin = fundSize * riskPerTradePct;
-    const finalTierSize = Math.round(usdMargin);
-
-    const maxSingleTrade = fundSize * 0.02;
-    if (finalTierSize > maxSingleTrade) finalTierSize = maxSingleTrade;
-
-    if (finalTierSize < 10 && finalTierSize > 0) finalTierSize = 10;
+    // ━━ OMNI-VOLATILITY v7.0 — MUNICIÓN PERFORANTE ━━
+    // Posición fija: $100 USD por trade (inyectado por ecosystem.config.cjs)
+    const POSITION_SIZE_USD = parseFloat(process.env.POSITION_SIZE_USD || '100');
+    let finalTierSize = POSITION_SIZE_USD;
 
     const state = global.shadowState || { bank: { balance: 100 }, positions: [] };
     const maxPortfolioExposure = state.bank.balance * ((Number(process.env.MAX_PORTFOLIO_EXPOSURE_PERCENT) || 10) / 100);
@@ -720,10 +741,10 @@ async function decideTier(symbol, currentPrice, confidence, fundBalance = null, 
 
     if (currentExposure + finalTierSize > maxPortfolioExposure) {
         global.dispatchQuantLog('WARN', `🛡️ [RISK GUARD] Exposición máxima alcanzada (${currentExposure.toFixed(0)}/${maxPortfolioExposure.toFixed(0)} USD). Abortando trade en ${symbol}.`);
-        return { size: 0, name: 'BLOCKED', currentExposure, maxPortfolioExposure, mode, modeMultiplier };
+        return { size: 0, name: 'BLOCKED', currentExposure, maxPortfolioExposure, mode };
     }
 
-    return { size: finalTierSize, name: 'COMPOUND', riskPercentage: 25, mode, modeMultiplier, currentExposure, maxPortfolioExposure };
+    return { size: finalTierSize, name: 'PERFORANTE_V7', riskPercentage: (POSITION_SIZE_USD / fundSize * 100).toFixed(1), mode, currentExposure, maxPortfolioExposure };
 }
 
 async function evaluateSymbol(symbol) {
@@ -798,10 +819,10 @@ async function evaluateSymbol(symbol) {
         }
     
     const PORTFOLIO_STRATEGIES = {
-        'Micro Scalper': { minConfidence: 85, slPercent: 0.003, tpPercent: 0.006, maxPositions: 2 },
-        'Swing Hunter': { minConfidence: 70, slPercent: 0.02, tpPercent: 0.05, maxPositions: 3 },
-        'Momentum Rider': { minConfidence: 75, slPercent: 0.015, tpPercent: 0.04, maxPositions: 4 },
-        'Institutional': { minConfidence: 80, slPercent: 0.01, tpPercent: 0.03, maxPositions: 5 }
+        'Micro Scalper': { minConfidence: 85, slAtrMultiplier: 1.0, tpAtrMultiplier: 2.0, maxPositions: 2 },
+        'Swing Hunter': { minConfidence: 70, slAtrMultiplier: 1.5, tpAtrMultiplier: 3.0, maxPositions: 3 },
+        'Momentum Rider': { minConfidence: 75, slAtrMultiplier: 1.5, tpAtrMultiplier: 3.0, maxPositions: 4 },
+        'Institutional': { minConfidence: 80, slAtrMultiplier: 2.0, tpAtrMultiplier: 4.0, maxPositions: 5 }
     };
 
     if (direction && mlPrediction.confidence >= 70) {

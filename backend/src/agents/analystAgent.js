@@ -4,6 +4,15 @@ const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT) || 6379;
 const MAX_CORRELATION_PAIRS = 20;
 
+// ━━ OMNI-VOLATILITY ASIMÉTRICA v7.0 — SECTORES DESDE REDIS ━━
+// Los sectores ahora se leen de Redis (sector:${symbol}) para hot-reload.
+// El script omni-v7-redis-init.js seedea estos datos.
+// Si un símbolo no tiene sector en Redis, se clasifica como "Uncategorized".
+const SECTOR_DEFAULT = 'Uncategorized';
+
+const SECTOR_MAX_CONCURRENT = 3; // Máximo 3 trades del mismo sector
+const CORRELATION_PEER_LIMIT = 2; // Máximo 2 peers altamente correlacionados (Pearson >0.75) abiertos
+
 const REGIMES = {
   TRENDING_UP: 'TRENDING_UP',
   TRENDING_DOWN: 'TRENDING_DOWN',
@@ -64,6 +73,155 @@ class AnalystAgent {
     this.isInitialized = false;
   }
 
+  // ═══════════════════════════════════════════════════════════════════
+  // 🛡️ BARRERA DE VOLATILIDAD — Solo activos en Top 30% ATR
+  // Lee ATR desde Redis (atr:ranked sorted set o claves atr:*)
+  // CERO llamadas a APIs externas
+  // Top 30% permite atrapar rompimientos tempranos antes de volatilidad máxima
+  // ═══════════════════════════════════════════════════════════════════
+  async volatilityBarrier(symbol) {
+    try {
+      // Intentar leer desde sorted set atr:ranked (escrito por Scout)
+      const ranked = await this.redis.zrevrange('atr:ranked', 0, -1, 'WITHSCORES');
+      
+      if (ranked.length >= 10) {
+        const totalAssets = ranked.length / 2;
+        const top30Count = Math.max(1, Math.ceil(totalAssets * 0.3)); // top 30% de pares
+        const top30Symbols = [];
+        for (let i = 0; i < ranked.length; i += 2) {
+          top30Symbols.push(ranked[i]);
+          if (top30Symbols.length >= top30Count) break;
+        }
+        const isTop30 = top30Symbols.includes(symbol);
+        if (!isTop30) {
+          log(`🚫 [BARRERA VOL] ${symbol} NO está en Top 30% ATR (ranked: ${totalAssets} activos, corte: top ${top30Count})`);
+        }
+        return isTop30;
+      }
+
+      // Fallback: leer clave individual atr:${symbol} y comparar contra un threshold
+      const atrValue = await this.redis.get(`atr:${symbol}`);
+      if (!atrValue) {
+        // Sin datos de ATR en Redis, permitir paso (sin datos = sin barrera)
+        log(`⚠️ [BARRERA VOL] ${symbol} sin ATR en Redis — permitiendo paso`);
+        return true;
+      }
+
+      const atr = parseFloat(atrValue);
+      const price = await this.redis.get(`current_price:${symbol}`);
+      if (!price) return true;
+
+      const atrPercent = (atr / parseFloat(price)) * 100;
+      // Threshold: ATR debe ser >= 1.5% del precio (volatilidad suficiente)
+      const passes = atrPercent >= 1.5;
+      if (!passes) {
+        log(`🚫 [BARRERA VOL] ${symbol} ATR%=${atrPercent.toFixed(2)}% < 1.5% mínimo`);
+      }
+      return passes;
+    } catch (e) {
+      log(`⚠️ [BARRERA VOL] Error: ${e.message} — permitiendo paso`);
+      return true;
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // 🛡️ BARRERA ANTI-CORRELACIÓN v7.1 — Doble Capa:
+  //
+  // CAPA 1: Sector (max 3 trades del mismo sector)
+  // CAPA 2: Correlación Numérica (max 2 peers con Pearson >0.75 abiertos)
+  //
+  // Lee correlations:peers:${symbol} de Redis — escrito por CorrelationEngine
+  // Esto atrapa clumping entre sectores: si BTC y ETH correlan a 0.92,
+  // y ya tienes 2 posiciones BTC-correlacionadas, ETH se bloquea
+  // incluso si es "otro sector" (no debería serlo, pero la red de seguridad está).
+  // ═══════════════════════════════════════════════════════════════════
+  async antiCorrelationBarrier(symbol) {
+    try {
+      // ━━ CAPA 1: Sector overlap (original) ━━
+      const currentSector = await this.redis.get(`sector:${symbol}`) || SECTOR_DEFAULT;
+      
+      // Leer trades abiertos de AMBOS brazos (live y paper)
+      const [liveTrades, paperTrades] = await Promise.all([
+        this.redis.smembers('executor:live:open_trades'),
+        this.redis.smembers('executor:paper:open_trades')
+      ]);
+
+      const allOpenTrades = [...liveTrades, ...paperTrades];
+      
+      // ━━ Resolver sectores de trades abiertos desde Redis (pipeline para rendimiento) ━━
+      const openSymbols = allOpenTrades.map(t => {
+        try { return JSON.parse(t).symbol; } catch (_) { return null; }
+      }).filter(Boolean);
+
+      // Rechazar si el símbolo ya tiene posición abierta
+      if (openSymbols.includes(symbol)) {
+        log(`🚫 [RECHAZO] ${symbol} ya tiene posición abierta — Anti-duplicado`);
+        return false;
+      }
+
+      // Pipeline: leer sector de cada símbolo abierto desde Redis
+      const sectorPipeline = this.redis.pipeline();
+      for (const sym of openSymbols) {
+        sectorPipeline.get(`sector:${sym}`);
+      }
+      const sectorResults = await sectorPipeline.exec();
+
+      // Contar exposición por sector
+      const sectorCount = new Map();
+      for (let i = 0; i < sectorResults.length; i++) {
+        const [err, sector] = sectorResults[i];
+        const resolvedSector = err ? SECTOR_DEFAULT : (sector || SECTOR_DEFAULT);
+        sectorCount.set(resolvedSector, (sectorCount.get(resolvedSector) || 0) + 1);
+      }
+
+      const currentSectorCount = sectorCount.get(currentSector) || 0;
+
+      if (currentSectorCount >= SECTOR_MAX_CONCURRENT) {
+        log(`🚫 [RECHAZO SECTOR] ${symbol} → ${currentSector} (${currentSectorCount}/${SECTOR_MAX_CONCURRENT})`);
+        log(`   📊 Sectores abiertos: ${[...sectorCount.entries()].map(([s, c]) => `${s}:${c}`).join(', ')}`);
+        await this.redis.incr('metrics:barrier_sector_rejected');
+        return false;
+      }
+
+      // ━━ CAPA 2: Correlación numérica (Pearson >0.75) ━━
+      // Leer peers correlacionados del CorrelationEngine desde Redis
+      const peersStr = await this.redis.get(`correlations:peers:${symbol}`);
+      const highCorrPeers = peersStr ? JSON.parse(peersStr) : [];
+
+      if (highCorrPeers.length > 0 && openSymbols.length > 0) {
+        // Contar cuántos peers correlacionados ya tienen posiciones abiertas
+        let correlatedOpenCount = 0;
+        const correlatedSymbols = [];
+
+        for (const peer of highCorrPeers) {
+          if (openSymbols.includes(peer.symbol)) {
+            correlatedOpenCount++;
+            // Obtener sector del peer para contexto
+            const peerSector = await this.redis.get(`sector:${peer.symbol}`) || SECTOR_DEFAULT;
+            correlatedSymbols.push(`${peer.symbol}(${peer.correlation}|${peer.direction || '+'},${peerSector})`);
+          }
+        }
+
+        if (correlatedOpenCount >= CORRELATION_PEER_LIMIT) {
+          log(`🚫 [RECHAZO CORRELACIÓN] ${symbol} tiene ${correlatedOpenCount}/${CORRELATION_PEER_LIMIT} peers correlacionados abiertos`);
+          log(`   🔗 Peers correlacionados: ${correlatedSymbols.join(', ')}`);
+          await this.redis.incr('metrics:barrier_correlation_rejected');
+          return false;
+        }
+
+        if (correlatedOpenCount > 0) {
+          log(`⚠️ [CORRELACIÓN] ${symbol}: ${correlatedOpenCount}/${CORRELATION_PEER_LIMIT} peers correlacionados — pasando con precaución (${correlatedSymbols.join(', ')})`);
+        }
+      }
+
+      log(`✅ [BARRERA OK] ${symbol} → ${currentSector} (${currentSectorCount}/${SECTOR_MAX_CONCURRENT}) | Peers correlacionados: ${highCorrPeers.length > 0 ? 'revisados' : 'sin datos'} | Total abierto: ${allOpenTrades.length}`);
+      return true;
+    } catch (e) {
+      log(`⚠️ [BARRERA] Error: ${e.message} — permitiendo paso`);
+      return true;
+    }
+  }
+
   async initialize() {
     try {
       log('Inicializando Analyst Agent...');
@@ -122,10 +280,53 @@ class AnalystAgent {
     const startTime = Date.now();
     log(`📊 Analizando: ${symbol} (score: ${hotScore?.toFixed(1) || 'N/A'})`);
 
+    // ━━ OMNI-VOLATILITY v7.0: DOBLE BARRERA DE ÉLITE ━━
+    // Barrera 1: Volatilidad — Solo Top 30% ATR
+    const passesVolatility = await this.volatilityBarrier(symbol);
+    if (!passesVolatility) {
+      const rejected = {
+        tradeId: tradeId || `trade-${Date.now()}`,
+        symbol,
+        confirmed: false,
+        rejectionReason: 'ATR_FUERA_TOP30',
+        confidenceScore: 0,
+        timestamp: Date.now(),
+        processingTimeMs: Date.now() - startTime
+      };
+      await this.publish(CHANNELS.OUTPUT, rejected);
+      await this.logAnalysis(rejected);
+      // ━━ Métrica: Contar rechazos por barrera ATR ━━
+      await this.redis.incr('metrics:barrier_atr_rejected');
+      log(`🚫 RECHAZADO [VOLATILIDAD]: ${symbol} — ATR insuficiente`);
+      return rejected;
+    }
+
+    // Barrera 2: Anti-Correlación — Máx 3 del mismo sector
+    const passesCorrelation = await this.antiCorrelationBarrier(symbol);
+    if (!passesCorrelation) {
+      const rejected = {
+        tradeId: tradeId || `trade-${Date.now()}`,
+        symbol,
+        confirmed: false,
+        rejectionReason: 'LIMITE_SECTOR_ALCANZADO',
+        confidenceScore: 0,
+        timestamp: Date.now(),
+        processingTimeMs: Date.now() - startTime
+      };
+      await this.publish(CHANNELS.OUTPUT, rejected);
+      await this.logAnalysis(rejected);
+      // ━━ Métrica: Contar rechazos por barrera de sector ━━
+      await this.redis.incr('metrics:barrier_sector_rejected');
+      log(`🚫 RECHAZADO [CORRELACIÓN]: ${symbol} — Límite de sector alcanzado`);
+      return rejected;
+    }
+
+    // ━━ Si pasa ambas barreras, análisis completo ━━
     const regime = await this.detectCurrentRegime(symbol);
     const correlations = await this.analyzeCorrelations(symbol);
     const macroContext = await this.getMacroContext();
-
+    // ━━ Leer sector desde Redis (hot-reload) ━━
+    const symbolSector = await this.redis.get(`sector:${symbol}`) || SECTOR_DEFAULT;
     const confidenceScore = this.calculateConfidence(hotScore, regime, correlations);
 
     const analysisApproved = confidenceScore >= this.options.minConfidence && 
@@ -139,6 +340,9 @@ class AnalystAgent {
       macroContext,
       confidenceScore: parseFloat(confidenceScore.toFixed(3)),
       confirmed: analysisApproved,
+      sector: symbolSector,
+      volatilityBarrier: true,
+      antiCorrelationBarrier: true,
       analysis: {
         price,
         volume,
@@ -157,7 +361,7 @@ class AnalystAgent {
 
     await this.logAnalysis(result);
 
-    log(`✅ ${symbol}: régimen=${regime}, confianza=${confidenceScore.toFixed(2)}, aprobado=${analysisApproved}`);
+    log(`✅ ${symbol}: régimen=${regime}, confianza=${confidenceScore.toFixed(2)}, aprobado=${analysisApproved}, sector=${symbolSector}`);
 
     return result;
   }

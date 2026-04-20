@@ -385,6 +385,7 @@ async function publishHotTargets(targets, totalCandidates) {
         stopLoss: stopLoss.toFixed(4),
         hotScore: hot,
         direction: direction,
+        atr: target.atr14 ? target.atr14.toFixed(6) : null,
         depthMetrics: target.depthMetrics,
         timestamp: Date.now(),
         source: 'scout-phase10'
@@ -397,6 +398,10 @@ async function publishHotTargets(targets, totalCandidates) {
       await redis.set(`signal_direction:${target.symbol}`, direction);
       await redis.set(`hotscore:${target.symbol}`, hot.toFixed(1));
       await redis.set(`signal_time:${target.symbol}`, new Date().toISOString().slice(11, 19));
+      // ━━ OMNI-VOLATILITY v7.0 — ATR en Redis para RiskManager/Analyst ━━
+      if (target.atr14) {
+        await redis.set(`atr:${target.symbol}`, target.atr14.toFixed(6), 'EX', 600);
+      }
 
       const signalMessage = JSON.stringify(signal);
       await redis.publish('SIGNAL_DETECTED', signalMessage);
@@ -451,7 +456,7 @@ function connectWebSocket() {
     }
   });
 
-  ws.on('message', (data) => {
+  ws.on('message', async (data) => {
     try {
       if (global.GLOBAL_HUNT_STATUS === false) {
         return;
@@ -505,6 +510,24 @@ function connectWebSocket() {
       if (top15Targets.length > 0) {
         console.log(`[SCOUT] 🚀 Umbral adaptativo: ${adaptiveHotThreshold.toFixed(1)} | Enviando ${top15Targets.length} élite (de ${SYMBOLS_CRYPTO.length} activos)`);
         console.log(`[SCOUT] 📊 Top 15 Phalanx: ${top15Targets.map(t => t.symbol + ':' + t.hotScore.toFixed(1)).join(', ')}`);
+
+        // ━━ OMNI-VOLATILITY v7.0 — ALIMENTAR ATR A REDIS ━━
+        // Escribir ATR individual y ranking para las barreras del Analyst y RiskManager
+        // TTL: 3600s (1h) — complementado por atr-backfill script al inicio
+        try {
+          const atrPipeline = redis.pipeline();
+          for (const target of top15Targets) {
+            const atrPercent = target.atr14 && target.price ? (target.atr14 / target.price) * 100 : 0;
+            atrPipeline.set(`atr:${target.symbol}`, target.atr14.toFixed(6), 'EX', 3600);
+            atrPipeline.set(`atr_pct:${target.symbol}`, atrPercent.toFixed(6), 'EX', 3600);
+            atrPipeline.zadd('atr:ranked', atrPercent, target.symbol);
+          }
+          atrPipeline.expire('atr:ranked', 3600);
+          await atrPipeline.exec();
+        } catch (e) {
+          // No interrumpir el flujo si Redis falla aquí
+        }
+
         publishHotTargets(top15Targets, relevantTickers.length);
       }
 

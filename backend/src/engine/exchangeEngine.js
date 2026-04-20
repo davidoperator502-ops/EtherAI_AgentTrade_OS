@@ -12,34 +12,57 @@ class ExchangeEngine {
   async init() {
     const executorMode = process.env.EXECUTOR_MODE || 'PAPER';
     const isLive = executorMode === 'LIVE' && process.env.LIVE_TRADING_ENABLED === 'true';
+    const isShadowMode = process.env.LIVE_SHADOW_MODE === 'true' && executorMode === 'LIVE';
     
-    // Shadow Mirror v6.0: soporta EXCHANGE_API_KEY (genérico) y BINANCE_API_KEY (legacy)
-    const apiKey = process.env.EXCHANGE_API_KEY || process.env.BINANCE_API_KEY;
-    const apiSecret = process.env.EXCHANGE_API_SECRET || process.env.BINANCE_API_SECRET;
+    // ━━ SHADOW MODE v7.1: Prioridad Testnet Keys > Live Keys > Legacy Keys ━━
+    let apiKey, apiSecret;
+    
+    if (isShadowMode) {
+      // Modo SHADOW: usar llaves testnet (dinero virtual, libro real)
+      apiKey = process.env.BINANCE_TESTNET_KEY;
+      apiSecret = process.env.BINANCE_TESTNET_SECRET;
+      console.log(`[EXCHANGE ENGINE] 🌑 SHADOW MODE (Binance Testnet)`);
+    } else {
+      // Modo LIVE normal: usar llaves reales
+      apiKey = process.env.EXCHANGE_API_KEY || process.env.BINANCE_API_KEY;
+      apiSecret = process.env.EXCHANGE_API_SECRET || process.env.BINANCE_API_SECRET;
+    }
 
-    if (isLive && apiKey && apiSecret) {
+    if ((isLive || isShadowMode) && apiKey && apiSecret) {
       try {
         const exchangeClass = ccxt[this.exchangeId];
         if (!exchangeClass) {
           console.error('[EXCHANGE ENGINE] ❌ Exchange no soportado:', this.exchangeId);
           return;
         }
+        
+        // ━━ SHADOW MODE: tipo spot para testnet ━━
+        const defaultType = isShadowMode ? 'spot' : 'future';
+        
         this.exchange = new exchangeClass({
           apiKey: apiKey,
           secret: apiSecret,
           enableRateLimit: true,
-          options: { defaultType: 'future' }
+          options: { defaultType: defaultType }
         });
         
-        const maxLeverage = parseInt(process.env.LIVE_MAX_LEVERAGE || '2');
-        try {
-          await this.exchange.setLeverage(maxLeverage, undefined, { marginMode: 'isolated' });
-          console.log(`[EXCHANGE ENGINE] 🔒 Apalancamiento configurado: ${maxLeverage}x`);
-        } catch (e) {
-          console.log(`[EXCHANGE ENGINE] ⚠️ No se pudo configurar apalancamiento: ${e.message}`);
+        // ━━ SHADOW MODE: Activar sandbox testnet ━━
+        if (isShadowMode) {
+          this.exchange.setSandboxMode(true);
+          console.log(`[EXCHANGE ENGINE] 🌑 TESTNET SANDBOX ACTIVADO`);
+        } else {
+          // LIVE REAL: configurar apalancamiento
+          const maxLeverage = parseInt(process.env.LIVE_MAX_LEVERAGE || '2');
+          try {
+            await this.exchange.setLeverage(maxLeverage, undefined, { marginMode: 'isolated' });
+            console.log(`[EXCHANGE ENGINE] 🔒 Apalancamiento configurado: ${maxLeverage}x`);
+          } catch (e) {
+            console.log(`[EXCHANGE ENGINE] ⚠️ No se pudo configurar apalancamiento: ${e.message}`);
+          }
         }
         
-        console.log(`[EXCHANGE ENGINE] 🔴 LIVE TRADING (${executorMode}) EN ${this.exchangeId.toUpperCase()}`);
+        const modeTag = isShadowMode ? 'SHADOW (TESTNET)' : 'LIVE REAL';
+        console.log(`[EXCHANGE ENGINE] 🔴 ${modeTag} TRADING EN ${this.exchangeId.toUpperCase()}`);
         console.log(`[EXCHANGE ENGINE] 🔑 API Key: ${apiKey.slice(0, 10)}...`);
         this.initialized = true;
       } catch (err) {
@@ -85,8 +108,8 @@ class ExchangeEngine {
 
   async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', forceLive = false) {
     const executorMode = process.env.EXECUTOR_MODE || 'PAPER';
-    const normalizeSymbol = (s) => s.replace(/USDT$/i, '/USDT');
-    const normalized = normalizeSymbol(symbol);
+    const normalizeSymbolFn = (s) => s.replace(/USDT$/i, '/USDT');
+    const normalized = normalizeSymbolFn(symbol);
 
     const isLiveMode = forceLive || (executorMode === 'LIVE' && process.env.LIVE_TRADING_ENABLED === 'true');
 
@@ -151,6 +174,24 @@ class ExchangeEngine {
         datetime: order.datetime
       };
     } catch (error) {
+      // ━━ SHADOW MODE: Manejo de errores reales de Testnet ━━
+      const isShadowMode = process.env.LIVE_SHADOW_MODE === 'true' && executorMode === 'LIVE';
+      const errorStr = error.message.toLowerCase();
+      
+      if (isShadowMode) {
+        if (errorStr.includes('insufficient')) {
+          console.error(`[SHADOW ERROR] ❌ InsufficientFunds - Fondea tu cuenta Testnet en https://testnet.binance.vision/`);
+        } else if (errorStr.includes('rate limit') || errorStr.includes('too many')) {
+          console.error(`[SHADOW ERROR] ⚠️ RateLimitExceeded - Esperando 60s...`);
+          await new Promise(r => setTimeout(r, 60000));
+        } else if (errorStr.includes('network') || errorStr.includes('timeout')) {
+          console.error(`[SHADOW ERROR] 🌐 NetworkError - Reintentando en 5s...`);
+          await new Promise(r => setTimeout(r, 5000));
+        } else if (errorStr.includes('balance')) {
+          console.error(`[SHADOW ERROR] 💰 Balance error - Verifica tu API Key de Testnet`);
+        }
+      }
+      
       console.error(`[${executorMode} EXECUTION] ❌ Error:`, error.message);
       throw error;
     }

@@ -4338,7 +4338,39 @@ app.get('/api/ledger/closed-trades', async (req, res) => {
     }
 });
 
-app.get('/api/trades', (req, res) => {
+app.get('/api/trades', async (req, res) => {
+    // ━━ v7.0: Leer trades forenses de Redis (audit:trade_history) ━━
+    let forensicTrades = [];
+    try {
+        if (swarmRedis) {
+            const [paperTrades, liveTrades] = await Promise.all([
+                swarmRedis.lrange('audit:trade_history:paper', 0, 49),
+                swarmRedis.lrange('audit:trade_history:live', 0, 49)
+            ]);
+            forensicTrades = [...paperTrades, ...liveTrades].map(t => {
+                try { return JSON.parse(t); } catch (_) { return null; }
+            }).filter(Boolean).map(t => ({
+                id: t.tradeId || 'unknown',
+                symbol: t.symbol,
+                side: t.direction || 'unknown',
+                entryPrice: t.entryPrice,
+                exitPrice: t.exitPrice,
+                pnl: t.pnlAbsolute || 0,
+                pnlPercent: t.pnl || '0',
+                reason: t.trigger || 'unknown',
+                sector: t.sector || null,
+                positionSizeUSD: t.positionSizeUSD || 100,
+                leverage: t.leverage || 2,
+                atrSource: t.atrSource || null,
+                mode: t.mode || 'unknown',
+                durationMinutes: t.durationMinutes || '0',
+                status: 'closed'
+            }));
+        }
+    } catch (err) {
+        console.error('[API] Error reading forensic trades:', err.message);
+    }
+
     const ledgerTrades = shadowState.tradesHistory.map(t => ({
         id: t.id,
         symbol: t.symbol,
@@ -4352,16 +4384,25 @@ app.get('/api/trades', (req, res) => {
         reason: t.close_reason || t.exitType || null,
         openedAt: t.time,
         closedAt: t.exitTime || null,
-        status: t.exitType ? 'closed' : 'open'
+        status: t.exitType ? 'closed' : 'open',
+        positionSizeUSD: t.usdMargin || 100,
+        sector: t.sector || null,
+        leverage: t.leverage || 2
     }));
     
     res.json({
         success: true,
-        trades: ledgerTrades,
+        trades: [...forensicTrades, ...ledgerTrades],
+        v7: {
+            positionSizeUSD: parseInt(process.env.POSITION_SIZE_USD || '100'),
+            paperMaxTrades: 50,
+            liveMaxTrades: 15,
+            defconConfig: { liquidationDelayMs: 150, flashCrashThreshold: -9 }
+        },
         summary: {
-            totalTrades: ledgerTrades.length,
-            closedTrades: ledgerTrades.filter(t => t.status === 'closed').length,
-            totalPnl: ledgerTrades.reduce((sum, t) => sum + (t.pnl || 0), 0)
+            totalTrades: forensicTrades.length + ledgerTrades.length,
+            closedTrades: [...forensicTrades, ...ledgerTrades].filter(t => t.status === 'closed').length,
+            totalPnl: [...forensicTrades, ...ledgerTrades].reduce((sum, t) => sum + (parseFloat(t.pnl) || 0), 0)
         }
     });
 });
@@ -8448,4 +8489,281 @@ async function igniteNeuralBridge() {
 }
 
 igniteNeuralBridge();
+
+// ═══════════════════════════════════════════════════════════════════
+// 🛡️ OMNI-VOLATILITY v7.0 — API ENDPOINTS
+// ═══════════════════════════════════════════════════════════════════
+app.get('/api/v7/status', async (req, res) => {
+    try {
+        const [killSwitch, defconConfig, systemVersion, paperOpen, liveOpen, atrRanked] = await Promise.all([
+            swarmRedis?.get('sentinel:kill_switch'),
+            swarmRedis?.get('system:defcon_config'),
+            swarmRedis?.get('system:version'),
+            swarmRedis?.scard('executor:paper:open_trades'),
+            swarmRedis?.scard('executor:live:open_trades'),
+            swarmRedis?.zrevrange('atr:ranked', 0, 9, 'WITHSCORES')
+        ]);
+
+        let killSwitchData = null;
+        try { killSwitchData = killSwitch ? JSON.parse(killSwitch) : null; } catch (_) {}
+
+        res.json({
+            success: true,
+            version: systemVersion || 'unknown',
+            doctrine: 'Omni-Volatility Asimétrica',
+            killSwitch: {
+                engaged: !!killSwitchData,
+                reason: killSwitchData?.reason || null,
+                since: killSwitchData?.timestamp || null
+            },
+            defcon: defconConfig ? JSON.parse(defconConfig) : { liquidationDelayMs: 150, flashCrashThreshold: -0.09, sectorMaxConcurrent: 3 },
+            paperTrades: { open: paperOpen || 0, max: 50, positionSizeUSD: 100 },
+            liveTrades: { open: liveOpen || 0, max: 15, positionSizeUSD: 100 },
+            atrTop10: atrRanked ? atrRanked.reduce((acc, val, i) => {
+                if (i % 2 === 0 && atrRanked[i + 1]) acc[val] = parseFloat(atrRanked[i + 1]);
+                return acc;
+            }, {}) : {}
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+app.get('/api/v7/sectors', async (req, res) => {
+    try {
+        const keys = await swarmRedis?.keys('sector:*') || [];
+        const sectors = {};
+        for (const key of keys) {
+            const symbol = key.replace('sector:', '');
+            const sector = await swarmRedis?.get(key);
+            if (sector) {
+                if (!sectors[sector]) sectors[sector] = [];
+                sectors[sector].push(symbol);
+            }
+        }
+        res.json({ success: true, sectors, totalAssets: keys.length });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// 🔄 POST /api/v7/sectors — Cambiar sector de un activo en caliente
+// Permite reclasificar sectores sin reiniciar PM2
+// Body: { "symbol": "RNDRUSDT", "sector": "AI_Compute" }
+// ═══════════════════════════════════════════════════════════════════
+app.post('/api/v7/sectors', async (req, res) => {
+    try {
+        const { symbol, sector } = req.body;
+        if (!symbol || !sector) {
+            return res.status(400).json({
+                success: false,
+                error: 'Se requiere symbol y sector. Ej: { "symbol": "RNDRUSDT", "sector": "AI_Compute" }'
+            });
+        }
+
+        const symbolUpper = symbol.toUpperCase();
+        const oldSector = await swarmRedis?.get(`sector:${symbolUpper}`);
+
+        await swarmRedis?.set(`sector:${symbolUpper}`, sector);
+
+        // Notificar al sistema del cambio vía pub/sub
+        await swarmRedis?.publish('SECTOR_UPDATE', JSON.stringify({
+            symbol: symbolUpper,
+            oldSector: oldSector || 'Uncategorized',
+            newSector: sector,
+            timestamp: Date.now(),
+            source: 'api-v7-sectors'
+        }));
+
+        res.json({
+            success: true,
+            symbol: symbolUpper,
+            oldSector: oldSector || 'Uncategorized',
+            newSector: sector,
+            message: `Sector de ${symbolUpper} cambiado de "${oldSector || 'Uncategorized'}" a "${sector}" — efecto inmediato sin reiniciar PM2`
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// 📊 GET /api/v7/barrier-metrics — Métricas de barrera ATR y sector
+// ═══════════════════════════════════════════════════════════════════
+app.get('/api/v7/barrier-metrics', async (req, res) => {
+    try {
+        const [atrRanked, sectorKeys, barrierRejected, sectorRejected, correlationRejected, correlationMeta] = await Promise.all([
+            swarmRedis?.zrevrange('atr:ranked', 0, -1, 'WITHSCORES'),
+            swarmRedis?.keys('sector:*'),
+            swarmRedis?.get('metrics:barrier_atr_rejected'),
+            swarmRedis?.get('metrics:barrier_sector_rejected'),
+            swarmRedis?.get('metrics:barrier_correlation_rejected'),
+            swarmRedis?.get('correlations:meta')
+        ]);
+
+        const totalRanked = atrRanked ? atrRanked.length / 2 : 0;
+        const top30Count = Math.max(1, Math.ceil(totalRanked * 0.3));
+        const top30Symbols = [];
+
+        if (atrRanked) {
+            for (let i = 0; i < atrRanked.length; i += 2) {
+                top30Symbols.push({ symbol: atrRanked[i], atrPct: parseFloat(atrRanked[i + 1]) });
+                if (top30Symbols.length >= top30Count) break;
+            }
+        }
+
+        const sectors = {};
+        for (const key of (sectorKeys || [])) {
+            const sector = await swarmRedis?.get(key);
+            if (sector) {
+                if (!sectors[sector]) sectors[sector] = 0;
+                sectors[sector]++;
+            }
+        }
+
+        // Parsear metadata de correlación
+        let corrMeta = null;
+        try {
+            corrMeta = correlationMeta ? JSON.parse(correlationMeta) : null;
+        } catch (_) {}
+
+        res.json({
+            success: true,
+            volatilityBarrier: {
+                percentile: '30%',
+                totalRanked,
+                top30Count,
+                top30Symbols,
+                rejected: barrierRejected ? parseInt(barrierRejected) : 0
+            },
+            sectorBarrier: {
+                maxConcurrent: 3,
+                sectors,
+                rejected: sectorRejected ? parseInt(sectorRejected) : 0
+            },
+            correlationBarrier: {
+                peerLimit: 2,
+                threshold: 0.75,
+                symbolsTracked: corrMeta?.symbolsTracked || 0,
+                coverage: corrMeta?.coverage || '0%',
+                pairsCalculated: corrMeta?.pairsCalculated || 0,
+                rejected: correlationRejected ? parseInt(correlationRejected) : 0
+            },
+            defcon: {
+                flashCrashThreshold: -0.09,
+                description: '-9% activa DEFCON (cripto-realidad)'
+            }
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// 📊 GET /api/v7/correlation-matrix — Correlation Matrix 57×57 para Heatmap
+// ═══════════════════════════════════════════════════════════════════
+app.get('/api/v7/correlation-matrix', async (req, res) => {
+    try {
+        const [matrixData, metaData] = await Promise.all([
+            swarmRedis?.hgetall('correlations:crypto_matrix'),
+            swarmRedis?.get('correlations:meta')
+        ]);
+
+        const meta = metaData ? JSON.parse(metaData) : { symbolsTracked: 0, coverage: '0%', pairsCalculated: 0 };
+
+        // Parsear todos los pares y construir estructura para el frontend
+        const pairs = [];
+
+        // Conjunto de símbolos únicos con orden determinista
+        const symbolSet = new Set();
+
+        if (matrixData) {
+            for (const [key, value] of Object.entries(matrixData)) {
+                try {
+                    const parsed = JSON.parse(value);
+                    pairs.push({
+                        symbol1: parsed.symbol1,
+                        symbol2: parsed.symbol2,
+                        correlation: parsed.correlation,
+                        highCorrelation: parsed.highCorrelation || false
+                    });
+                    symbolSet.add(parsed.symbol1);
+                    symbolSet.add(parsed.symbol2);
+                } catch (_) {}
+            }
+        }
+
+        // Ordenar símbolos alfabéticamente para consistencia del heatmap
+        const symbols = Array.from(symbolSet).sort();
+
+        // Construir sparse matrix: { "BTCUSDT:ETHUSDT": 0.92, ... }
+        const matrix = {};
+        for (const pair of pairs) {
+            matrix[`${pair.symbol1}:${pair.symbol2}`] = pair.correlation;
+            matrix[`${pair.symbol2}:${pair.symbol1}`] = pair.correlation;
+        }
+
+        // Diagonal siempre 1.0
+        for (const sym of symbols) {
+            matrix[`${sym}:${sym}`] = 1.0;
+        }
+
+        // Obtener peers altamente correlacionados para cada símbolo
+        const peerKeys = await swarmRedis?.keys('correlations:peers:*') || [];
+        const peersData = {};
+        if (peerKeys.length > 0) {
+            const peerPipeline = swarmRedis.pipeline();
+            for (const key of peerKeys) {
+                peerPipeline.get(key);
+            }
+            const peerResults = await peerPipeline.exec();
+            for (let i = 0; i < peerKeys.length; i++) {
+                const [err, val] = peerResults[i];
+                if (!err && val) {
+                    const sym = peerKeys[i].replace('correlations:peers:', '');
+                    try {
+                        peersData[sym] = JSON.parse(val);
+                    } catch (_) {}
+                }
+            }
+        }
+
+        // Obtener sectores
+        const sectorKeys = await swarmRedis?.keys('sector:*') || [];
+        const sectors = {};
+        if (sectorKeys.length > 0) {
+            const sectorPipeline = swarmRedis.pipeline();
+            for (const key of sectorKeys) {
+                sectorPipeline.get(key);
+            }
+            const sectorResults = await sectorPipeline.exec();
+            for (let i = 0; i < sectorKeys.length; i++) {
+                const [err, val] = sectorResults[i];
+                if (!err && val) {
+                    const sym = sectorKeys[i].replace('sector:', '');
+                    sectors[sym] = val;
+                }
+            }
+        }
+
+        res.json({
+            success: true,
+            meta: {
+                symbolsTracked: meta.symbolsTracked || symbols.length,
+                coverage: meta.coverage || `${symbols.length} symbols`,
+                pairsCalculated: meta.pairsCalculated || pairs.length,
+                highCorrelationThreshold: 0.75,
+                timestamp: Date.now()
+            },
+            symbols,
+            matrix,
+            pairs: pairs.filter(p => p.highCorrelation),
+            peers: peersData,
+            sectors
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
 

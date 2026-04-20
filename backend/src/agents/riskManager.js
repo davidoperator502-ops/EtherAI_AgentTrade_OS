@@ -9,8 +9,8 @@ const redis = new Redis({
   port: REDIS_PORT,
   maxRetriesPerRequest: 3,
   retryStrategy: (times) => Math.min(times * 200, 5000),
-  enableReadyCheck: true,
   lazyConnect: true,
+  enableReadyCheck: true,
   connectTimeout: 15000
 });
 
@@ -41,11 +41,15 @@ redis.on('reconnecting', () => {
 
 const exchange = new ccxt.binance({ enableRateLimit: true });
 
+// ━━ OMNI-VOLATILITY ASIMÉTRICA v7.0 — ESCUDOS DINÁMICOS ATR ━━
+// SL = Entry ± (ATR * 1.5)  |  TP = Entry ± (ATR * 3)
+// ATR se lee desde Redis (CERO llamadas a APIs externas en evaluación)
+// Solo fallback a exchange API si Redis no tiene datos
 const RISK_PARAMS = {
   maxRiskPerTrade: parseFloat(process.env.RISK_PER_TRADE) || 0.025,
   rewardRiskRatio: 2.5,
-  atrMultiplierTarget: 3.0,
-  atrMultiplierStop: 1.5,
+  atrMultiplierTarget: 3.0,   // TP = Entry ± (ATR * 3)
+  atrMultiplierStop: 1.5,     // SL = Entry ± (ATR * 1.5)
 };
 
 const TRAILING_CONFIG = {
@@ -57,7 +61,33 @@ const TRAILING_CONFIG = {
   volatilityMultiplier: 0.5,
 };
 
+// ━━ DEFCON 1 — COLA DE LIQUIDACIÓN PRIORIZADA ━━
+// En Flash Crash: cerrar posiciones en orden de pérdida más rápida
+// Delay de 150ms entre cada cierre para respetar Rate Limit
+const DEFCON_CONFIG = {
+  liquidationDelayMs: 150,       // 150ms entre cada cierre
+  flashCrashThreshold: -0.09,    // -9% activa DEFCON (cripto-realidad: -5% es ruido intradía)
+  maxConcurrentClosures: 1,       // Cerrar de 1 en 1
+};
+
 const MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE) || 10;
+
+// ━━ FRICCIÓN DEL MUNDO REAL - PAPER ONLY ━━
+// Comisiones Binance VIP 0: 0.1% Taker (entrada + salida = 0.2% total)
+const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+const TAKER_FEE_PCT = 0.001; // 0.1% por lado
+
+// Función: Calcular comisión de salida
+function calculateExitFee(positionSizeUSD, entryFeeAlreadyPaid = 0) {
+  if (EXECUTOR_MODE !== 'PAPER') return 0;
+  
+  // Comisión de salida (0.1%) + comisión de entrada ya pagada
+  const exitFee = positionSizeUSD * TAKER_FEE_PCT;
+  const totalFees = exitFee + entryFeeAlreadyPaid;
+  
+  log(`💰 [FEES EXIT] Comisión salida: $${exitFee.toFixed(4)} | Total comisiones: $${totalFees.toFixed(4)}`);
+  return totalFees;
+}
 
 const COMMODITY_FUTURES = ['XAU', 'XAG', 'CL', 'WTI', 'COFFEE', 'KC', 'NG', 'GOLD', 'SILVER', 'BRENT', 'NGL'];
 
@@ -72,7 +102,67 @@ const POSITION_STATE = {
 };
 
 function log(msg, d = '') {
-  console.log(`[${new Date().toISOString()}] [TRAILING] ${msg}`, d || '');
+  console.log(`[${new Date().toISOString()}] [RISK] ${msg}`, d || '');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 🛡️ INYECCIÓN FORENSE — Quant Audit Dashboard 🛡️
+// Cada cierre autónomo genera un recibo inmutable en Redis
+// ═══════════════════════════════════════════════════════════════
+async function saveTradeReceipt(position, exitPrice, reason) {
+  try {
+    const entryPrice = parseFloat(position.entryPrice) || 0;
+    const positionSizeUSD = parseFloat(position.positionSizeUSD) || 100;
+    
+    // ━━ CALCULAR PnL CON FRICCIÓN (solo PAPER) ━━
+    // 1. Calcular PnL bruto sin comisiones
+    const pnlAbsoluteRaw = position.direction === 'buy'
+      ? exitPrice - entryPrice
+      : entryPrice - exitPrice;
+    
+    // 2. Calcular comisiones (entrada + salida)
+    const entryFee = parseFloat(position.entryFee) || 0; // Ya pagada en apertura
+    const exitFee = positionSizeUSD * TAKER_FEE_PCT; // 0.1% a la cierre
+    const totalFees = entryFee + exitFee;
+    
+    // 3. PnL neto (restar comisiones)
+    const pnlAbsolute = pnlAbsoluteRaw - totalFees;
+    const pnlPercent = entryPrice > 0 ? ((pnlAbsolute / entryPrice) * 100).toFixed(4) : '0.0000';
+    
+    const durationMinutes = position.openedAt || position.createdAt
+      ? ((Date.now() - (position.openedAt || position.createdAt)) / 60000).toFixed(2)
+      : '0.00';
+
+    const receipt = {
+      tradeId: position.tradeId || 'unknown',
+      symbol: position.symbol || 'unknown',
+      mode: position.executionMode === 'SHADOW' ? 'SHADOW' : (position.executorMode || 'UNKNOWN'),
+      direction: position.direction || 'unknown',
+      entryTime: position.openedAt || position.createdAt || Date.now(),
+      exitTime: Date.now(),
+      durationMinutes,
+      entryPrice,
+      rawEntryPrice: position.rawEntryPrice || entryPrice,
+      exitPrice: parseFloat(exitPrice) || 0,
+      pnlAbsoluteRaw: parseFloat(pnlAbsoluteRaw.toFixed(6)),
+      feesSimulated: parseFloat(totalFees.toFixed(6)),
+      pnlAbsolute: parseFloat(pnlAbsolute.toFixed(6)),
+      pnl: pnlPercent,
+      trigger: reason,
+      stateAtClose: position.state !== undefined ? position.state : -1,
+      slippageApplied: position.rawEntryPrice ? (parseFloat(position.entryPrice) - parseFloat(position.rawEntryPrice)) : 0,
+      isShadowTest: position.executionMode === 'SHADOW' || false,
+    };
+
+    const redisKey = `audit:trade_history:${(position.executorMode || 'unknown').toLowerCase()}`;
+
+    await redis.lpush(redisKey, JSON.stringify(receipt));
+    await redis.ltrim(redisKey, 0, 99); // Mantener últimos 100 recibos
+
+    log(`🔬 [FORENSICS] Recibo guardado: ${receipt.symbol} | PnL: ${receipt.pnl}% | Gatillo: ${receipt.trigger} | Duración: ${receipt.durationMinutes}min`);
+  } catch (error) {
+    console.error('[RISK] [FORENSICS] Error guardando recibo:', error.message);
+  }
 }
 
 function getLeverageForSymbol(symbol) {
@@ -92,24 +182,43 @@ async function calculateRiskLevels(signal) {
   const hotScore = parseFloat(signal.hotScore) || 50;
   const direction = signal.direction;
 
+  // ━━ ESCUDOS DINÁMICOS v7.0 — ATR DESDE REDIS ━━
+  // Prioridad: 1) Redis atr:${symbol}  2) Señal entrante  3) Fallback API
   let atr = 0;
   try {
-    const ohlcv = await exchange.fetchOHLCV(symbol, '15m', undefined, 50);
-    atr = calculateATR(ohlcv, 14);
+    const atrFromRedis = await redis.get(`atr:${symbol}`);
+    if (atrFromRedis && parseFloat(atrFromRedis) > 0) {
+      atr = parseFloat(atrFromRedis);
+      log(`📡 [ATR-REDIS] ${symbol}: ATR=${atr.toFixed(6)} (leído de Redis)`);
+    } else if (signal.atr && parseFloat(signal.atr) > 0) {
+      atr = parseFloat(signal.atr);
+      log(`📡 [ATR-SIGNAL] ${symbol}: ATR=${atr.toFixed(6)} (de señal entrante)`);
+    } else {
+      // Fallback de emergencia: API externa (solo si Redis no tiene datos)
+      const ohlcv = await exchange.fetchOHLCV(symbol, '15m', undefined, 50);
+      atr = calculateATR(ohlcv, 14);
+      log(`📡 [ATR-API] ${symbol}: ATR=${atr.toFixed(6)} (fallback API — actualizar Redis)`);
+      // Guardar en Redis para la próxima vez
+      if (atr > 0) await redis.set(`atr:${symbol}`, atr.toFixed(6), 'EX', 3600);
+    }
   } catch (e) {
-    atr = price * 0.008;
+    atr = price * 0.008; // Último recurso: estimación
+    log(`⚠️ [ATR-FALLBACK] ${symbol}: ATR estimado=${atr.toFixed(6)} (sin Redis ni API)`);
   }
 
+  if (atr <= 0) atr = price * 0.008; // Seguridad absoluta
+
+  // ━━ ESCUDOS DINÁMICOS: SL = ATR * 1.5 | TP = ATR * 3 ━━
   const strength = hotScore / 100;
   let entry = price;
   let target, stopLoss;
 
   if (direction === 'buy') {
+    stopLoss = price - (atr * RISK_PARAMS.atrMultiplierStop);
     target = price + (atr * RISK_PARAMS.atrMultiplierTarget * strength);
-    stopLoss = price - (atr * RISK_PARAMS.atrMultiplierStop * strength);
   } else {
+    stopLoss = price + (atr * RISK_PARAMS.atrMultiplierStop);
     target = price - (atr * RISK_PARAMS.atrMultiplierTarget * strength);
-    stopLoss = price + (atr * RISK_PARAMS.atrMultiplierStop * strength);
   }
 
   const refined = {
@@ -118,6 +227,9 @@ async function calculateRiskLevels(signal) {
     target: target.toFixed(6),
     stopLoss: stopLoss.toFixed(6),
     atr: atr.toFixed(6),
+    atrSource: atr > 0 ? 'redis' : 'estimated',
+    slDistance: Math.abs(price - stopLoss).toFixed(6),
+    tpDistance: Math.abs(target - price).toFixed(6),
     volatilityRank: Math.round(strength * 100),
     timestamp: Date.now()
   };
@@ -227,6 +339,7 @@ async function calculateTrailingStop(position, currentPrice) {
     if (effectiveMove <= 0) {
       log(`✂️ [ESTRANGULADOR] ${position.symbol} -> CORTE | HW: ${newHigh} | Diff: ${(effectiveMove * 100).toFixed(2)}%`);
       await redis.publish('CLOSE_POSITION', JSON.stringify({ ...position, reason: 'TRAILING_STOP' }));
+      await saveTradeReceipt(position, currentPrice, 'TRAILING_STOP');
       position.state = POSITION_STATE.CLOSED;
       return { shouldClose: true, reason: 'TRAILING_STOP', stopLoss: currentSL };
     }
@@ -253,56 +366,59 @@ async function processSignalDetected(message) {
 let redisSubscriber;
 
 async function connectToRedis() {
-  // Fencing de reconexión: reintentar con backoff exponencial
-  const MAX_RETRIES = 30;
-  const BASE_DELAY = 1000;
-  
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    try {
-      redisSubscriber = new Redis({
-        host: REDIS_HOST,
-        port: REDIS_PORT,
-        maxRetriesPerRequest: 3,
-        retryStrategy: (times) => Math.min(times * 200, 5000),
-        enableReadyCheck: true,
-        connectTimeout: 15000
-      });
+  // Subscriber: conexion simple con ioredis
+  redisSubscriber = new Redis({
+    host: REDIS_HOST,
+    port: REDIS_PORT,
+    maxRetriesPerRequest: 3,
+    retryStrategy: (times) => Math.min(times * 200, 5000),
+    lazyConnect: true,
+    enableReadyCheck: true,
+    connectTimeout: 15000
+  });
 
-      // Esperar a que el subscriber esté listo antes de suscribir
-      await new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error('Subscriber connection timeout')), 15000);
-        redisSubscriber.on('ready', () => { clearTimeout(timeout); resolve(); });
-        redisSubscriber.on('error', (err) => {
-          if (err.message.includes('ECONNREFUSED')) {
-            clearTimeout(timeout);
-            reject(err);
-          }
-        });
-        redisSubscriber.connect().catch(reject);
-      });
-
-      await redisSubscriber.subscribe('SIGNAL_DETECTED', 'PRICE_UPDATE', 'POSITION_OPEN');
-      
-      redisSubscriber.on('message', async (channel, message) => {
-        if (channel === 'SIGNAL_DETECTED') {
-          processSignalDetected(message);
-        } else if (channel === 'PRICE_UPDATE') {
-          await processPriceUpdate(message);
-        } else if (channel === 'POSITION_OPEN') {
-          await registerPosition(message);
-        }
-      });
-
-      console.log('[RISK] Suscrito a SIGNAL_DETECTED, PRICE_UPDATE, POSITION_OPEN');
-      return; // Conexión exitosa
-    } catch (err) {
-      redisSubscriber?.disconnect?.();
-      const delay = Math.min(BASE_DELAY * Math.pow(2, attempt - 1), 30000);
-      console.error(`[RISK] Intento ${attempt}/${MAX_RETRIES} de conexión fallida: ${err.message}. Reintentando en ${delay}ms...`);
-      await new Promise(r => setTimeout(r, delay));
-    }
+  try {
+    await redisSubscriber.connect();
+    console.log('[RISK] Subscriber Redis conectado');
+  } catch (err) {
+    console.error('[RISK] Error conectando subscriber:', err.message);
+    // ioredis se reconecta automáticamente
   }
-  throw new Error('[RISK] No se pudo conectar a Redis después de 30 intentos');
+
+  await redisSubscriber.subscribe('ANALYSIS_COMPLETE', 'PRICE_UPDATE', 'POSITION_OPEN', 'DEFCON_TRIGGER');
+  
+  redisSubscriber.on('message', async (channel, message) => {
+    if (channel === 'ANALYSIS_COMPLETE') {
+      // ━━ v7.0: Solo procesar señales que PASARON las barreras del Analyst ━━
+      try {
+        const analysisResult = JSON.parse(message);
+        // Rechazar señales que no pasaron las barreras
+        if (!analysisResult.confirmed) {
+          log(`🚫 [GATE] Señal RECHAZADA por Analyst: ${analysisResult.symbol} | Razón: ${analysisResult.rejectionReason || 'baja confianza'}`);
+          return;
+        }
+        await processSignalDetected(message);
+      } catch (e) {
+        log(`⚠️ Error procesando ANALYSIS_COMPLETE: ${e.message}`);
+      }
+    } else if (channel === 'PRICE_UPDATE') {
+      await processPriceUpdate(message);
+    } else if (channel === 'POSITION_OPEN') {
+      await registerPosition(message);
+    } else if (channel === 'DEFCON_TRIGGER') {
+      // ━━ v7.0: Flash Crash Guardian → Activar DEFCON 1 inmediatamente ━━
+      try {
+        const defconData = JSON.parse(message);
+        log(`🚨 [DEFCON TRIGGER RECIBIDO] De: ${defconData.source} | Severidad: ${defconData.severity} | Activos: ${defconData.crashingAssets}`);
+        // Forzar verificación inmediata de todas las posiciones
+        await checkDefconTrigger();
+      } catch (e) {
+        log(`⚠️ Error procesando DEFCON_TRIGGER: ${e.message}`);
+      }
+    }
+  });
+
+  console.log('[RISK] Suscrito a ANALYSIS_COMPLETE, PRICE_UPDATE, POSITION_OPEN, DEFCON_TRIGGER');
 }
 
 async function processPriceUpdate(message) {
@@ -331,6 +447,7 @@ async function processPriceUpdate(message) {
           : position.entryPrice - currentPrice
       }));
       
+      await saveTradeReceipt(position, currentPrice, result.reason);
       await trackPnLMetrics(position, currentPrice, result.reason);
       positionStates.delete(symbol);
     } else if (result.stopLoss !== position.stopLoss) {
@@ -366,9 +483,19 @@ async function registerPosition(message) {
 }
 
 async function fetchATR(symbol) {
+  // ━━ Priorizar Redis sobre API externa ━━
+  try {
+    const atrFromRedis = await redis.get(`atr:${symbol}`);
+    if (atrFromRedis && parseFloat(atrFromRedis) > 0) {
+      return parseFloat(atrFromRedis);
+    }
+  } catch (_) {}
+
   try {
     const ohlcv = await exchange.fetchOHLCV(symbol, '15m', undefined, 50);
-    return calculateATR(ohlcv, 14);
+    const atr = calculateATR(ohlcv, 14);
+    if (atr > 0) await redis.set(`atr:${symbol}`, atr.toFixed(6), 'EX', 3600);
+    return atr;
   } catch (e) {
     return 0;
   }
@@ -420,63 +547,197 @@ async function trackPnLMetrics(position, exitPrice, reason) {
   log(`📊 [MÉTRICAS] Trades: ${pnlMetrics.totalTrades} | WinRate: ${winRate}% | PnL Total: ${pnlMetrics.totalPnL.toFixed(2)}`);
 }
 
-async function main() {
-  // Fencing de reconexión para la conexión principal de Redis
-  const MAX_RETRIES = 30;
-  const BASE_DELAY = 1000;
-  
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+// ═══════════════════════════════════════════════════════════════════
+// 🚨 DEFCON 1 — COLA DE LIQUIDACIÓN PRIORIZADA
+// En Flash Crash: cerrar posiciones en orden de pérdida más rápida
+// Delay de 150ms entre cada cierre para respetar Rate Limit
+// ═══════════════════════════════════════════════════════════════════
+let isDefconActive = false;
+
+async function defconLiquidationQueue(positionsToClose, reason = 'DEFCON_FLASH_CRASH') {
+  if (isDefconActive) {
+    log(`🚨 [DEFCON] Ya hay una liquidación en curso — encolando ${positionsToClose.length} posiciones`);
+    return;
+  }
+  isDefconActive = true;
+
+  log(`🚨═══════════════════════════════════════════════════════════════🚨`);
+  log(`🚨 [DEFCON 1] FLASH CRASH DETECTADO — Cola de Liquidación Activada`);
+  log(`🚨 Posiciones a cerrar: ${positionsToClose.length} | Delay: ${DEFCON_CONFIG.liquidationDelayMs}ms`);
+  log(`🚨═══════════════════════════════════════════════════════════════🚨`);
+
+  // ━━ PRIORIZACIÓN: Ordenar por PnL descendente (peores primero) ━━
+  const prioritized = positionsToClose
+    .map(pos => {
+      const entryPrice = parseFloat(pos.entryPrice) || 0;
+      const currentPrice = parseFloat(pos.currentPrice) || entryPrice;
+      const pnl = pos.direction === 'buy'
+        ? currentPrice - entryPrice
+        : entryPrice - currentPrice;
+      const pnlPercent = entryPrice > 0 ? (pnl / entryPrice) * 100 : 0;
+      return { ...pos, pnl, pnlPercent, currentPrice };
+    })
+    .sort((a, b) => a.pnl - b.pnl); // Ascendente: los que pierden más van primero
+
+  let closed = 0;
+  let errors = 0;
+
+  for (const pos of prioritized) {
     try {
-      await redis.connect();
-      console.log('[RISK] Redis principal conectado');
-      break; // Conexión exitosa, salir del bucle
-    } catch (err) {
-      const delay = Math.min(BASE_DELAY * Math.pow(2, attempt - 1), 30000);
-      console.error(`[RISK] Redis principal intento ${attempt}/${MAX_RETRIES}: ${err.message}. Reintentando en ${delay}ms...`);
-      await new Promise(r => setTimeout(r, delay));
+      log(`🔴 [DEFCON] Cerrando #${closed + 1}/${prioritized.length}: ${pos.symbol} | PnL: ${pos.pnlPercent.toFixed(2)}% | $${pos.pnl.toFixed(4)}`);
+
+      // Publicar cierre ordenado
+      await redis.publish('CLOSE_POSITION', JSON.stringify({
+        symbol: pos.symbol,
+        tradeId: pos.tradeId,
+        reason,
+        exitPrice: pos.currentPrice,
+        finalSL: pos.stopLoss,
+        state: pos.state,
+        pnl: pos.pnl,
+        defconPriority: closed + 1
+      }));
+
+      // Guardar recibo forense
+      await saveTradeReceipt(pos, pos.currentPrice, reason);
+      await trackPnLMetrics(pos, pos.currentPrice, reason);
+
+      // Limpiar estado
+      positionStates.delete(pos.symbol);
+
+      closed++;
+
+      // ━━ DELAY DE 150MS — Respetar Rate Limit del Exchange ━━
+      if (closed < prioritized.length) {
+        await new Promise(resolve => setTimeout(resolve, DEFCON_CONFIG.liquidationDelayMs));
+      }
+    } catch (e) {
+      log(`❌ [DEFCON] Error cerrando ${pos.symbol}: ${e.message}`);
+      errors++;
     }
+  }
+
+  isDefconActive = false;
+  log(`🚨 [DEFCON] Liquidación completada: ${closed} cerradas, ${errors} errores de ${prioritized.length} total`);
+}
+
+async function checkDefconTrigger() {
+  const losingPositions = [];
+
+  for (const [symbol, position] of positionStates) {
+    if (position.state === POSITION_STATE.CLOSED) continue;
+
+    try {
+      // Leer precio actual desde Redis (CERO API calls)
+      const priceStr = await redis.get(`current_price:${symbol}`);
+      if (!priceStr) continue;
+      const currentPrice = parseFloat(priceStr);
+      const entryPrice = parseFloat(position.entryPrice) || 0;
+
+      const pnl = position.direction === 'buy'
+        ? currentPrice - entryPrice
+        : entryPrice - currentPrice;
+      const pnlPercent = entryPrice > 0 ? (pnl / entryPrice) * 100 : 0;
+
+      // Activar DEFCON si la pérdida excede el threshold
+      if (pnlPercent <= DEFCON_CONFIG.flashCrashThreshold * 100) {
+        losingPositions.push({
+          ...position,
+          currentPrice,
+          pnl,
+          pnlPercent
+        });
+      }
+    } catch (_) {}
+  }
+
+  // Si hay múltiples posiciones en pérdida profunda, activar DEFCON
+  if (losingPositions.length >= 3) {
+    await defconLiquidationQueue(losingPositions, 'DEFCON_FLASH_CRASH');
+  } else if (losingPositions.length > 0) {
+    // Cierre individual normal para 1-2 posiciones
+    for (const pos of losingPositions) {
+      log(`⚠️ [RISK] Posición en pérdida: ${pos.symbol} PnL: ${pos.pnlPercent.toFixed(2)}% — cierre individual`);
+      await redis.publish('CLOSE_POSITION', JSON.stringify({
+        symbol: pos.symbol,
+        tradeId: pos.tradeId,
+        reason: 'MAX_RISK',
+        exitPrice: pos.currentPrice,
+        pnl: pos.pnl
+      }));
+      await saveTradeReceipt(pos, pos.currentPrice, 'MAX_RISK');
+      positionStates.delete(pos.symbol);
+    }
+  }
+}
+
+async function main() {
+  // Conexion Redis principal — ioredis con lazyConnect, conectar explicitamente
+  try {
+    await redis.connect();
+    console.log('[RISK] Redis principal conectado');
+  } catch (err) {
+    console.error('[RISK] Error conectando Redis principal:', err.message);
+    // ioredis reintentara automaticamente con retryStrategy
   }
 
   await connectToRedis();
 
-setInterval(async () => {
-  if (redis.status === 'ready') {
-    redis.publish('SYSTEM_HEARTBEAT', JSON.stringify({
-      agent: 'riskManager',
-      timestamp: Date.now(),
-      status: 'Estrangulador V2.0 Activo'
-    }));
+  // ━━ OMNI-VOLATILITY v7.0 — LOOP PRINCIPAL ━━
+  // Monitoreo con precios desde Redis (CERO API calls en evaluación)
+  // DEFCON 1 check integrado cada ciclo
+  setInterval(async () => {
+    if (redis.status === 'ready') {
+      redis.publish('SYSTEM_HEARTBEAT', JSON.stringify({
+        agent: 'riskManager',
+        timestamp: Date.now(),
+        status: 'Omni-Volatility v7.0 | Escudos Dinámicos ATR | DEFCON 1 Activo'
+      }));
 
-    for (const [symbol, position] of positionStates) {
-      if (position.state === POSITION_STATE.CLOSED) continue;
-      try {
-        const ticker = await exchange.fetchTicker(symbol);
-        const currentPrice = ticker.last;
-        const result = await calculateTrailingStop(position, currentPrice);
+      for (const [symbol, position] of positionStates) {
+        if (position.state === POSITION_STATE.CLOSED) continue;
+        try {
+          // ━━ LEER PRECIO DESDE REDIS — CERO API CALLS ━━
+          let currentPrice = null;
+          const priceFromRedis = await redis.get(`current_price:${symbol}`);
+          if (priceFromRedis) {
+            currentPrice = parseFloat(priceFromRedis);
+          } else {
+            // Fallback: API externa solo si Redis no tiene precio
+            const ticker = await exchange.fetchTicker(symbol);
+            currentPrice = ticker.last;
+          }
 
-        if (result.shouldClose) {
-          log(`🚨 CIERRE: ${symbol} | Razón: ${result.reason}`);
-          await redis.publish('CLOSE_POSITION', JSON.stringify({
-            symbol: position.symbol,
-            tradeId: position.tradeId,
-            reason: result.reason,
-            exitPrice: currentPrice,
-            finalSL: result.stopLoss,
-            state: position.state
-          }));
-          positionStates.delete(symbol);
-        } else if (result.stopLoss !== position.stopLoss) {
-          position.stopLoss = result.stopLoss;
-          position.state = result.state;
-          if (result.highWater) position.highWater = result.highWater;
-          await redis.set(`trailing_sl:${symbol}`, result.stopLoss.toString());
+          const result = await calculateTrailingStop(position, currentPrice);
+
+          if (result.shouldClose) {
+            log(`🚨 CIERRE: ${symbol} | Razón: ${result.reason}`);
+            await redis.publish('CLOSE_POSITION', JSON.stringify({
+              symbol: position.symbol,
+              tradeId: position.tradeId,
+              reason: result.reason,
+              exitPrice: currentPrice,
+              finalSL: result.stopLoss,
+              state: position.state
+            }));
+            await saveTradeReceipt(position, currentPrice, result.reason);
+            await trackPnLMetrics(position, currentPrice, result.reason);
+            positionStates.delete(symbol);
+          } else if (result.stopLoss !== position.stopLoss) {
+            position.stopLoss = result.stopLoss;
+            position.state = result.state;
+            if (result.highWater) position.highWater = result.highWater;
+            await redis.set(`trailing_sl:${symbol}`, result.stopLoss.toString());
+          }
+        } catch (e) {
+          log(`Error en monitoreo: ${symbol} - ${e.message}`);
         }
-      } catch (e) {
-        log(`Error en monitoreo: ${symbol} - ${e.message}`);
       }
+
+      // ━━ DEFCON 1 CHECK — Detectar Flash Crash cada ciclo ━━
+      await checkDefconTrigger();
     }
-  }
-}, TRAILING_CONFIG.checkInterval);
+  }, TRAILING_CONFIG.checkInterval);
 
   process.on('SIGTERM', async () => {
     await redis.quit();

@@ -6,13 +6,14 @@ const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT) || 6379;
 const DEBUG = process.env.DEBUG_SENTINEL === 'true';
 
-const AGENTS = ['scout', 'analyst', 'risk', 'executor', 'optimizer', 'orchestrator'];
+const AGENTS = ['scout', 'analyst', 'risk', 'executor', 'optimizer', 'orchestrator', 'flashCrashGuardian', 'correlationEngine'];
 
 const CHANNELS = {
   OUTPUT: 'HEALTH_ALERT',
   AGENT_COMMAND: 'AGENT_COMMAND',
   SYSTEM_STATUS: 'SYSTEM_STATUS',
-  KILL_SWITCH: 'KILL_SWITCH'
+  KILL_SWITCH: 'KILL_SWITCH',
+  DEFCON_TRIGGER: 'DEFCON_TRIGGER'   // ━━ v7.0: Monitorear alertas DEFCON ━━
 };
 
 const STREAMS = {
@@ -380,13 +381,61 @@ class SentinelAgent extends EventEmitter {
   }
 
   setupSystemHeartbeat() {
+    // ━━ v7.0: Suscribirse a DEFCON_TRIGGER y KILL_SWITCH del Guardian ━━
+    const defconSub = this.redis.duplicate();
+    defconSub.connect().then(() => {
+      defconSub.subscribe('DEFCON_TRIGGER', 'KILL_SWITCH');
+      defconSub.on('message', async (channel, message) => {
+        try {
+          const data = JSON.parse(message);
+          if (channel === 'DEFCON_TRIGGER') {
+            log('SENTINEL', `🚨 [DEFCON MONITOR] Trigger: ${data.source} | Severidad: ${data.severity} | Activos: ${data.crashingAssets}`);
+            await this.triggerAlert(ALERT_LEVELS.CRITICAL, `DEFCON 1 activado por ${data.source}: ${data.crashingAssets} activos en crash`, data);
+          } else if (channel === 'KILL_SWITCH') {
+            if (data.engage) {
+              this.killSwitchEngaged = true;
+              this.killSwitchReason = data.reason;
+              log('SENTINEL', `🔴 [KILL SWITCH MONITOR] Trading pausado: ${data.reason}`);
+            } else {
+              this.killSwitchEngaged = false;
+              this.killSwitchReason = null;
+              log('SENTINEL', '🟢 [KILL SWITCH MONITOR] Trading reanudado');
+            }
+          }
+        } catch (e) {
+          log('SENTINEL', `Error procesando ${channel}: ${e.message}`);
+        }
+      });
+    }).catch(e => log('SENTINEL', `Error conectando DEFCON subscriber: ${e.message}`));
+
     setInterval(async () => {
       if (this.publisher?.status === 'ready') {
+        // ━━ v7.0: Incluir estado DEFCON y capacidad del sistema ━━
+        let systemMetrics = {};
+        try {
+          const [paperOpen, liveOpen, killSwitch] = await Promise.all([
+            this.redis.scard('executor:paper:open_trades'),
+            this.redis.scard('executor:live:open_trades'),
+            this.redis.get('sentinel:kill_switch')
+          ]);
+          systemMetrics = {
+            paperOpen: paperOpen || 0,
+            liveOpen: liveOpen || 0,
+            paperMax: 50,
+            liveMax: 15,
+            killSwitchActive: !!killSwitch,
+            defconActive: false // Will be updated by DEFCON_TRIGGER listener
+          };
+        } catch (_) {}
+
         await this.publish(CHANNELS.SYSTEM_STATUS, {
           agent: 'sentinel',
           state: this.killSwitchEngaged ? 'KILL_SWITCH' : 'HEALTHY',
           timestamp: Date.now(),
-          status: `Monitoreando ${AGENTS.length} agentes`
+          status: this.killSwitchEngaged 
+            ? '🔴 KILL SWITCH ACTIVO — Trading pausado' 
+            : `🛡️ Monitoreando ${AGENTS.length} agentes | PAPER:${systemMetrics.paperOpen}/50 | LIVE:${systemMetrics.liveOpen}/15`,
+          metrics: systemMetrics
         });
       }
     }, 10000);

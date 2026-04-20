@@ -72,6 +72,11 @@ function subscribeToSymbol(symbol) {
 
       publishMarketPulse(connection.klineData);
       
+      // ━━ v7.0: Cuando la vela cierra, calcular ATR y escribir a Redis ━━
+      if (kline.x && connection.klineData.close > 0) {
+        calculateAndStoreATR(symbol);
+      }
+      
       if (Math.random() > 0.95) {
         const activeList = Array.from(activeConnections.keys()).slice(0, 5).join(', ');
         redis.publish('OPERATOR_TELEMETRY', JSON.stringify({
@@ -126,6 +131,50 @@ async function publishMarketPulse(klineData) {
     await redis.publish('MARKET_PULSE', message);
   } catch (err) {
     console.error('[OPERATOR] Error publicando MARKET_PULSE:', err.message);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 🛡️ v7.0: CALCULAR ATR REAL DESDE KLINES Y ESCRIBIR A REDIS
+// Esto complementa el ATR estimado del Scout con datos reales de velas
+// ═══════════════════════════════════════════════════════════════════
+const klineHistory = new Map(); // symbol → [{high, low, close}]
+
+async function calculateAndStoreATR(symbol) {
+  try {
+    const conn = activeConnections.get(symbol);
+    if (!conn?.klineData) return;
+    
+    const { high, low, close } = conn.klineData;
+    
+    if (!klineHistory.has(symbol)) {
+      klineHistory.set(symbol, []);
+    }
+    const hist = klineHistory.get(symbol);
+    hist.push({ high, low, close, ts: Date.now() });
+    if (hist.length > 30) klineHistory.set(symbol, hist.slice(-30));
+    
+    // Necesitamos al menos 15 velas para ATR(14)
+    if (hist.length < 15) return;
+    
+    const recent = hist.slice(-15);
+    let atrSum = 0;
+    for (let i = 1; i < recent.length; i++) {
+      const tr = Math.max(
+        recent[i].high - recent[i].low,
+        Math.abs(recent[i].high - recent[i - 1].close),
+        Math.abs(recent[i].low - recent[i - 1].close)
+      );
+      atrSum += tr;
+    }
+    const atr = atrSum / 14;
+    
+    // Escribir a Redis para RiskManager y Analyst
+    await redis.set(`atr:${symbol}`, atr.toFixed(6), 'EX', 600);
+    await redis.zadd('atr:ranked', atr, symbol);
+    
+  } catch (err) {
+    // Silent — no interrumpir el flujo
   }
 }
 

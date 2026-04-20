@@ -62,6 +62,7 @@ export async function saveTradesToSupabase(trades) {
         console.log('[SUPABASE] ⚠️ Tabla no existe. Trades guardados solo localmente.');
         console.log('[SUPABASE] 📝 Para crear la tabla en Supabase, ejecuta este SQL en el SQL Editor:');
         console.log(`
+-- ━━ v7.1: Fricción del Mundo Real ━━
 CREATE TABLE IF NOT EXISTS trades (
     id TEXT PRIMARY KEY,
     symbol TEXT NOT NULL,
@@ -77,6 +78,10 @@ CREATE TABLE IF NOT EXISTS trades (
     fee NUMERIC DEFAULT 0,
     exit_type TEXT,
     precog_zone TEXT,
+    -- ━━ v7.1: Fricción del Mundo Real ━━
+    fees_simulated NUMERIC DEFAULT 0,
+    raw_entry_price NUMERIC,
+    slippage_applied NUMERIC DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
@@ -87,6 +92,7 @@ CREATE INDEX IF NOT EXISTS idx_trades_symbol ON trades(symbol);
     }
     
     try {
+        // ━━ v7.1: Mapear campos de fricción ━━
         const tradesToInsert = trades.map(t => ({
             id: t.id,
             symbol: t.symbol,
@@ -101,6 +107,10 @@ CREATE INDEX IF NOT EXISTS idx_trades_symbol ON trades(symbol);
             size: t.size,
             fee: t.fee || 0,
             exit_type: t.exitType,
+            // ━━ v7.1: Fricción del Mundo Real ━━
+            fees_simulated: t.feesSimulated || 0,
+            raw_entry_price: t.rawEntryPrice || t.entryPrice,
+            slippage_applied: t.slippageApplied || 0,
             created_at: new Date().toISOString()
         }));
 

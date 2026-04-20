@@ -1,11 +1,14 @@
 /**
- * 🦅 ETHERAI AGENTTRADE OS v2.4
+ * 🦅 ETHERAI AGENTTRADE OS v7.0 — OMNI-VOLATILITY ASIMÉTRICA
  * AGENTE: Flash Crash Guardian
  * OBJETIVO: Corta-circuitos para caídas extremas — Protección del capital
  * 
+ * v7.0 INTEGRACIÓN: Cuando detecta multi-asset crash, emite DEFCON_TRIGGER
+ * que el RiskManager escucha para activar su Cola de Liquidación Priorizada.
+ * 
  * SIGNAL FLOW:
  *   IN  ← SIGNAL_DETECTED (price feed from Scout)
- *   OUT → KILL_SWITCH, FLASH_CRASH_ALERT
+ *   OUT → KILL_SWITCH, FLASH_CRASH_ALERT, DEFCON_TRIGGER (→ RiskManager)
  */
 
 import Redis from 'ioredis';
@@ -17,7 +20,7 @@ const REDIS_PORT = parseInt(process.env.REDIS_PORT) || 6379;
 // ═══════════════════════════════════════════════════════════════════════
 // GUARDIAN THRESHOLDS
 // ═══════════════════════════════════════════════════════════════════════
-const CRASH_THRESHOLD_PERCENT = -5.0;     // Caída >5% = CRASH
+const CRASH_THRESHOLD_PERCENT = -9.0;     // Caída >9% = CRASH (cripto-realidad: -5% es ruido, -9% es colapso)
 const SEVERE_CRASH_PERCENT = -10.0;       // Caída >10% = KILL SWITCH
 const CRASH_WINDOW_MS = 60000;            // Ventana de 60s para detectar crash
 const MULTI_ASSET_CRASH_COUNT = 3;        // 3+ activos cayendo = panic
@@ -29,6 +32,7 @@ const CHANNELS = {
   INPUT: 'SIGNAL_DETECTED',
   KILL_SWITCH: 'KILL_SWITCH',
   FLASH_ALERT: 'FLASH_CRASH_ALERT',
+  DEFCON_TRIGGER: 'DEFCON_TRIGGER',   // ━━ v7.0: Activa Cola de Liquidación en RiskManager
   HEARTBEAT: 'SYSTEM_HEARTBEAT'
 };
 
@@ -216,6 +220,21 @@ class FlashCrashGuardian extends EventEmitter {
 
     await this.publisher.publish(CHANNELS.FLASH_ALERT, JSON.stringify(alert));
     await this.redis.xadd(STREAMS.CRASH_LOG, '*', 'alert', JSON.stringify(alert));
+
+    // ━━ v7.0: MULTI-ASSET CRASH → Emitir DEFCON_TRIGGER a RiskManager ━━
+    if (alertType === 'MULTI_ASSET_PANIC') {
+      const defconPayload = {
+        trigger: 'FLASH_CRASH_GUARDIAN',
+        alertType,
+        crashingAssets: extra.crashingAssets || 0,
+        assets: extra.assets || [],
+        severity: extra.crashingAssets >= 5 ? 'CRITICAL' : 'HIGH',
+        timestamp: Date.now(),
+        source: 'flash-crash-guardian'
+      };
+      await this.publisher.publish(CHANNELS.DEFCON_TRIGGER, JSON.stringify(defconPayload));
+      log(`🚨 [DEFCON TRIGGER] Emitido a RiskManager | ${extra.crashingAssets || 0} activos en crash`);
+    }
 
     log(`🚨 ${alertType}: ${symbol} | Cambio: ${alert.changePct}%`);
   }

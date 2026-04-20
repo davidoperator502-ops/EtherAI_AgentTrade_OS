@@ -35,6 +35,43 @@ npm test
 
 ---
 
+## v7.1 Emergency Recovery (Frankfurt Server)
+
+### Recovery Commands
+
+```bash
+# Quick fix (si límites se.desincronizan: 3 en vez de 50/15)
+cd backend && bash scripts/sync-up.sh
+
+# Manual fix (si sync-up no funciona)
+ssh ubuntu@158.180.47.254 "cd /home/davicho/EtherAI_AgentTrade_OS/backend && pm2 delete all && pm2 start ecosystem.config.cjs"
+```
+
+### Post-Recovery Verification
+
+```bash
+# Verify PAPER limit is 50
+ssh ubuntu@158.180.47.254 "pm2 env 52 | grep MAX_CONCURRENT_TRADES"
+
+# Verify LIVE limit is 15
+ssh ubuntu@158.180.47.254 "pm2 env 53 | grep MAX_CONCURRENT_TRADES"
+```
+
+### Dashboard
+
+```bash
+# Recommended (v4.0 with predictive metrics)
+ssh -t ubuntu@158.180.47.254 "cd /home/davicho/EtherAI_AgentTrade_OS/backend && node scripts/quantum-oracle-dashboard.js"
+```
+
+### Important Notes
+
+- ⚠️ Never use ~/scripts/*.sh (obsolete, archived in ~/scripts/archive_v1/)
+- Use only Node.js scripts in /backend/scripts/
+- PM2 cached values: use `pm2 delete all` before `pm2 start` to reset
+
+---
+
 ## Recent Changes (v2.4.0)
 
 ### Chronos-Audit Merge
