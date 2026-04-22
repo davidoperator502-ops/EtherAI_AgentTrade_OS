@@ -411,9 +411,7 @@ async function main() {
     process.exit(0);
 }
 
-// Run if called directly
-if (require.main === module) {
-    main();
-}
+// Run (PM2 compatible — always call main)
+main();
 
 module.exports = { createSnapshot, fetchGenetics, fetchATR };

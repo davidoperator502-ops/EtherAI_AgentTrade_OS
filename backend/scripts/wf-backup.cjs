@@ -146,6 +146,5 @@ async function main() {
     process.exit(0);
 }
 
-if (require.main === module) {
-    main();
-}
+// Run (PM2 compatible — always call main)
+main();

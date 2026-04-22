@@ -618,9 +618,7 @@ async function main() {
     });
 }
 
-// Run if called directly
-if (require.main === module) {
-    main();
-}
+// Run (PM2 compatible — always call main)
+main();
 
 module.exports = { processSymbol, detectOrderBlocks, detectFVGs, detectLiquidityZones };
