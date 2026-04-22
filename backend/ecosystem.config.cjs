@@ -64,7 +64,8 @@ module.exports = {
         MAX_CONCURRENT_TRADES: 50,
         POSITION_SIZE_USD: 100,
         MAX_LEVERAGE: 2,
-        LIVE_TRADING_ENABLED: 'false'
+        LIVE_TRADING_ENABLED: 'false',
+        USE_SMC: 'true'
       }
     },
     {
@@ -83,10 +84,13 @@ module.exports = {
         MAX_CONCURRENT_TRADES: 15,
         POSITION_SIZE_USD: 100,
         MAX_LEVERAGE: 2,
-        LIVE_TRADING_ENABLED: 'false'
-        // Para activar fuego REAL: cambiar LIVE_TRADING_ENABLED a 'true'
-        // Las API Keys se leen desde .env.production en el servidor
-        // EXCHANGE_API_KEY o BINANCE_API_KEY (fallback)
+        LIVE_TRADING_ENABLED: 'false',
+        LIVE_SHADOW_MODE: 'true',
+        USE_SMC: 'true',
+        BINANCE_TESTNET_KEY: 'X824jxS0liczC0TUsrrzRart0J9F9wTtZcU3MmJEGuOpcNpl5mDDiVzxnqu0B4bo',
+        BINANCE_TESTNET_SECRET: 'jE8ucm7fuJmhFOCvCelki6ybWBJ5EZ3fN2kmUMwrUvc5efe6MZxBHDkXcOA0mikZ'
+        // SHADOW MODE: alive via testnet.binance.vision (dinero virtual, libro real)
+        // Para fuego REAL: cambiar LIVE_SHADOW_MODE a 'false' y configurar API keys reales
       }
     },
     {
@@ -355,8 +359,125 @@ module.exports = {
     },
 
     // ═══════════════════════════════════════════════════════════════════
+    // FORESIGHT WF — Smart Money Concepts Pipeline (Phase 2)
+    // Order Flow → Snapshot → Judge → Evolution (auto-healing loop)
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'WF-OrderFlow',
+      script: './scripts/wf-orderflow.cjs',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '300M',
+      autorestart: true,
+      exp_backoff_restart_delay: 5000,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
+    {
+      name: 'WF-Snapshot',
+      script: './scripts/wf-snapshot.cjs',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '200M',
+      cron_restart: '0 * * * *',
+      autorestart: false,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
+    {
+      name: 'WF-Judge',
+      script: './scripts/wf-judge.cjs',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '200M',
+      autorestart: true,
+      exp_backoff_restart_delay: 5000,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
+    {
+      name: 'WF-Evolution',
+      script: './scripts/wf-evolution.cjs',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '150M',
+      cron_restart: '0 */4 * * *',
+      autorestart: false,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
+    // DEAD MAN'S SWITCH — Safety Critical
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-DeadMansSwitch',
+      script: './src/monitoring/deadMansSwitch.js',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '100M',
+      cron_restart: '0 */1 * * *',
+      autorestart: true,
+      exp_backoff_restart_restart_delay: 5000,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379,
+        CHECK_INTERVAL_MS: 30000,
+        ALERT_THRESHOLD_MS: 120000
+      }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
     // SERVICIOS AUXILIARES
     // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'WF-Health',
+      script: './scripts/wf-health.cjs',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '100M',
+      cron_restart: '*/15 * * * *',
+      autorestart: false,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
+    {
+      name: 'WF-Backup',
+      script: './scripts/wf-backup.cjs',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '200M',
+      cron_restart: '0 3 * * *',
+      autorestart: false,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
     {
       name: 'EtherAI-Dashboard',
       script: 'npm',
