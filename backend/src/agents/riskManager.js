@@ -45,17 +45,34 @@ const exchange = new ccxt.binance({ enableRateLimit: true });
 // SL = Entry ± (ATR * 1.5)  |  TP = Entry ± (ATR * 3)
 // ATR se lee desde Redis (CERO llamadas a APIs externas en evaluación)
 // Solo fallback a exchange API si Redis no tiene datos
+// v8.2: Cognitive Weights Adapter
+import { getDynamicAtrSl, getDynamicAtrTp, getDynamicTrailing, getDynamicSlippage } from '../utils/cognitiveAdapter.js';
+
 const RISK_PARAMS = {
   maxRiskPerTrade: parseFloat(process.env.RISK_PER_TRADE) || 0.025,
   rewardRiskRatio: 2.5,
-  atrMultiplierTarget: 3.0,   // TP = Entry ± (ATR * 3)
-  atrMultiplierStop: 1.5,     // SL = Entry ± (ATR * 1.5)
+  atrMultiplierTarget: 3.0,   // TP = Entry ± (ATR * 3) — dinámico
+  atrMultiplierStop: 1.5,     // SL = Entry ± (ATR * 1.5) — dinámico
 };
+
+// v8.2: Dynamic config (actualizado periódicamente)
+let DYNAMIC_ATR_TP = 3.0;
+let DYNAMIC_ATR_SL = 1.5;
+let DYNAMIC_TRAILING = 0.005;
+let DYNAMIC_SLIPPAGE = 0.02;
+
+setInterval(async () => {
+    try {
+        DYNAMIC_ATR_SL = await getDynamicAtrSl() || 1.5;
+        DYNAMIC_ATR_TP = await getDynamicAtrTp() || 3.0;
+        DYNAMIC_TRAILING = await getDynamicTrailing() || 0.005;
+    } catch {}
+}, 30000);
 
 const TRAILING_CONFIG = {
   breakEvenActivation: 0.003,
   trailingActivation: 0.015,
-  trailingStep: 0.005,
+  trailingStep: 0.005,   // será dinámico
   checkInterval: 3000,
   useVolatilityAdapter: true,
   volatilityMultiplier: 0.5,
@@ -72,21 +89,36 @@ const DEFCON_CONFIG = {
 
 const MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE) || 10;
 
-// ━━ FRICCIÓN DEL MUNDO REAL - PAPER ONLY ━━
-// Comisiones Binance VIP 0: 0.1% Taker (entrada + salida = 0.2% total)
+// ━━ FRICCIÓN DEL MUNDO REAL v8.2 — SMART FEES ━━
+// Usar función centralizada desde smartFees.js
+// Config: Maker vs Taker | Spot vs Futures | Símbolo especial
 const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
-const TAKER_FEE_PCT = 0.001; // 0.1% por lado
 
-// Función: Calcular comisión de salida
-function calculateExitFee(positionSizeUSD, entryFeeAlreadyPaid = 0) {
+// ═══════════════════════════════════════════════════════════════
+// 🧠 SMART FEE CALCULATOR v8.2 (delegado a smartFees.js)
+// ═══════════════════════════════════════════════════════
+// Función wrapper para compatibilidad
+function getSmartFee(symbol, isMaker = false) {
+  // Importado desde smartFees.js
+  return (require('../utils/smartFees.js')).getSmartFeeRate(symbol, isMaker);
+}
+
+// Función para calcular comisión con smart fees
+function calculateSmartFee(positionSizeUSD, symbol, isMaker = false) {
   if (EXECUTOR_MODE !== 'PAPER') return 0;
-  
-  // Comisión de salida (0.1%) + comisión de entrada ya pagada
-  const exitFee = positionSizeUSD * TAKER_FEE_PCT;
-  const totalFees = exitFee + entryFeeAlreadyPaid;
-  
-  log(`💰 [FEES EXIT] Comisión salida: $${exitFee.toFixed(4)} | Total comisiones: $${totalFees.toFixed(4)}`);
-  return totalFees;
+  const feeRate = getSmartFee(symbol, isMaker);
+  return positionSizeUSD * feeRate;
+}
+
+// Función legacy para compatibilidad
+function calculateExitFee(positionSizeUSD, entryFeeAlreadyPaid = 0) {
+  return calculateSmartFee(positionSizeUSD, 'BTCUSDT', false) + entryFeeAlreadyPaid;
+}
+
+// Log de fee aplicado
+function logAppliedFee(symbol, sizeUSD, side, isMaker, fee) {
+  const rate = getSmartFee(symbol, isMaker);
+  log(`💰 [SMART FEE] ${symbol} ${side} | ${isMaker ? 'MAKER' : 'TAKER'} | $${sizeUSD.toFixed(2)} | Fee: $${fee.toFixed(4)} (${(rate * 100).toFixed(2)}%)`);
 }
 
 const COMMODITY_FUTURES = ['XAU', 'XAG', 'CL', 'WTI', 'COFFEE', 'KC', 'NG', 'GOLD', 'SILVER', 'BRENT', 'NGL'];
@@ -120,9 +152,10 @@ async function saveTradeReceipt(position, exitPrice, reason) {
       ? exitPrice - entryPrice
       : entryPrice - exitPrice;
     
-    // 2. Calcular comisiones (entrada + salida)
+    // 2. Calcular comisiones (entrada + salida) con Smart Fees
     const entryFee = parseFloat(position.entryFee) || 0; // Ya pagada en apertura
-    const exitFee = positionSizeUSD * TAKER_FEE_PCT; // 0.1% a la cierre
+    // Usar smart fee: assume taker por defecto (más conservador)
+    const exitFee = calculateSmartFee(positionSizeUSD, position.symbol || 'BTCUSDT', false);
     const totalFees = entryFee + exitFee;
     
     // 3. PnL neto (restar comisiones)
@@ -213,12 +246,16 @@ async function calculateRiskLevels(signal) {
   let entry = price;
   let target, stopLoss;
 
+  // v8.2: Usar valores dinámicos
+  const sl_mult = DYNAMIC_ATR_SL || RISK_PARAMS.atrMultiplierStop;
+  const tp_mult = DYNAMIC_ATR_TP || RISK_PARAMS.atrMultiplierTarget;
+
   if (direction === 'buy') {
-    stopLoss = price - (atr * RISK_PARAMS.atrMultiplierStop);
-    target = price + (atr * RISK_PARAMS.atrMultiplierTarget * strength);
+    stopLoss = price - (atr * sl_mult);
+    target = price + (atr * tp_mult * strength);
   } else {
-    stopLoss = price + (atr * RISK_PARAMS.atrMultiplierStop);
-    target = price - (atr * RISK_PARAMS.atrMultiplierTarget * strength);
+    stopLoss = price + (atr * sl_mult);
+    target = price - (atr * tp_mult * strength);
   }
 
   const refined = {

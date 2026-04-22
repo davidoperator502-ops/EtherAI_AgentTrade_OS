@@ -239,6 +239,27 @@ class AnalystAgent {
       this.publisher = this.redis.duplicate();
       this.subscriber = this.redis.duplicate();
 
+      // ═══════════════════════════════════════════════════════════════════
+      // 🛡️ ANTI-EPIPE SHIELD v1.0 — Resiliencia ante micro-cortes de Redis
+      // Maneja EPIPE y "Connection is closed" sin suicidarse
+      // ═══════════════════════════════════════════════════════════════════
+      const setupRedisShield = (redisInstance, name) => {
+        redisInstance.on('error', (err) => {
+          if (err.code === 'EPIPE' || err.message.includes('Connection is closed')) {
+            console.warn(`⚠️ [${name}] Micro-corte de Redis detectado (EPIPE). Ignorando y reintentando...`);
+          } else {
+            console.error(`❌ [${name}] Error en Redis:`, err.message);
+          }
+        });
+        redisInstance.on('end', () => {
+          console.warn(`⚠️ [${name}] Conexión a Redis finalizada de forma inesperado. Reconnecting...`);
+        });
+      };
+
+      [this.redis, this.publisher, this.subscriber].forEach((r, i) => {
+        setupRedisShield(r, ['AnalystMain', 'Publisher', 'Subscriber'][i]);
+      });
+
       await Promise.all([
         this.redis.connect(),
         this.publisher.connect(),
