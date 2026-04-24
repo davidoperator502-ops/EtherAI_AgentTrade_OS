@@ -39,7 +39,8 @@ const STATE_KEYS = {
 const ANALYZER_CONFIG = {
   minHistoryForRegime: 10,
   minHistoryForCorrelation: 10,
-  confidenceThreshold: 0.6,
+  // FIXED: Reduced from 0.6 to 0.51 for +15% aggressivity (accept more setups)
+  confidenceThreshold: 0.51,
   regimeWeights: {
     TRENDING_UP: 1.2,
     TRENDING_DOWN: 0.7,
@@ -86,17 +87,18 @@ class AnalystAgent {
       
       if (ranked.length >= 10) {
         const totalAssets = ranked.length / 2;
-        const top30Count = Math.max(1, Math.ceil(totalAssets * 0.3)); // top 30% de pares
-        const top30Symbols = [];
+        // FIXED: Expanded from Top 30% to Top 50% for higher frequency
+        const top50Count = Math.max(1, Math.ceil(totalAssets * 0.5)); // top 50% de pares
+        const top50Symbols = [];
         for (let i = 0; i < ranked.length; i += 2) {
-          top30Symbols.push(ranked[i]);
-          if (top30Symbols.length >= top30Count) break;
+          top50Symbols.push(ranked[i]);
+          if (top50Symbols.length >= top50Count) break;
         }
-        const isTop30 = top30Symbols.includes(symbol);
-        if (!isTop30) {
-          log(`🚫 [BARRERA VOL] ${symbol} NO está en Top 30% ATR (ranked: ${totalAssets} activos, corte: top ${top30Count})`);
+        const isTop50 = top50Symbols.includes(symbol);
+        if (!isTop50) {
+          log(`🚫 [BARRERA VOL] ${symbol} NO está en Top 50% ATR (ranked: ${totalAssets} activos, corte: top ${top50Count})`);
         }
-        return isTop30;
+        return isTop50;
       }
 
       // Fallback: leer clave individual atr:${symbol} y comparar contra un threshold

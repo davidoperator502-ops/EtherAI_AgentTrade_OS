@@ -4,6 +4,9 @@ import { readFileSync, existsSync } from 'fs';
 import https from 'https';
 import http from 'http';
 
+// v8.2: Cognitive Weights Adapter (dinámico)
+import { getDynamicThreshold } from '../utils/cognitiveAdapter.js';
+
 function httpGet(url, options = {}) {
   return new Promise((resolve, reject) => {
     const protocol = url.startsWith('https') ? https : http;
@@ -71,7 +74,18 @@ const SYMBOLS_FOREX = SYMBOLS.forex;
 const SYMBOLS_INDICES = SYMBOLS.indices;
 const SYMBOLS_FUTURES = SYMBOLS.commodities;
 const FALLBACK_INTERVAL_MS = parseInt(process.env.FALLBACK_INTERVAL_MS) || 3000;
-const HOT_SCORE_THRESHOLD = parseFloat(process.env.HOT_SCORE_THRESHOLD) || 45;
+const HOT_SCORE_THRESHOLD_DEFAULT = parseFloat(process.env.HOT_SCORE_THRESHOLD) || 45;
+
+// v8.2: Dynamic threshold (se actualiza cada 30s)
+let DYNAMIC_HOT_THRESHOLD = HOT_SCORE_THRESHOLD_DEFAULT;
+
+setInterval(async () => {
+    try {
+        DYNAMIC_HOT_THRESHOLD = await getDynamicThreshold('BTCUSDT') || HOT_SCORE_THRESHOLD_DEFAULT;
+    } catch {}
+}, 30000);
+const HOT_SCORE_THRESHOLD = DYNAMIC_HOT_THRESHOLD; // Fallback inicial
+
 const TOP_PHALANX_COUNT = parseInt(process.env.TOP_PHALANX_COUNT) || 30;
 const MIN_VOLUME_USD = parseFloat(process.env.MIN_VOLUME_USD) || 100000;
 const DEPTH_STREAM_SYMBOLS = SYMBOLS_CRYPTO;
@@ -717,34 +731,70 @@ async function checkRedisHealth() {
 // REST POLLING FALLBACK (NUEVO - Cuando WS falla)
 // ═══════════════════════════════════════════════════════════════════════
 const USE_REST_FALLBACK = process.env.USE_REST_FALLBACK !== 'false';
-// FIXED: Raised from 2000ms to 15000ms to prevent Binance HTTP 418 (IP ban)
-// Binance rate limit is 1200 requests/min. At 2s with full ticker = 30 req/min
-// which combined with WS reconnects easily triggers ban.
-const REST_POLL_INTERVAL = parseInt(process.env.REST_POLL_INTERVAL) || 15000;
+// FIXED: Raised from 2000ms to 30000ms to prevent Binance HTTP 418/400 (IP ban)
+// Binance rate limit is 1200 requests/min. Using batching + delay for safety.
+const REST_POLL_INTERVAL = parseInt(process.env.REST_POLL_INTERVAL) || 30000;
 const BINANCE_REST_API = 'https://api.binance.com/api/v3/ticker/24hr';
+// FIXED: Batching strategy to avoid HTTP 400 - request in chunks of 20 symbols
+const BATCH_SIZE = 20;
+const BATCH_DELAY_MS = 2000; // 2s delay between batches to respect rate limits
 
 let restPollingActive = false;
 let restPollingTimer = null;
+let consecutiveErrors = 0; // FIXED: Track consecutive errors for exponential backoff
+let currentBackoffMs = 0; // FIXED: Dynamic backoff
 
+// FIXED: Batch processing to avoid HTTP 400 from rate limit
 async function fetchPricesViaREST() {
   try {
-    // FIXED: Use per-symbol query instead of full ticker (2000+ symbols)
-    // This reduces response size from ~2MB to ~20KB and Binance weight from 40 to 1 per symbol
-    const symbolsParam = JSON.stringify(SYMBOLS_CRYPTO);
-    const url = `${BINANCE_REST_API}?symbols=${encodeURIComponent(symbolsParam)}`;
-    const response = await httpGet(url);
-    if (response.status !== 200) {
-      // If still banned (418/429), increase interval temporarily
-      if (response.status === 418 || response.status === 429) {
-        console.log(`[SCOUT-REST] ⏳ Binance rate limit (HTTP ${response.status}). Esperando 60s antes del próximo intento.`);
-        stopRESTPolling();
-        setTimeout(startRESTPolling, 60000); // Retry after 60s
-        return;
-      }
-      throw new Error(`HTTP ${response.status}`);
+    // Process symbols in batches to respect Binance rate limits
+    const allResults = [];
+    const symbols = SYMBOLS_CRYPTO;
+    const batches = [];
+    
+    for (let i = 0; i < symbols.length; i += BATCH_SIZE) {
+      batches.push(symbols.slice(i, i + BATCH_SIZE));
     }
     
-    const relevantTickers = JSON.parse(response.data);
+    // Process each batch with delay
+    for (let i = 0; i < batches.length; i++) {
+      const batch = batches[i];
+      const symbolsParam = JSON.stringify(batch);
+      const url = `${BINANCE_REST_API}?symbols=${encodeURIComponent(symbolsParam)}`;
+      
+      const response = await httpGet(url);
+      
+      if (response.status !== 200) {
+        // FIXED: Handle rate limit with exponential backoff
+        if (response.status === 418 || response.status === 429 || response.status === 400) {
+          consecutiveErrors++;
+          const backoffTime = Math.min(300000, currentBackoffMs || 60000 * Math.pow(2, consecutiveErrors - 1));
+          currentBackoffMs = backoffTime;
+          console.log(`[SCOUT-REST] ⏳ Rate limit (HTTP ${response.status}). Error #${consecutiveErrors}. Esperando ${backoffTime/1000}s antes del próximo intento.`);
+          stopRESTPolling();
+          setTimeout(startRESTPolling, backoffTime);
+          return;
+        }
+        throw new Error(`HTTP ${response.status}`);
+      }
+      
+      // Reset error count on success
+      consecutiveErrors = 0;
+      currentBackoffMs = 0;
+      
+      const batchData = JSON.parse(response.data);
+      if (Array.isArray(batchData)) {
+        allResults.push(...batchData);
+      }
+      
+      // FIXED: Delay between batches to avoid rate limit
+      if (i < batches.length - 1) {
+        await new Promise(r => setTimeout(r, BATCH_DELAY_MS));
+      }
+    }
+    
+    // FIXED: Use allResults instead of relevantTickers
+    const relevantTickers = allResults;
     
     if (!Array.isArray(relevantTickers) || relevantTickers.length === 0) {
       console.log('[SCOUT-REST] ⚠️ Sin tickers relevantes');

@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import ccxt from 'ccxt';
+import { getSmartFeeRate } from '../utils/smartFees.js';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
@@ -45,8 +46,7 @@ const exchange = new ccxt.binance({ enableRateLimit: true });
 // SL = Entry ± (ATR * 1.5)  |  TP = Entry ± (ATR * 3)
 // ATR se lee desde Redis (CERO llamadas a APIs externas en evaluación)
 // Solo fallback a exchange API si Redis no tiene datos
-// v8.2: Cognitive Weights Adapter
-import { getDynamicAtrSl, getDynamicAtrTp, getDynamicTrailing, getDynamicSlippage } from '../utils/cognitiveAdapter.js';
+// v8.2: Cognitive Weights Adapter (cargado dinámicamente abajo)
 
 const RISK_PARAMS = {
   maxRiskPerTrade: parseFloat(process.env.RISK_PER_TRADE) || 0.025,
@@ -61,11 +61,25 @@ let DYNAMIC_ATR_SL = 1.5;
 let DYNAMIC_TRAILING = 0.005;
 let DYNAMIC_SLIPPAGE = 0.02;
 
+// ═══════════════════════════════════════════════════════════════════════
+// 🛡️ COGNITIVE ADAPTER - Deshabilitado temporalmente (usa valores estáticos)
+// ═══════════════════════════════════════════════════════════════════════
+// Los valores dinámicos se pueden habilitar cuando cognitiveAdapter.js esté listo
+// Por ahora usamos valores por defecto estáticos para estabilidad
+const COGNITIVE = {
+  atr_sl: 1.5,
+  atr_tp: 3.0,
+  trailing: 0.005,
+  slippage: 0.02
+};
+
+console.log('[RISK] ✅ Cognitive mode: STATIC (disable for stability)');
+
 setInterval(async () => {
     try {
-        DYNAMIC_ATR_SL = await getDynamicAtrSl() || 1.5;
-        DYNAMIC_ATR_TP = await getDynamicAtrTp() || 3.0;
-        DYNAMIC_TRAILING = await getDynamicTrailing() || 0.005;
+        DYNAMIC_ATR_SL = COGNITIVE.atr_sl;
+        DYNAMIC_ATR_TP = COGNITIVE.atr_tp;
+        DYNAMIC_TRAILING = COGNITIVE.trailing;
     } catch {}
 }, 30000);
 
@@ -89,21 +103,341 @@ const DEFCON_CONFIG = {
 
 const MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE) || 10;
 
-// ━━ FRICCIÓN DEL MUNDO REAL v8.2 — SMART FEES ━━
-// Usar función centralizada desde smartFees.js
-// Config: Maker vs Taker | Spot vs Futures | Símbolo especial
-const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+// ═══════════════════════════════════════════════════════════════════════════════════
+// 🛡️ DOCTRINA DE TITANIO V3.0 — Interés Compuesto Dinámico
+// ═══════════════════════════════════════════════════════════════════════════════════
 
-// ═══════════════════════════════════════════════════════════════
-// 🧠 SMART FEE CALCULATOR v8.2 (delegado a smartFees.js)
-// ═══════════════════════════════════════════════════════
-// Función wrapper para compatibilidad
-function getSmartFee(symbol, isMaker = false) {
-  // Importado desde smartFees.js
-  return (require('../utils/smartFees.js')).getSmartFeeRate(symbol, isMaker);
+// 📊 CONFIGURACIÓN BASE
+const TITANIUM_CONFIG = {
+  // Capital Semilla
+  INITIAL_CAPITAL: 100,          // $100 USD - inversión original
+  LOCK_INCREMENT: 20,          // $20 ganados = +1 lock
+  
+  // High-Water Mark
+  BASE_RISK_AT_HWM: 0.05,       // 5% riesgo cuando está en máximo
+  MIN_RISK: 0.02,              // 2% riesgo mínimo
+  RISK_REDUCTION_PER_DD: 0.005,  // 0.5% reducción por cada 1% de drawdown
+  
+  // Fricción Total
+  FIXED_SLIPPAGE: 0.001,        // 0.1% slippage fijo (penalización red)
+  
+  // Apalancamiento
+  MAX_LEVERAGE_TITANIUM: 5,     // x5 máximo
+  
+  // Nocional mínimo por activo (mapa)
+  MIN_NOTIONAL: {
+    'BTCUSDT': 5,
+    'ETHUSDT': 5,
+    'BNBUSDT': 5,
+    'SOLUSDT': 5,
+    'XRPUSDT': 5,
+    'ADAUSDT': 5,
+    'DOGEUSDT': 5,
+    'AVAXUSDT': 5,
+    'LINKUSDT': 5,
+    'DOTUSDT': 5,
+    'MATICUSDT': 5,
+    'ARBUSDT': 10,
+    'OPUSDT': 10,
+    'INJUSDT': 10,
+    'RNDRUSDT': 10,
+    'NEARUSDT': 10,
+    'ATOMUSDT': 10,
+    'SUIUSDT': 10,
+    'APTUSDT': 10,
+    'PEPEUSDT': 10,
+    'WIFUSDT': 10,
+  }
+};
+
+// 📊 HIGH-WATER MARK STATE (persistente en Redis)
+let highWaterMark = TITANIUM_CONFIG.INITIAL_CAPITAL;
+let currentBalance = TITANIUM_CONFIG.INITIAL_CAPITAL;
+let capitalLockActive = false;
+let lockedCapitalAmount = TITANIUM_CONFIG.INITIAL_CAPITAL;
+
+// ━━ TITANIUM CORE: Calcular riesgo basado en curva adaptativa ━━
+function calculateAdaptiveRisk(balance, hwm) {
+  if (hwm <= 0) hwm = TITANIUM_CONFIG.INITIAL_CAPITAL;
+  
+  const drawdownPercent = (hwm - balance) / hwm;
+  
+  // Si está en máximo histórico, riesgo 5%
+  if (drawdownPercent <= 0) {
+    return TITANIUM_CONFIG.BASE_RISK_AT_HWM;
+  }
+  
+  // Calcular reducción: 0.5% por cada 1% de drawdown
+  const riskReduction = drawdownPercent * 100 * TITANIUM_CONFIG.RISK_REDUCTION_PER_DD;
+  const adjustedRisk = TITANIUM_CONFIG.BASE_RISK_AT_HWM - riskReduction;
+  
+  // Piso mínimo 2%
+  return Math.max(adjustedRisk, TITANIUM_CONFIG.MIN_RISK);
 }
 
-// Función para calcular comisión con smart fees
+// ━━ TITANIUM CAPITAL LOCK PROGRESIVO: DeadMansSwitch Trailing Dinámico ━━
+// Cada $20 ganados quedan lockeados (desde $120+):
+// $120→$140: lockea $120 | $140→$160: lockea $140 | $160→$180: lockea $160 | ...
+function checkCapitalLock(balance) {
+  const LOCK_INCREMENT = TITANIUM_CONFIG.LOCK_INCREMENT || 20;
+  const INITIAL = TITANIUM_CONFIG.INITIAL_CAPITAL;
+  
+  // Primer lock solo cuando lleguemos a $120 (capital inicial + $20)
+  const firstLockThreshold = INITIAL + LOCK_INCREMENT;
+  
+  // Si balance < $120, sin lock (capital original intacto)
+  if (balance < firstLockThreshold) {
+    return { 
+      lockActive: false, 
+      lockedAmount: 0, 
+      newThreshold: 90,
+      lockIncreased: false
+    };
+  }
+  
+  // Calcular lock: math.floor((balance - firstLockThreshold) / LOCK_INCREMENT) * LOCK_INCREMENT + firstLockThreshold
+  // $120 → $120 | $140 → $140 | $160 → $160 | ...
+  const newLockAmount = Math.floor((balance - firstLockThreshold) / LOCK_INCREMENT) * LOCK_INCREMENT + firstLockThreshold;
+  
+  // Si alcanzamos un nuevo umbral de lock
+  if (newLockAmount > lockedCapitalAmount) {
+    const previousLock = lockedCapitalAmount;
+    capitalLockActive = true;
+    lockedCapitalAmount = newLockAmount;
+    
+    console.log(`[TITANIUM-LOCK] 🔒 BLOQUEO +$${LOCK_INCREMENT} | Anterior: $${previousLock} → Nuevo: $${lockedCapitalAmount} | Balance: $${balance.toFixed(2)}`);
+    
+    return { 
+      lockActive: true, 
+      lockedAmount: lockedCapitalAmount, 
+      newThreshold: lockedCapitalAmount - LOCK_INCREMENT,
+      lockIncreased: true
+    };
+  }
+  
+// Si ya está activo el lock, mantener
+  if (capitalLockActive) {
+    return { 
+      lockActive: true, 
+      lockedAmount: lockedCapitalAmount, 
+      newThreshold: lockedCapitalAmount - LOCK_INCREMENT,
+      lockIncreased: false
+    };
+  }
+  
+  // Default: DeadMansSwitch en $90 (antes de primer lock)
+  return { 
+    lockActive: false, 
+    lockedAmount: 0, 
+    newThreshold: 90,
+    lockIncreased: false
+  };
+}
+
+// ━━ TITANIUM POSITION SIZING: Fricción Total ━━
+function calculateTitaniumPositionSize(config) {
+  const { capital, entryPrice, stopLoss, symbol } = config;
+  
+  // 1. Calcular distancia al SL
+  const slDistance = Math.abs(entryPrice - stopLoss) / entryPrice;
+  
+  // 2. Calcular fricción total (fees + slippage)
+  const smartFeeRate = getSmartFeeRate(symbol, false); // assume taker
+  const totalFriction = (smartFeeRate * 2) + TITANIUM_CONFIG.FIXED_SLIPPAGE;
+  
+  // 3. Calcular riesgo adaptativo basado en HWM
+  const adaptiveRisk = calculateAdaptiveRisk(capital, highWaterMark);
+  const riskUSD = capital * adaptiveRisk;
+  
+  // 4. Size: RiskUSD / (SL_Distance + TotalFriction)
+  const slPlusFriction = slDistance + totalFriction;
+  if (slPlusFriction <= 0) return { error: 'Invalid SL distance', positionSizeUSD: 0 };
+  
+  let positionSizeUSD = riskUSD / slPlusFriction;
+  
+  // 5. Calcular apalancamiento requerido
+  const requiredLeverage = entryPrice > 0 ? (positionSizeUSD * entryPrice) / (capital * entryPrice) : 1;
+  
+  // 6. Si requiere más de x5, recortar
+  if (requiredLeverage > TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM) {
+    positionSizeUSD = (capital * TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM * entryPrice) / entryPrice;
+    console.log(`[TITANIUM-LEVERAGE] ⚠️ Recortado a x${TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM} para cumplir límite`);
+  }
+  
+  // 7. Verificar nocional mínimo del exchange
+  const minNotional = TITANIUM_CONFIG.MIN_NOTIONAL[symbol.toUpperCase()] || 10;
+  if (positionSizeUSD < minNotional) {
+    return { 
+      error: `Rechazo: Nocional requerido ($${positionSizeUSD.toFixed(2)}) inferior al mínimo del exchange ($${minNotional})`,
+      positionSizeUSD: 0,
+      minRequired: minNotional
+    };
+  }
+  
+  return {
+    positionSizeUSD,
+    riskUSD,
+    adaptiveRisk,
+    slDistance,
+    totalFriction,
+    requiredLeverage: Math.min(requiredLeverage, TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM),
+    highWaterMark,
+    capitalLock: capitalLockActive,
+    minNotional
+  };
+}
+
+// ━━ TITANIUM TELEMETRY: Console Log formato ━━
+function logTitaniumTelemetry(data) {
+  const { 
+    balance = 0, 
+    risk = 0, 
+    riskUSD = 0, 
+    leverage = 1, 
+    size = 0, 
+    hwm = 0 
+  } = data;
+  
+  console.log(`[TITANIUM-RISK] Bal: $${balance.toFixed(2)} | Risk: ${(risk * 100).toFixed(1)}% ($${riskUSD.toFixed(2)}) | Lev: x${leverage.toFixed(1)} | Size: $${size.toFixed(2)} | HWM: $${hwm.toFixed(2)}`);
+}
+
+// ━━ TITANIUM STATE SYNC: Sincronizar con Redis ━━
+async function syncTitaniumState(redisClient) {
+  try {
+    // Cargar HWM desde Redis
+    const savedHWM = await redisClient.get('titanium:hwm');
+    if (savedHWM && parseFloat(savedHWM) > highWaterMark) {
+      highWaterMark = parseFloat(savedHWM);
+    }
+    
+    // Cargar balance actual
+    const savedBalance = await redisClient.get('titanium:balance');
+    if (savedBalance) {
+      currentBalance = parseFloat(savedBalance);
+    }
+    
+    // Cargar lockedCapitalAmount
+    const savedLockedAmount = await redisClient.get('titanium:lockedAmount');
+    if (savedLockedAmount && parseFloat(savedLockedAmount) > 0) {
+      lockedCapitalAmount = parseFloat(savedLockedAmount);
+      capitalLockActive = true;
+    }
+    
+    // Actualizar HWM si balance lo supera
+    if (currentBalance > highWaterMark) {
+      highWaterMark = currentBalance;
+      await redisClient.set('titanium:hwm', highWaterMark.toFixed(2));
+      console.log(`[TITANIUM-HWM] 📈 Nuevo Máximo: $${highWaterMark.toFixed(2)}`);
+    }
+    
+    // Verificar capital lock
+    checkCapitalLock(currentBalance);
+    
+  } catch (e) {
+    console.error('[TITANIUM] Error sincronizando estado:', e.message);
+  }
+}
+
+// ━━ TITANIUM UPDATE: Actualizar balance y verificar triggers ━━
+async function updateTitaniumState(redisClient, newBalance, tradeId = null) {
+  const previousBalance = currentBalance;
+  currentBalance = newBalance;
+  
+  await redisClient.set('titanium:balance', newBalance.toFixed(2));
+  
+  // Actualizar HWM si supera
+  if (newBalance > highWaterMark) {
+    highWaterMark = newBalance;
+    await redisClient.set('titanium:hwm', highWaterMark.toFixed(2));
+  }
+  
+  // Verificar capital lock (progresivo)
+  const lockCheck = checkCapitalLock(newBalance);
+  if (lockCheck.lockActive) {
+    await redisClient.set('titanium:lockActive', 'true');
+    await redisClient.set('titanium:lockedAmount', lockedCapitalAmount.toFixed(2));
+    
+    // Si hubo incremento de lock, loguear
+    if (lockCheck.lockIncreased) {
+      console.log(`[TITANIUM-LOCK] 🔒💰 CAPITAL BLOQUEADO: $${lockedCapitalAmount.toFixed(2)} | Threshold: $${lockCheck.newThreshold.toFixed(2)}`);
+    }
+  }
+  
+  // Log de telemetry
+  logTitaniumTelemetry({
+    balance: newBalance,
+    risk: calculateAdaptiveRisk(newBalance, highWaterMark),
+    riskUSD: newBalance * calculateAdaptiveRisk(newBalance, highWaterMark),
+    leverage: 1,
+    size: newBalance,
+    hwm: highWaterMark
+  });
+  
+  // Si hay trade ID, loguear cambio de balance
+  if (tradeId && newBalance !== previousBalance) {
+    const diff = newBalance - previousBalance;
+    const direction = diff >= 0 ? '+' : '';
+    console.log(`[TITANIUM-BALANCE] Trade ${tradeId} | Anterior: $${previousBalance.toFixed(2)} | Nuevo: $${newBalance.toFixed(2)} | Delta: ${direction}$${diff.toFixed(2)}`);
+  }
+  
+  return {
+    balance: newBalance,
+    highWaterMark,
+    capitalLockActive,
+    lockedCapitalAmount,
+    risk: calculateAdaptiveRisk(newBalance, highWaterMark),
+    lockThreshold: lockCheck.newThreshold
+  };
+}
+
+// Exportar funciones de Doctrina Titanio V3.0 + Omni-Berserker V9.0
+export {
+  TITANIUM_CONFIG,
+  calculateAdaptiveRisk,
+  checkCapitalLock,
+  calculateTitaniumPositionSize,
+  logTitaniumTelemetry,
+  syncTitaniumState,
+  updateTitaniumState,
+  highWaterMark,
+  currentBalance,
+  capitalLockActive,
+  lockedCapitalAmount,
+  // Omni-Berserker V9.0
+  BERSERKER_CONFIG,
+  updateStairLock,
+  loadStairLock,
+  verifySLWithTicks,
+  resetSLTracker,
+  logBerserkerTelemetry,
+  stairLockCore
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 🧠 SMART FEE CALCULATOR v8.2 (INLINE - sin dependencias externas)
+// ═══════════════════════════════════════════════════════════════════════════
+const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+
+// Fee tiers
+const FEE_RATES = {
+  SPOT_TAKER: 0.001,
+  SPOT_MAKER: 0.0002,
+  FUTURES_TAKER: 0.0004,
+  FUTURES_MAKER: 0.0002,
+};
+
+const SPECIAL_FEES = {
+  'BNBUSDT': 0.00075,
+};
+
+function getSmartFee(symbol, isMaker = false) {
+  const s = symbol.toUpperCase();
+  if (SPECIAL_FEES[s]) return SPECIAL_FEES[s];
+  const isFutures = s.includes('PERP') || s.includes('-M');
+  return isMaker ? FEE_RATES.FUTURES_MAKER : (isFutures ? FEE_RATES.FUTURES_TAKER : FEE_RATES.SPOT_TAKER);
+}
+
+// Función para calcular comisión con smart fees (legacy para compatibilidad)
 function calculateSmartFee(positionSizeUSD, symbol, isMaker = false) {
   if (EXECUTOR_MODE !== 'PAPER') return 0;
   const feeRate = getSmartFee(symbol, isMaker);
@@ -132,6 +466,502 @@ const POSITION_STATE = {
   TRAILING: 2,
   CLOSED: 3,
 };
+
+// ═════════════════════════════════════════════════════════════════════════════════
+// 🛡️ APEX V5.0: OMNI-DIMENSIONAL TRADING PROTOCOL
+// ═════════════════════════════════════════════════════════════════════════════════════════
+
+// APEX V5.0: Configuración
+const APEX_CONFIG = {
+  // CRONOS-DECAY: Estrangulamiento Temporal
+  CRONOS_BREAKEVEN_MINUTES: 30,       // 30 minutos = forzar breakeven
+  CRONOS_MAX_MINUTES: 60,         // 60 minutos = ciclo máximo
+  
+  // V-ATR: Trailing ponderado por volumen
+  V_ATR_HIGH_VOLUME_MULTIPLIER: 2.0,   // x2 ATR con volumen institucional
+  V_ATR_LOW_VOLUME_MULTIPLIER: 0.8,    // x0.8 ATR con volumen seco
+  V_ATR_DEFAULT_MULTIPLIER: 1.5,    // x1.5 ATR por defecto
+  
+  // Liquidity Wall Ejection
+  ORDER_BLOCK_THRESHOLD: 50000,        // $50k = Order Block masivo
+  EJECTION_ENABLED: true,           // Habilitar detección
+  
+  // Smart Partials
+  PARTIAL_TP_THRESHOLD: 0.6,       // 60% hacia TP1 activa parcial
+  PARTIAL_SIZE_RATIO: 0.5,          // 50% cierra, 50% trailing
+  MIN_NOTIONAL_EXCHANGE: 6,         // $6 mínimo para split
+  
+  // Estados APEX
+  APEX_STATE: {
+    SEARCHING: 'SEARCHING',         // Buscando entrada
+    CRONOS_BREAKEVEN: 'CRONOS_BREAKEVEN', // Forzado temporal
+    VOLUME_SQUEEZE: 'VOLUME_SQUEEZE',  // Volumen contraído
+    VOLUME_EXPAND: 'VOLUME_EXPAND',   // Volumen expandido
+    WALL_EJECTION: 'WALL_EJECTION',  // Huida de muro
+    TRAILING_OMNI: 'TRAILING_OMNI', // Trailing omni-dimensional
+TRAILING_OMNI: 'TRAILING_OMNI', // Trailing omni-dimensional
+  }
+};
+
+// ═════════════════════════════════════════════════════════════════════════════════════════
+// 🔥 OMNI-BERSERKER V9.0 — Doctrina de Guerra Absoluta
+// ═════════════════════════════════════════════════════════════════════════════════════════
+// Infiltración Maker | Cerrojo de Escalera | Anti-Stop Hunt | 3x Limit Orders
+// ============================================================================
+
+const BERSERKER_CONFIG = {
+  // Infiltración Maker: Configuración de órdenes límite
+  ENABLED: process.env.BERSERKER_MODE === 'true',
+  LEVERAGE_BONUS: 10,                    // x10 leverage en modo Berserker
+  LIMIT_ORDERS: 3,                       // 3 órdenes límite en vez de mercado
+  ORDER_DISTRIBUTION: {
+    BLOCK_START: 0.30,   // 30% en inicio del Order Block
+    BLOCK_MID: 0.30,     // 30% en el medio
+    BLOCK_DEEP: 0.40     // 40% en el extremo profundo
+  },
+  VOLUME_THRESHOLD: 0.3,                 // institutionalFlow > 0.3 para activar
+  ORDER_BLOCK_BUFFER_PCT: 0.0005,         // 0.05% buffer del precio del bloque
+  LIMIT_ORDER_TIMEOUT_MS: 30000,         // 30 segundos para llenar límite
+  
+  // Anti-Stop Hunt: Confirmación de ticks
+  SL_TICK_VERIFICATION: true,
+  SL_CONSECUTIVE_TICKS: 3,              // 3 ticks consecutivos
+  SL_TICK_INTERVAL_MS: 5000,            // 5 segundos entre cada tick
+  SL_PRICE_DISTANCE_PCT: 0.001,         // 0.1% debajo del SL para confirmar
+  
+  // Cerrojo de Escalera: Configuración
+  STAIRLOCK_ENABLED: true,
+  STAIRLOCK_INITIAL: 100,               // CORE_CAPITAL inicial
+  STAIRLOCK_STEP: 10,                  // +$10 por peldaño
+  STAIRLOCK_THRESHOLD: 10               // Balance debe superar CORE + 10 para subir
+};
+
+// ━━ STAIRLOCK STATE: Cerrojo de Escalera Dinámico ━━
+// CORE_CAPITAL escala hacia arriba, nunca retrocede
+let stairLockCore = BERSERKER_CONFIG.STAIRLOCK_INITIAL;
+let stairLockLastUpdate = Date.now();
+
+// ━━ SL TICK TRACKER: Anti-Stop Hunt ━━
+// Mantiene historial de ticks para verificar SL antes de ejecutar
+const slTickTracker = new Map();
+
+// ━━ ACTUALIZAR STAIRLOCK: Cerrojo de Escalera ━━
+async function updateStairLock(newBalance, pnl) {
+  if (!BERSERKER_CONFIG.STAIRLOCK_ENABLED) return { coreCapital: stairLockCore, houseMoney: newBalance - stairLockCore };
+  
+  const previousCore = stairLockCore;
+  
+  // Solo actualizar si hay GANANCIAS
+  if (pnl > 0) {
+    const threshold = stairLockCore + BERSERKER_CONFIG.STAIRLOCK_THRESHOLD;
+    
+    // Si balance supera el umbral, subir el CORE_CAPITAL
+    if (newBalance >= threshold) {
+      const newCore = Math.floor((newBalance - BERSERKER_CONFIG.STAIRLOCK_INITIAL) / BERSERKER_CONFIG.STAIRLOCK_STEP) 
+                      * BERSERKER_CONFIG.STAIRLOCK_STEP + BERSERKER_CONFIG.STAIRLOCK_INITIAL;
+      
+      if (newCore > stairLockCore) {
+        stairLockCore = newCore;
+        stairLockLastUpdate = Date.now();
+        
+        console.log(`[OMNI-BERSERKER] 🔒 STAIRCASE LOCK | Anterior: $${previousCore} → Nuevo: $${stairLockCore} | Balance: $${newBalance.toFixed(2)}`);
+        
+        // Persistir en Redis
+        try {
+          await redis.set('berserker:stairlock:core', stairLockCore.toString());
+          await redis.set('berserker:stairlock:updated', stairLockLastUpdate.toString());
+        } catch (e) { /* Redis might not be connected */ }
+      }
+    }
+  }
+  
+  return {
+    coreCapital: stairLockCore,
+    houseMoney: newBalance - stairLockCore,
+    isHouseMoney: (newBalance - stairLockCore) > 0
+  };
+}
+
+// ━━ CARGAR STAIRLOCK DESDE REDIS ━━
+async function loadStairLock(redisClient) {
+  try {
+    const savedCore = await redisClient.get('berserker:stairlock:core');
+    if (savedCore && parseFloat(savedCore) > stairLockCore) {
+      stairLockCore = parseFloat(savedCore);
+      console.log(`[OMNI-BERSERKER] 📥 StairLock cargado | CORE: $${stairLockCore}`);
+    }
+  } catch (e) {
+    console.error('[OMNI-BERSERKER] Error cargando StairLock:', e.message);
+  }
+}
+
+// ━━ VERIFICAR SL CON TICK CONFIRMATION: Anti-Stop Hunt ━━
+async function verifySLWithTicks(position, currentPrice) {
+  if (!BERSERKER_CONFIG.SL_TICK_VERIFICATION) return true;
+  
+  const symbol = position.symbol;
+  const slPrice = parseFloat(position.stopLoss || position.initialSL);
+  const direction = position.direction;
+  
+  if (!slPrice || slPrice <= 0) return true;
+  
+  let tracker = slTickTracker.get(symbol);
+  if (!tracker) {
+    tracker = { ticks: [], triggered: false, lastReset: Date.now() };
+    slTickTracker.set(symbol, tracker);
+  }
+  
+  const distanceFromSL = direction === 'buy' || direction === 'LONG'
+    ? slPrice - currentPrice
+    : currentPrice - slPrice;
+  
+  const distancePct = slPrice > 0 ? distanceFromSL / slPrice : 0;
+  const isBelowSL = distancePct > 0 && distancePct <= BERSERKER_CONFIG.SL_PRICE_DISTANCE_PCT;
+  
+  const now = Date.now();
+  
+  if (isBelowSL) {
+    const lastTickTime = tracker.ticks.length > 0 ? tracker.ticks[tracker.ticks.length - 1].time : 0;
+    const tickInterval = now - lastTickTime;
+    
+    if (tickInterval <= BERSERKER_CONFIG.SL_TICK_INTERVAL_MS * 2) {
+      tracker.ticks.push({ price: currentPrice, time: now });
+      tracker.ticks = tracker.ticks.filter(t => (now - t.time) < 30000);
+      
+      console.log(`[OMNI-BERSERKER] 📊 SL TICK ${tracker.ticks.length}/${BERSERKER_CONFIG.SL_CONSECUTIVE_TICKS} | ${symbol} | Precio: ${currentPrice} | Dist: ${(distancePct * 100).toFixed(3)}%`);
+      
+      if (tracker.ticks.length >= BERSERKER_CONFIG.SL_CONSECUTIVE_TICKS) {
+        tracker.triggered = true;
+        console.log(`[OMNI-BERSERKER] 🚨 SL CONFIRMADO | 3 ticks debajo del SL | ${symbol} | Ejecutando cierre`);
+        slTickTracker.delete(symbol);
+        return true;
+      }
+    } else {
+      tracker.ticks = [{ price: currentPrice, time: now }];
+    }
+  } else {
+    if (tracker.ticks.length > 0) {
+      tracker.ticks = [{ price: currentPrice, time: now }];
+    }
+  }
+  
+  const positionAge = now - (position.openedAt || position.createdAt || now);
+  if (positionAge > BERSERKER_CONFIG.LIMIT_ORDER_TIMEOUT_MS && !tracker.triggered) {
+    console.log(`[OMNI-BERSERKER] ⏰ TIMEOUT LÍMITE | ${symbol} | ${(positionAge / 1000).toFixed(0)}s | Ejecutando mercado`);
+    slTickTracker.delete(symbol);
+    return true;
+  }
+  
+  return false;
+}
+
+// ━━ RESETEAR SL TRACKER ━━
+function resetSLTracker(symbol) {
+  slTickTracker.delete(symbol);
+}
+
+// ━━ TELEMETRY OMNI-BERSERKER ━━
+function logBerserkerTelemetry(data) {
+  const { symbol = 'N/A', mode = 'NORMAL', leverage = 1, limitOrders = 1, coreCapital = 0, houseMoney = 0, institutionalFlow = 0 } = data;
+  const volumeStatus = institutionalFlow > BERSERKER_CONFIG.VOLUME_THRESHOLD ? 'CRÍTICO' : 'NORMAL';
+  console.log(`[OMNI-BERSERKER] Vol: ${volumeStatus} | Lev: x${leverage} | Entradas Límite: ${limitOrders} | Candado Base: $${coreCapital} | HMO: $${houseMoney.toFixed(2)}`);
+}
+
+// ═════════════════════════════════════════════════════════════════════════════════════════
+// 🐝 SWARM CONTROL: Control de Enjambre (Anti-Overtrading)
+// ═════════════════════════════════════════════════════════════════════════════════════════
+
+// SWARM CONFIG
+const SWARM_CONFIG = {
+  MAX_CONCURRENT_TRADES: 3,              // Límite de Fuego Cruzado
+  ASSET_COOLDOWN_MS: 1800000,           // 30 minutos cooldown
+  MAX_SAME_DIRECTION_TRADES: 2,         // Máximo misma dirección
+  DAILY_PROFIT_TARGET_PERCENT: 0.04,    // +4%
+  DAILY_LOSS_LIMIT_PERCENT: -0.05,     // -5%
+  DAILY_RESET_HOUR: 0,                 // 00:00 UTC
+};
+
+// ━━ 1. SWARM: Verificar límite de posiciones ━━
+async function checkSwarmMaxPositions(redisClient) {
+  try {
+    // Usar la key correcta: executor:open_trades
+    const openTrades = await redisClient.smembers('executor:open_trades');
+    const totalOpen = openTrades?.length || 0;
+    if (totalOpen >= SWARM_CONFIG.MAX_CONCURRENT_TRADES) {
+      console.log(`[SWARM] 🛑 Rechazada | Límite ${SWARM_CONFIG.MAX_CONCURRENT_TRADES} posiciones (${totalOpen})`);
+      return { allowed: false, reason: 'MAX_POSITIONS', openCount: totalOpen };
+    }
+    return { allowed: true, openCount: totalOpen };
+  } catch (e) {
+    console.error(`[SWARM] Error: ${e.message}`);
+    return { allowed: true, openCount: 0 };
+  }
+}
+
+// ━━ 3. SWARM: Correlación direccional ━━
+async function checkSwarmCorrelation(redisClient, signalDirection) {
+  try {
+    const openTrades = await redisClient.smembers('executor:open_trades') || [];
+    let longCount = 0, shortCount = 0;
+    for (const t of openTrades) {
+      try {
+        const trade = JSON.parse(t);
+        if (trade.direction === 'buy' || trade.direction === 'LONG') longCount++;
+        else if (trade.direction === 'sell' || trade.direction === 'SHORT') shortCount++;
+      } catch (_) {}
+    }
+    const sameDir = (signalDirection === 'buy' || signalDirection === 'LONG') ? longCount : shortCount;
+    if (sameDir >= SWARM_CONFIG.MAX_SAME_DIRECTION_TRADES) {
+      console.log(`[SWARM] ⚠️ Correlación | ${signalDirection}: ${sameDir}/${SWARM_CONFIG.MAX_SAME_DIRECTION_TRADES}`);
+      return { allowed: false, reason: 'CORRELATION', sameDirectionCount: sameDir };
+    }
+    return { allowed: true, longCount, shortCount };
+  } catch (e) {
+    return { allowed: true };
+  }
+}
+
+// ━━ 2. SWARM: Cooldown por activo ━━
+async function checkSwarmCooldown(redisClient, symbol) {
+  try {
+    const lastTrade = await redisClient.get(`cooldown:${symbol}`);
+    if (lastTrade) {
+      const timeSince = Date.now() - parseInt(lastTrade);
+      if (timeSince < SWARM_CONFIG.ASSET_COOLDOWN_MS) {
+        const minLeft = Math.ceil((SWARM_CONFIG.ASSET_COOLDOWN_MS - timeSince) / 60000);
+        console.log(`[SWARM] ⏳ ${symbol} en cooldown | ${minLeft}min restantes`);
+        return { allowed: false, reason: 'COOLDOWN', minutesRemaining: minLeft };
+      }
+    }
+    return { allowed: true };
+  } catch (e) {
+    return { allowed: true };
+  }
+}
+
+// ━━ 4. SWARM: Vault diario ━━
+async function checkSwarmVault(redisClient, initialCapital) {
+  try {
+    const today = new Date().toISOString().split('T')[0];
+    const savedDate = await redisClient.get('vault:daily_date');
+    if (savedDate !== today) {
+      await redisClient.set('vault:daily_date', today);
+      await redisClient.set('vault:daily_pnl', '0');
+      return { allowed: true, dailyPnL: 0, isNewDay: true };
+    }
+    const dailyPnL = parseFloat(await redisClient.get('vault:daily_pnl')) || 0;
+    const dailyPnLPercent = initialCapital > 0 ? dailyPnL / initialCapital : 0;
+    if (dailyPnLPercent >= SWARM_CONFIG.DAILY_PROFIT_TARGET_PERCENT) {
+      console.log(`[VAULT] 🔒 Objetivo +${(SWARM_CONFIG.DAILY_PROFIT_TARGET_PERCENT * 100).toFixed(0)}% | PnL: $${dailyPnL.toFixed(2)}`);
+      return { allowed: false, reason: 'DAILY_PROFIT_LOCK', dailyPnL, dailyPnLPercent };
+    }
+    if (dailyPnLPercent <= SWARM_CONFIG.DAILY_LOSS_LIMIT_PERCENT) {
+      console.log(`[VAULT] 🔒 Límite -${Math.abs(SWARM_CONFIG.DAILY_LOSS_LIMIT_PERCENT * 100).toFixed(0)}% | PnL: $${dailyPnL.toFixed(2)}`);
+      return { allowed: false, reason: 'DAILY_LOSS_LOCK', dailyPnL, dailyPnLPercent };
+    }
+    return { allowed: true, dailyPnL, dailyPnLPercent };
+  } catch (e) {
+    return { allowed: true };
+  }
+}
+
+// ━━ Registrar cooldown tras cierre ━━
+async function registerSwarmCooldown(redisClient, symbol) {
+  await redisClient.set(`cooldown:${symbol}`, Date.now().toString(), 'EX', 1800);
+}
+
+// ━━ Actualizar Vault diario ━━
+async function updateSwarmVault(redisClient, pnlDelta) {
+  const current = parseFloat(await redisClient.get('vault:daily_pnl')) || 0;
+  await redisClient.set('vault:daily_pnl', (current + pnlDelta).toFixed(4));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════════════════
+// 📊 APEX V5.0: Funciones de Monitoreo Omni-Dimensional
+// ═════════════════════════════════════════════════════════════════════════════════
+
+// ━━ 1. CRONOS-DECAY: Estrangulamiento Temporal ━━
+function checkCronosDecay(position, currentPrice) {
+  const openedAt = position.openedAt || position.createdAt || Date.now();
+  const ageMinutes = (Date.now() - openedAt) / 60000;
+  
+  // Si estamos en estado inicial o breakeven y pasaron 30+ minutos
+  if (ageMinutes >= APEX_CONFIG.CRONOS_BREAKEVEN_MINUTES && 
+      (position.state === POSITION_STATE.INITIAL || position.state === POSITION_STATE.BREAKEVEN)) {
+    
+    const entry = parseFloat(position.entryPrice);
+    const direction = position.direction;
+    const fees = parseFloat(position.entryFee) || 0;
+    
+    // Calcular PnL actual
+    const pnl = direction === 'buy' || direction === 'LONG'
+      ? (currentPrice - entry) * (parseFloat(position.size) || 0)
+      : (entry - currentPrice) * (parseFloat(position.size) || 0);
+    
+    // Si hay ganancia neta (después de comisiones)
+    if (pnl > fees && pnl > 0) {
+      console.log(`[APEX-CRONOS] ⏰ ${Math.floor(ageMinutes)}min | Fuerza BREAKEVEN | PnL: $${pnl.toFixed(2)} | Fees: $${fees.toFixed(2)}`);
+      return {
+        shouldClose: true,
+        reason: 'CRONOS_BREAKEVEN',
+        apexState: 'CRONOS_BREAKEVEN',
+        ageMinutes: Math.floor(ageMinutes),
+        pnlBeforeClose: pnl
+      };
+    }
+  }
+  
+  // Si pasaron 60+ minutos (ciclo máximo), cerrar si estamos en pérdida
+  if (ageMinutes >= APEX_CONFIG.CRONOS_MAX_MINUTES) {
+    const entry = parseFloat(position.entryPrice);
+    const direction = position.direction;
+    
+    const pnl = direction === 'buy' || direction === 'LONG'
+      ? (currentPrice - entry) * (parseFloat(position.size) || 0)
+      : (entry - currentPrice) * (parseFloat(position.size) || 0);
+    
+    // Cerrar sin importar el estado si es el ciclo máximo
+    console.log(`[APEX-CRONOS] ⏰ ${Math.floor(ageMinutes)}min | CICLO MÁXIMO | PnL: $${pnl.toFixed(2)}`);
+    return {
+      shouldClose: true,
+      reason: 'CRONOS_MAX_CYCLE',
+      apexState: 'CRONOS_MAX_CYCLE',
+      ageMinutes: Math.floor(ageMinutes)
+    };
+  }
+  
+  return { shouldClose: false, ageMinutes: Math.floor(ageMinutes) };
+}
+
+// ━━ 2. V-ATR: Trailing ponderado por volumen ━━
+async function calculateVATRMultiplier(symbol, direction) {
+  try {
+    // Leer volumen desde Redis (WF-OrderFlow escribe aquí)
+    const volumeData = await redis.get(`apex:volume:${symbol}`);
+    
+    if (volumeData) {
+      const vol = JSON.parse(volumeData);
+      const volumeRatio = parseFloat(vol.volumeRatio) || 1.0;
+      const institutionalFlow = parseFloat(vol.institutionalFlow) || 0;
+      
+      // Si volumen a favor es ALTO (institucional)
+      if ((direction === 'buy' && institutionalFlow > 0.3) || 
+          (direction === 'sell' && institutionalFlow < -0.3)) {
+        console.log(`[APEX-VATR] 📊 VOLUMEN ALTO | Ratio: ${volumeRatio.toFixed(2)}x | Multiplier: x${APEX_CONFIG.V_ATR_HIGH_VOLUME_MULTIPLIER}`);
+        return APEX_CONFIG.V_ATR_HIGH_VOLUME_MULTIPLIER;
+      }
+      
+      // Si volumen SECO (sin institucional)
+      if (Math.abs(institutionalFlow) < 0.1) {
+        console.log(`[APEX-VATR] 📊 VOLUMEN SECO | Ratio: ${volumeRatio.toFixed(2)}x | Multiplier: x${APEX_CONFIG.V_ATR_LOW_VOLUME_MULTIPLIER}`);
+        return APEX_CONFIG.V_ATR_LOW_VOLUME_MULTIPLIER;
+      }
+    }
+  } catch (e) {
+    // Silenciar errores de volumen
+  }
+  
+  return APEX_CONFIG.V_ATR_DEFAULT_MULTIPLIER;
+}
+
+// ━━ 3. LIQUIDITY WALL EJECTION: Detectar Order Block ━━
+async function checkLiquidityWallEjection(position, currentPrice) {
+  if (!APEX_CONFIG.EJECTION_ENABLED) {
+    return { shouldClose: false };
+  }
+  
+  try {
+    // Leer Order Block desde Redis
+    const orderBlock = await redis.get(`apex:orderblock:${position.symbol}`);
+    
+    if (orderBlock) {
+      const ob = JSON.parse(orderBlock);
+      const blockSize = parseFloat(ob.size) || 0;
+      const blockDirection = ob.direction;
+      const ageSeconds = (Date.now() - (ob.timestamp || Date.now())) / 1000;
+      
+      // Si Order Block es MASIVO (> $50k) y reciente (< 60s) y está en contra nuestra
+      if (blockSize > APEX_CONFIG.ORDER_BLOCK_THRESHOLD && ageSeconds < 60) {
+        const positionDirection = position.direction;
+        
+        // Order Block en CONTRA de nuestra posición
+        const isAgainst = (blockDirection === 'sell' && (positionDirection === 'buy' || positionDirection === 'LONG')) ||
+                       (blockDirection === 'buy' && (positionDirection === 'sell' || positionDirection === 'SHORT'));
+        
+        if (isAgainst) {
+          console.log(`[APEX-EJECT] 🏃💨 WALL EJECTION | Block: $${blockSize} | ${ageSeconds.toFixed(0)}s ago | ${position.symbol}`);
+          return {
+            shouldClose: true,
+            reason: 'LIQUIDITY_WALL_EJECTION',
+            apexState: 'WALL_EJECTION',
+            blockSize,
+            blockAge: ageSeconds
+          };
+        }
+      }
+    }
+  } catch (e) {
+    // Silenciar errores
+  }
+  
+  return { shouldClose: false };
+}
+
+// ━━ 4. SMART PARTIALS: Protección nocional Binance ━━
+function checkSmartPartials(position, currentPrice) {
+  const entry = parseFloat(position.entryPrice);
+  const tp1 = parseFloat(position.takeProfit1 || position.target);
+  const positionSizeUSD = parseFloat(position.positionSizeUSD);
+  const direction = position.direction;
+  
+  if (!entry || !tp1 || !positionSizeUSD) {
+    return { shouldPartial: false };
+  }
+  
+  const totalDistance = Math.abs(tp1 - entry);
+  const currentDistance = direction === 'buy' || direction === 'LONG'
+    ? currentPrice - entry
+    : entry - currentPrice;
+  
+  // Porcentaje hacia TP1
+  const percentToTP = totalDistance > 0 ? currentDistance / totalDistance : 0;
+  
+  // Si alcanzamos 60%+ hacia TP1 Y el nocional es mayor al mínimo
+  if (percentToTP >= APEX_CONFIG.PARTIAL_TP_THRESHOLD && 
+      positionSizeUSD >= APEX_CONFIG.MIN_NOTIONAL_EXCHANGE * 2) {
+    
+    // NO dividir si la mitad es menor al mínimo del exchange
+    if (positionSizeUSD * APEX_CONFIG.PARTIAL_SIZE_RATIO < APEX_CONFIG.MIN_NOTIONAL_EXCHANGE) {
+      console.log(`[APEX-PARTIAL] ⚠️ Nocional pequeño | $${positionSizeUSD.toFixed(2)} < $${APEX_CONFIG.MIN_NOTIONAL_EXCHANGE * 2} | Skip split`);
+      return { shouldPartial: false };
+    }
+    
+    console.log(`[APEX-PARTIAL] ✂️ SMART PARTIAL | ${(percentToTP * 100).toFixed(0)}% toward TP1 | Size: $${positionSizeUSD.toFixed(2)}`);
+    return {
+      shouldPartial: true,
+      partialSizeUSD: positionSizeUSD * APEX_CONFIG.PARTIAL_SIZE_RATIO,
+      remainingSizeUSD: positionSizeUSD * (1 - APEX_CONFIG.PARTIAL_SIZE_RATIO),
+      percentToTP: percentToTP
+    };
+  }
+  
+  return { shouldPartial: false };
+}
+
+// ━━ APEX V5.0: Telemetry ━━
+function logApexTelemetry(data) {
+  const {
+    tradeId = 'N/A',
+    apexState = 'SEARCHING',
+    ageMinutes = 0,
+    vATRMode = 'DEFAULT',
+    volumeRatio = 1.0,
+    pnlPercent = 0,
+    pnlUSD = 0
+  } = data;
+  
+  console.log(`[APEX-OMNI] Trade: ${tradeId} | Estado: ${apexState} | Edad: ${ageMinutes}min | V-ATR: ${vATRMode} (x${volumeRatio.toFixed(1)}) | PnL: ${pnlPercent}% ($${pnlUSD.toFixed(2)})`);
+}
 
 function log(msg, d = '') {
   console.log(`[${new Date().toISOString()}] [RISK] ${msg}`, d || '');
@@ -297,6 +1127,58 @@ function calculateATR(ohlcv, period) {
 }
 
 async function calculateTrailingStop(position, currentPrice) {
+  // ━━ OMNI-BERSERKER V9.0: Anti-Stop Hunt — SL TICK VERIFICATION ━━
+  // Requiere 3 ticks consecutivos debajo del SL para confirmar cierre
+  const slConfirmed = await verifySLWithTicks(position, currentPrice);
+  if (!slConfirmed) {
+    // SL no confirmado aún — no cerrar por mecha/wick
+    return { shouldClose: false, reason: 'SL_TICK_PENDING', stopLoss: position.stopLoss };
+  }
+  
+  // ━━ APEX V5.0: Monitoreo Omni-Dimensional Primario ━━
+  // 1. CRONOS-DECAY: Estrangulamiento temporal
+  const cronosCheck = checkCronosDecay(position, currentPrice);
+  if (cronosCheck.shouldClose) {
+    console.log(`[APEX-OMNI] 🚨 CIERRE CRONOS | ${cronosCheck.reason} | Minuto ${cronosCheck.ageMinutes}`);
+    await redis.publish('CLOSE_POSITION', JSON.stringify({
+      ...position,
+      reason: cronosCheck.reason,
+      exitPrice: currentPrice,
+      apexState: cronosCheck.apexState
+    }));
+    await saveTradeReceipt(position, currentPrice, cronosCheck.reason);
+    position.state = POSITION_STATE.CLOSED;
+    return { shouldClose: true, reason: cronosCheck.reason, apexState: cronosCheck.apexState };
+  }
+  
+  // 2. LIQUIDITY WALL EJECTION: Detectar Order Block masivo
+  const wallCheck = await checkLiquidityWallEjection(position, currentPrice);
+  if (wallCheck.shouldClose) {
+    console.log(`[APEX-OMNI] 🚨 CIERRE EJECTION | ${wallCheck.reason} | Block: $${wallCheck.blockSize}`);
+    await redis.publish('CLOSE_POSITION', JSON.stringify({
+      ...position,
+      reason: wallCheck.reason,
+      exitPrice: currentPrice,
+      apexState: 'WALL_EJECTION'
+    }));
+    await saveTradeReceipt(position, currentPrice, 'LIQUIDITY_WALL_EJECTION');
+    position.state = POSITION_STATE.CLOSED;
+    return { shouldClose: true, reason: wallCheck.reason, apexState: 'WALL_EJECTION' };
+  }
+  
+  // 3. SMART PARTIALS: Verificar TP1 para dividir posición
+  const partialCheck = checkSmartPartials(position, currentPrice);
+  if (partialCheck.shouldPartial) {
+    console.log(`[APEX-OMNI] ✂️ SMART PARTIAL | Cerrar: $${partialCheck.partialSizeUSD.toFixed(2)} | Quedar: $${partialCheck.remainingSizeUSD.toFixed(2)}`);
+    // Aquí publicar cierre parcial
+  }
+  
+  // 4. V-ATR: Calcular multiplicador basado en volumen
+  const vATRMultiplier = await calculateVATRMultiplier(position.symbol, position.direction);
+  position.vATRMultiplier = vATRMultiplier;
+  
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // Lógica original de trailing (con V-ATR dinámico)
   const state = position.state;
   const entry = position.entryPrice;
   const direction = position.direction;
@@ -389,10 +1271,223 @@ async function calculateTrailingStop(position, currentPrice) {
   return { shouldClose: false, stopLoss: initialSL, state: POSITION_STATE.INITIAL };
 }
 
+// ... (previous imports)
+
+// ━━ VOLATILITY SHIELD: Escudo de Protección ante Turbulencias ━━
+const VOLATILITY_SHIELD_CONFIG = {
+  HIGH_VOL_THRESHOLD: 0.04,      // 4% ATR pct = Riesgo al 50%
+  EXTREME_VOL_THRESHOLD: 0.07,   // 7% ATR pct = Pausar nuevas / Cerrar abiertas
+  RISK_MULTIPLIER_HIGH: 0.5,     // Reducción de munición
+  EMERGENCY_PAUSE_MS: 300000,    // 5 min de pausa total
+};
+
+let globalVolatilityPauseUntil = 0;
+
+async function checkVolatilityShield(symbol) {
+  try {
+    const oracleKey = `oracle:features:${symbol}`;
+    const oracleDataRaw = await redis.get(oracleKey);
+    if (!oracleDataRaw) return { multiplier: 1.0, pause: false };
+
+    const data = JSON.parse(oracleDataRaw);
+    const vol = parseFloat(data.volatility || 0);
+    const regime = (data.regime || 'NORMAL').toUpperCase();
+
+    if (vol >= VOLATILITY_SHIELD_CONFIG.EXTREME_VOL_THRESHOLD || regime.includes('EXTREME')) {
+      log(`🛑 [VOL-SHIELD] EXTREMA VOLATILIDAD detectada en ${symbol}: ${(vol * 100).toFixed(2)}%`);
+      globalVolatilityPauseUntil = Date.now() + VOLATILITY_SHIELD_CONFIG.EMERGENCY_PAUSE_MS;
+      return { multiplier: 0, pause: true, reason: 'EXTREME_VOLATILITY' };
+    }
+
+    if (vol >= VOLATILITY_SHIELD_CONFIG.HIGH_VOL_THRESHOLD || regime.includes('HIGH_VOL')) {
+      log(`⚠️ [VOL-SHIELD] Alta volatilidad en ${symbol}: ${(vol * 100).toFixed(2)}%. Aplicando factor ${VOLATILITY_SHIELD_CONFIG.RISK_MULTIPLIER_HIGH}x`);
+      return { multiplier: VOLATILITY_SHIELD_CONFIG.RISK_MULTIPLIER_HIGH, pause: false };
+    }
+
+    return { multiplier: 1.0, pause: false };
+  } catch (e) {
+    return { multiplier: 1.0, pause: false };
+  }
+}
+
 async function processSignalDetected(message) {
   try {
     const signal = JSON.parse(message);
     const refined = await calculateRiskLevels(signal);
+    const symbol = signal.symbol;
+    const direction = signal.direction;
+    
+    // ━━ EMERGENCY PAUSE CHECK ━━
+    if (Date.now() < globalVolatilityPauseUntil) {
+      log(`🚫 [VOL-SHIELD] Sistema en PAUSA DEFENSIVA por volatilidad. Señal ignorada: ${symbol}`);
+      return;
+    }
+
+    // ━━ NEURAL FILTER v10.0: The Neural Consensus Engine ━━
+    // Reads from ALL agents: Oracle Eye, WFA, OrderFlowTox, Sentiment, Whale
+    // RULE: Phantom agents can only VETO (reduce confidence), NEVER force trades
+    // All reads are FAIL-SAFE: if agent is down → multiplier = 1.0 (neutral)
+    try {
+      const oracleKey = `oracle:features:${symbol}`;
+      const wfaKey = `wfa:latest:${symbol}`;
+      
+      // ═══ Read ALL sources in parallel (fail-safe) ═══
+      const [oracleDataRaw, wfaDataRaw, toxDataRaw, sentimentRaw, whaleRaw, neuralWeightsRaw] = await Promise.all([
+        redis.get(oracleKey).catch(() => null),
+        redis.get(wfaKey).catch(() => null),
+        redis.get(`toxicity:score:${symbol}`).catch(() => null),
+        redis.get('macro:sentiment').catch(() => null),
+        redis.get(`whale:alert:${symbol}`).catch(() => null),
+        redis.hgetall('system:neural:weights').catch(() => null)
+      ]);
+      
+      // ═══ Parse with neutral fallbacks ═══
+      const oracleData = oracleDataRaw ? JSON.parse(oracleDataRaw) : {};
+      const wfaData = wfaDataRaw ? JSON.parse(wfaDataRaw) : {};
+      const toxData = toxDataRaw ? JSON.parse(toxDataRaw) : {};
+      const whaleData = whaleRaw ? JSON.parse(whaleRaw) : {};
+      
+      // ═══ Neural Weights (auto-evolutionary, or defaults) ═══
+      const weights = {
+        oracle:    parseFloat(neuralWeightsRaw?.oracle    || '0.20'),
+        wfa:       parseFloat(neuralWeightsRaw?.wfa       || '0.25'),
+        orderflow: parseFloat(neuralWeightsRaw?.orderflow || '0.15'),
+        sentiment: parseFloat(neuralWeightsRaw?.sentiment || '0.10'),
+        whale:     parseFloat(neuralWeightsRaw?.whale     || '0.10'),
+        analyst:   parseFloat(neuralWeightsRaw?.analyst   || '0.20'),
+      };
+      
+      // ═══ Extract scores (all normalized to 0-1, higher = more confident) ═══
+      const regime = (oracleData.regime || 'NEUTRAL').toUpperCase();
+      const oracleConfidence = parseFloat(oracleData.confidence || 0.5);
+      const wfaScore = parseFloat(wfaData.score || wfaData.fitness || 0.5);
+      const toxicityScore = parseFloat(toxData.toxicityScore || toxData.score || 0); // 0-100, higher = more toxic
+      const sentimentLabel = sentimentRaw || 'neutral';
+      const whalePressure = parseFloat(whaleData.pressure || 0); // -1 to +1
+      
+      // ═══ Convert to multipliers (all in 0.0 to 1.0 range) ═══
+      // Oracle: penalize if regime contradicts direction
+      const isLong = direction === 'buy' || direction === 'LONG';
+      const isShort = direction === 'sell' || direction === 'SHORT';
+      let oracleMultiplier = oracleConfidence;
+      if (isLong && regime.includes('CRASH')) oracleMultiplier = 0.1;
+      else if (isShort && regime.includes('TREND') && !regime.includes('DOWN')) oracleMultiplier = 0.2;
+      else if (regime === 'CHOPPY') oracleMultiplier = 0.5;
+      else if (regime === 'SIDELINES') oracleMultiplier = 0.4;
+      // ═══ NEUTRAL regime boost: Allow NEUTRAL with high SMC confidence (v10.1) ═══
+      else if (regime === 'NEUTRAL') {
+        const smcScore = parseFloat(signal.hotScore || 70);
+        if (smcScore >= 80) oracleMultiplier = 0.85; // Strong SMC + NEUTRAL = go
+        else if (smcScore >= 75) oracleMultiplier = 0.70; // Moderate SMC + NEUTRAL = go
+        else oracleMultiplier = 0.55; // Weak SMC + NEUTRAL = cautious
+      }
+      
+      // WFA: direct pass-through
+      const wfaMultiplier = wfaScore;
+      
+      // Toxicity: high toxicity → reduce confidence (toxic > 60 is dangerous)
+      const toxMultiplier = toxicityScore > 60 ? 0.3 : toxicityScore > 40 ? 0.6 : 1.0;
+      
+      // Sentiment: extreme fear/greed can modify conviction
+      let sentimentMultiplier = 1.0;
+      if (sentimentLabel === 'extreme_fear' && isLong) sentimentMultiplier = 0.6;  // Contrarian caution
+      else if (sentimentLabel === 'extreme_greed' && isLong) sentimentMultiplier = 0.7; // Top signal
+      else if (sentimentLabel === 'fear' && isShort) sentimentMultiplier = 0.8;
+      
+      // Whale: if whale is selling and we want long → reduce
+      let whaleMultiplier = 1.0;
+      if (whalePressure < -0.5 && isLong) whaleMultiplier = 0.6;
+      else if (whalePressure > 0.5 && isShort) whaleMultiplier = 0.6;
+      
+      // ═══ Composite Neural Score (weighted average) ═══
+      const compositeScore = (
+        weights.oracle    * oracleMultiplier +
+        weights.wfa       * wfaMultiplier +
+        weights.orderflow * (1.0 - toxicityScore / 100) + // Invert: low tox = high score
+        weights.sentiment * sentimentMultiplier +
+        weights.whale     * whaleMultiplier +
+        weights.analyst   * (parseFloat(signal.hotScore || 70) / 100)
+      );
+      
+      // ═══ Log the Neural Consensus ═══
+      log(`🧠 [NEURAL-FILTER v10.0] ${symbol} | Composite: ${compositeScore.toFixed(3)} | Oracle: ${oracleMultiplier.toFixed(2)} (${regime}) | WFA: ${wfaMultiplier.toFixed(2)} | Tox: ${toxMultiplier.toFixed(2)} | Sent: ${sentimentMultiplier.toFixed(2)} | Whale: ${whaleMultiplier.toFixed(2)}`);
+      log(`🧠 [NEURAL-WEIGHTS] oracle:${weights.oracle} wfa:${weights.wfa} flow:${weights.orderflow} sent:${weights.sentiment} whale:${weights.whale} analyst:${weights.analyst}`);
+      
+      // ═══ COMPOSITE VETO GATE (Calibrated: -20% aggressivity boost) ═══
+      const NEURAL_THRESHOLD = 0.20; // Reduced from 0.25 for +20% aggressivity (accept trades with neutral oracle/sentiment)
+      if (compositeScore < NEURAL_THRESHOLD) {
+        log(`🚫 [NEURAL-VETO] Composite Score ${compositeScore.toFixed(3)} < ${NEURAL_THRESHOLD} | ${symbol} BLOCKED by Neural Consensus`);
+        await redis.incr('metrics:neural_veto_count');
+        return;
+      }
+      
+      // ═══ Hard regime conflict check (backward compatible) ═══
+      if (isLong && regime.includes('CRASH')) {
+        log(`🚫 [NEURAL-BLOCK] LONG in CRASH regime | ${symbol}`);
+        return;
+      }
+
+      // ━━ VOLATILITY SHIELD CHECK ━━
+      const volShield = await checkVolatilityShield(symbol);
+      if (volShield.pause) {
+        log(`🛑 [VOL-SHIELD] Bloqueando entrada por riesgo extremo: ${symbol}`);
+        return;
+      }
+      if (volShield.multiplier < 1.0) {
+        refined.hotScore = refined.hotScore * volShield.multiplier;
+        log(`📉 [VOL-SHIELD] Riesgo mitigado: HotScore ajustado a ${refined.hotScore.toFixed(1)} | ${symbol}`);
+      }
+      
+      // ═══ Store agent votes for Neural Ledger post-trade learning ═══
+      const voteKey = `neural:votes:${signal.tradeId || symbol + ':' + Date.now()}`;
+      await redis.set(voteKey, JSON.stringify({
+        oracle: oracleMultiplier > 0.5 ? direction : 'HOLD',
+        wfa: wfaMultiplier > 0.5 ? direction : 'HOLD',
+        orderflow: toxMultiplier > 0.5 ? direction : 'HOLD',
+        sentiment: sentimentMultiplier > 0.7 ? direction : 'HOLD',
+        whale: whaleMultiplier > 0.7 ? direction : 'HOLD',
+        compositeScore,
+        timestamp: Date.now()
+      }), 'EX', 86400); // 24h TTL
+      
+      log(`✅ [NEURAL-FILTER v10.0] PASS: ${symbol} authorized | Composite: ${compositeScore.toFixed(3)} | Votes stored`);
+    } catch (e) {
+      log(`⚠️ [NEURAL-FILTER] Error en evaluación ML: ${e.message} | Procediendo con cautela (SMC-only mode)`);
+    }
+
+    // ━━ SWARM CONTROL: Verificar antes de aprobar ━━
+// ... rest of processSignalDetected ...
+    const initialCapital = parseFloat(process.env.VAULT_CAPITAL) || 5000;
+    
+    // 1. Verificar límite de posiciones
+    const swarmCheck1 = await checkSwarmMaxPositions(redis);
+    if (!swarmCheck1.allowed) {
+      log(`[SWARM-BLOCK] ${swarmCheck1.reason} | Señal rechazada: ${signal.symbol}`);
+      return;
+    }
+    
+    // 2. Verificar cooldown del activo
+    const swarmCheck2 = await checkSwarmCooldown(redis, signal.symbol);
+    if (!swarmCheck2.allowed) {
+      log(`[SWARM-BLOCK] ${swarmCheck2.reason} | Señal rechazada: ${signal.symbol}`);
+      return;
+    }
+    
+    // 3. Verificar correlación direccional
+    const swarmCheck3 = await checkSwarmCorrelation(redis, signal.direction);
+    if (!swarmCheck3.allowed) {
+      log(`[SWARM-BLOCK] ${swarmCheck3.reason} | Señal rechazada: ${signal.symbol}`);
+      return;
+    }
+    
+    // 4. Verificar Vault diario
+    const swarmCheck4 = await checkSwarmVault(redis, initialCapital);
+    if (!swarmCheck4.allowed) {
+      log(`[VAULT-BLOCK] ${swarmCheck4.reason} | Señal rechazada: ${signal.symbol}`);
+      return;
+    }
+    
+    // Si pasamos todos los filtros SWARM, aprobar
     await redis.publish('RISK_DECISION', JSON.stringify(refined));
     console.log(`[RISK] Risk refined -> ${refined.symbol} | ${refined.direction} | Entry:${refined.entry} | Target:${refined.target} | SL:${refined.stopLoss} | ATR:${refined.atr}`);
   } catch (err) {
