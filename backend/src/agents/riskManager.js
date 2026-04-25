@@ -1040,10 +1040,40 @@ function calculatePositionSize(capital, price, distanceToSL, symbol) {
 }
 
 async function calculateRiskLevels(signal) {
+  // 🛡️ BARRERA DE INTEGRIDAD v8.2.2 - Filtrado de Señales Fantasma
+  if (!signal || !signal.symbol || signal.symbol === 'undefined' || signal.symbol === '') {
+    throw new Error('Señal malformada: Símbolo undefined');
+  }
+
   const symbol = signal.symbol;
-  const price = parseFloat(signal.price) || 0;
+  console.log("[DEBUG] signal.price=" + signal.price + ", symbol=" + signal.symbol); let price = parseFloat(signal.price) || 0;
+  console.log("[DEBUG] priceafterparse=" + price);
+  // FIX: Fallback to Redis if price is missing in signal
+  if (!price || price === 0) {
+    const priceFromRedis = await redis.get(`current_price:${symbol}`);
+    if (priceFromRedis && parseFloat(priceFromRedis) > 0) {
+      price = parseFloat(priceFromRedis);
+      log(`📡 [PRICE-REDIS] ${symbol}: price=${price.toFixed(4)} (leído de Redis)`);
+    }
+  }
   const hotScore = parseFloat(signal.hotScore) || 50;
-  const direction = signal.direction;
+  
+  let direction = signal.direction || signal.side;
+  if (!direction) {
+    if (signal.target && parseFloat(signal.target) > price) {
+      direction = 'buy';
+    } else if (signal.target && parseFloat(signal.target) < price) {
+      direction = 'sell';
+    } else {
+      direction = 'buy'; // fallback default
+    }
+  }
+  
+  if (direction) {
+    direction = String(direction).toLowerCase();
+    if (direction === 'long') direction = 'buy';
+    if (direction === 'short') direction = 'sell';
+  }
 
   // ━━ ESCUDOS DINÁMICOS v7.0 — ATR DESDE REDIS ━━
   // Prioridad: 1) Redis atr:${symbol}  2) Señal entrante  3) Fallback API
@@ -1090,6 +1120,7 @@ async function calculateRiskLevels(signal) {
 
   const refined = {
     ...signal,
+    direction: direction,
     entry: entry.toFixed(6),
     target: target.toFixed(6),
     stopLoss: stopLoss.toFixed(6),
@@ -1313,9 +1344,16 @@ async function checkVolatilityShield(symbol) {
 async function processSignalDetected(message) {
   try {
     const signal = JSON.parse(message);
+    
+    // 🛡️ BARRERA DE INTEGRIDAD v8.2.2 - Filtrado de Señales Fantasma
+    if (!signal || !signal.symbol || signal.symbol === 'undefined' || signal.symbol === '') {
+      log(`🗑️ [TRASH] Señal fantasma descartada en RiskManager.`);
+      return;
+    }
+
     const refined = await calculateRiskLevels(signal);
-    const symbol = signal.symbol;
-    const direction = signal.direction;
+    const symbol = refined.symbol || signal.symbol;
+    const direction = refined.direction || signal.direction || signal.side || 'buy';
     
     // ━━ EMERGENCY PAUSE CHECK ━━
     if (Date.now() < globalVolatilityPauseUntil) {
@@ -1491,7 +1529,7 @@ async function processSignalDetected(message) {
     await redis.publish('RISK_DECISION', JSON.stringify(refined));
     console.log(`[RISK] Risk refined -> ${refined.symbol} | ${refined.direction} | Entry:${refined.entry} | Target:${refined.target} | SL:${refined.stopLoss} | ATR:${refined.atr}`);
   } catch (err) {
-    console.error('[RISK] Error:', err.message);
+    console.error('[RISK] Error:', err.stack);
   }
 }
 

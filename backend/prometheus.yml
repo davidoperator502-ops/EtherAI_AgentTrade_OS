@@ -1,0 +1,33 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+
+rule_files: []
+
+scrape_configs:
+  - job_name: 'etherai-backend'
+    static_configs:
+      - targets: ['localhost:3000']
+        labels:
+          env: 'production'
+
+  - job_name: 'etherai-brain-local'
+    static_configs:
+      - targets: ['host.docker.internal:8000']
+        labels:
+          service: 'etherai-brain'
+    scrape_interval: 30s
+
+  - job_name: 'redis-exporter'
+    static_configs:
+      - targets: ['localhost:6379']
+        labels:
+          service: 'redis'
+
+rule_files:
+  - 'rules/*.yml'

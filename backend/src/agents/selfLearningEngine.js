@@ -171,6 +171,141 @@ async function learnFromTrade(trade) {
   console.log('[LEARNING] 📚 Aprendió de trade:', { state: state.substring(0, 50), reward: reward.toFixed(3) });
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// 🧠 NEURAL LEDGER v10.0 — Auto-Weighting Engine
+// After each trade closes, reads agent votes from Redis and adjusts
+// system:neural:weights based on which agents were correct.
+// BOUNDS: [0.05, 0.40] per agent, Σ always = 1.0
+// ═══════════════════════════════════════════════════════════════════
+const NEURAL_LEDGER = {
+  LEARNING_RATE: 0.02,
+  MIN_WEIGHT: 0.05,
+  MAX_WEIGHT: 0.40,
+  AGENTS: ['oracle', 'wfa', 'orderflow', 'sentiment', 'whale', 'analyst']
+};
+
+async function normalizeWeights() {
+  const raw = await redis.hgetall('system:neural:weights');
+  if (!raw || Object.keys(raw).length === 0) return;
+  
+  let sum = 0;
+  const parsed = {};
+  for (const agent of NEURAL_LEDGER.AGENTS) {
+    parsed[agent] = parseFloat(raw[agent] || '0.10');
+    sum += parsed[agent];
+  }
+  
+  if (sum === 0) sum = 1;
+  
+  const pipeline = redis.pipeline();
+  for (const agent of NEURAL_LEDGER.AGENTS) {
+    const normalized = parsed[agent] / sum;
+    const clamped = Math.max(NEURAL_LEDGER.MIN_WEIGHT, Math.min(NEURAL_LEDGER.MAX_WEIGHT, normalized));
+    pipeline.hset('system:neural:weights', agent, clamped.toFixed(4));
+  }
+  await pipeline.exec();
+}
+
+async function updateNeuralWeights(tradeResult) {
+  try {
+    const { symbol, pnl, tradeId, direction } = tradeResult;
+    const wasWin = (pnl || 0) > 0;
+    
+    // Read agent votes stored by RiskManager during signal processing
+    // Try trade-specific key first, then symbol-based
+    let votesRaw = null;
+    if (tradeId) {
+      votesRaw = await redis.get(`neural:votes:${tradeId}`);
+    }
+    // Fallback: find most recent vote for this symbol
+    if (!votesRaw) {
+      const keys = await redis.keys(`neural:votes:${symbol}:*`);
+      if (keys.length > 0) {
+        // Get the most recent one
+        keys.sort().reverse();
+        votesRaw = await redis.get(keys[0]);
+      }
+    }
+    
+    if (!votesRaw) {
+      console.log(`[NEURAL-LEDGER] ⚠️ No agent votes found for ${symbol} (tradeId: ${tradeId || 'N/A'}). Skipping weight update.`);
+      return;
+    }
+    
+    const votes = JSON.parse(votesRaw);
+    const currentWeights = await redis.hgetall('system:neural:weights');
+    
+    if (!currentWeights || Object.keys(currentWeights).length === 0) {
+      console.log('[NEURAL-LEDGER] ⚠️ No weights found in Redis. Run init-neural-weights.cjs first.');
+      return;
+    }
+    
+    const updates = {};
+    
+    const DECAY_FACTOR = 0.01; // lambda: penalización por inactividad o envejecimiento
+    const BASE_POSITION_SIZE = 20.0; // asumiendo $20 base
+    const pnlPercentage = (Math.abs(parseFloat(pnl || 0)) / BASE_POSITION_SIZE) * 100; // Ej: 5.0 para 5%
+    
+    for (const agent of NEURAL_LEDGER.AGENTS) {
+      const currentWeight = parseFloat(currentWeights[agent] || '0.10');
+      const agentVote = votes[agent] || 'HOLD';
+      
+      // R: +1 si acertó, -1 si falló, 0 si no participó
+      let R = 0;
+      let correct = false;
+      
+      // Si el agente emitió un voto direccional
+      if (agentVote !== 'HOLD') {
+        correct = (agentVote === direction && wasWin) || (agentVote !== direction && !wasWin);
+        R = correct ? 1.0 : -1.0;
+      } else {
+        // En voto HOLD (o inactivo), decae ligeramente pues no aportó dirección al trade 
+        // WFA/Oracle pueden emitir HOLD si están en sidelines o fallaron reads
+        R = 0; 
+      }
+      
+      // 🧬 ECUACIÓN CUÁNTICA: Recompensa Asimétrica + Decay
+      // W_{t+1} = W_t + (alpha * R * PnL) - (lambda * W_t)
+      const reward = (NEURAL_LEDGER.LEARNING_RATE * R * pnlPercentage);
+      const decay = (DECAY_FACTOR * currentWeight);
+      const delta = reward - decay;
+      
+      const newWeight = Math.max(
+        NEURAL_LEDGER.MIN_WEIGHT,
+        Math.min(NEURAL_LEDGER.MAX_WEIGHT, currentWeight + delta)
+      );
+      
+      updates[agent] = { old: currentWeight, new: newWeight, vote: agentVote, correct, R };
+      await redis.hset('system:neural:weights', agent, newWeight.toFixed(4));
+    }
+    
+    // Normalize to Σ = 1.0
+    await normalizeWeights();
+    
+    // Update metadata
+    const metaRaw = await redis.get('system:neural:meta');
+    const meta = metaRaw ? JSON.parse(metaRaw) : { totalUpdates: 0 };
+    meta.totalUpdates = (meta.totalUpdates || 0) + 1;
+    meta.lastUpdate = Date.now();
+    meta.lastSymbol = symbol;
+    meta.lastPnl = pnl;
+    await redis.set('system:neural:meta', JSON.stringify(meta));
+    
+    // Log
+    const updatedWeights = await redis.hgetall('system:neural:weights');
+    const weightStr = NEURAL_LEDGER.AGENTS.map(a => 
+      `${a}:${parseFloat(updatedWeights[a]).toFixed(3)}${updates[a]?.correct ? '↑' : '↓'}`
+    ).join(' | ');
+    
+    console.log(`[NEURAL-LEDGER] 🧠 Weights updated after ${symbol} (${wasWin ? '✅ WIN' : '❌ LOSS'} $${(pnl || 0).toFixed(2)})`);
+    console.log(`[NEURAL-LEDGER] 📊 ${weightStr}`);
+    console.log(`[NEURAL-LEDGER] 📈 Total updates: ${meta.totalUpdates}`);
+    
+  } catch (e) {
+    console.error('[NEURAL-LEDGER] ❌ Error updating weights:', e.message);
+  }
+}
+
 async function getStrategyRecommendation(features) {
   const state = ql.stateKey(discretize(features));
   const action = ql.chooseAction(state, Math.random() < ql.explorationRate);
@@ -222,6 +357,8 @@ async function subscribe() {
       switch (channel) {
         case 'TRADE_COMPLETE':
           await learnFromTrade(data);
+          // 🧠 NEURAL LEDGER v10.0: Auto-adjust agent weights based on trade outcome
+          await updateNeuralWeights(data);
           if (data.strategy) {
             const reward = await calculateReward(data);
             await recordReward(data.strategy, reward);

@@ -1,0 +1,64 @@
+groups:
+  - name: etherai-alerts
+    interval: 30s
+    rules:
+      - alert: WinRateCrash
+        expr: etherai_winrate < 30
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "WinRate cayó por debajo de 30%"
+          description: "WinRate actual: {{ $value }}%"
+
+      - alert: SortinoCrash
+        expr: etherai_sortino < 0.5
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Sortino cayó por debajo de 0.5"
+          description: "Sortino actual: {{ $value }}"
+
+      - alert: SharpeCrash
+        expr: etherai_sharpe < 0.3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sharpe cayó por debajo de 0.3"
+          description: "Sharpe actual: {{ $value }}"
+
+      - alert: MaxDrawdownBreach
+        expr: etherai_max_drawdown < -0.15
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Max Drawdown excedido (-15%)"
+          description: "Drawdown actual: {{ $value }}%"
+
+      - alert: PositionsExhausted
+        expr: etherai_positions_active >= 50
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Posiciones al límite"
+
+      - alert: DeadManSwitch
+        expr: etherai_deadman_status == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Dead Man's Switch requiere atención"
+
+      - alert: KillSwitchEngaged
+        expr: etherai_killswitch_engaged == 1
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Kill Switch ACTIVADO"
+          description: "Razón: {{ $value }}"

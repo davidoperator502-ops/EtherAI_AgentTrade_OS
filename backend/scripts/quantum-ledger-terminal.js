@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * EtherAI AgentTrade OS v7.1 - QUANTUM LEDGER TERMINAL v4.0
+ * EtherAI AgentTrade OS v7.1 - QUANTUM LEDGER TERMINAL v5.0
  * Visor 100% desde Redis - SIN APIs externas
  * 
- * Lee todo directamente de Redis:
- * - Posiciones ABIERTAS: executor:live:open_trades / paper:open_trades
- * - Precios ACTUALES: current_price:${symbol}
- * - Órdenes CERRADAS: executor:*:order:*
- * - Kill List: atr:ranked
+ * FEAUTRES v5.0:
+ * - SHADOW MODE: Detecta isShadowTest/executionMode === 'SHADOW' → Magenta brillante
+ * - Fricción:Columnas FEES y SLIPP en operaciones cerradas
+ * - Kill List Definitiva: Solo símbolos que terminen en USDT
+ * - Métricas separadas: PAPER vs SHADOW vs LIVE
+ * - Timestamps con segundos: MM-DD HH:mm:ss
  */
 
 import Redis from 'ioredis';
@@ -22,9 +23,6 @@ const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379', 10);
 const MAX_ROWS = 25;
 const TOP_KILL_LIST = 5;
 
-// Símbolos no-tradeables (Forex)
-const FOREX_PATTERNS = ['/', 'FOREX', 'JPY', 'CAD', 'AUD', 'NZD', 'EUR', 'GBP'];
-
 // ============================================
 // UTILIDADES DE FORMATEO
 // ============================================
@@ -36,7 +34,8 @@ function formatTimestamp(ts) {
   const dd = String(date.getDate()).padStart(2, '0');
   const hh = String(date.getHours()).padStart(2, '0');
   const min = String(date.getMinutes()).padStart(2, '0');
-  return `${mm}-${dd} ${hh}:${min}`;
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  return `${mm}-${dd} ${hh}:${min}:${ss}`;
 }
 
 function truncateId(id) {
@@ -51,12 +50,49 @@ function formatDirection(side) {
   return chalk.white(s);
 }
 
-function formatMode(mode) {
-  if (!mode) return chalk.gray('N/A');
-  const m = mode.toUpperCase();
-  if (m === 'LIVE') return chalk.cyan.bold('LIVE ');
-  if (m === 'PAPER') return chalk.gray('PAPER');
-  return chalk.white(m);
+/**
+ * formatMode v5.0 - SHADOW MODE detection
+ * Detecta: isShadowTest = true O executionMode === 'SHADOW'
+ */
+function formatMode(order) {
+  // Detectar SHADOW MODE
+  const isShadow = order.isShadowTest === true || 
+                 order.executionMode === 'SHADOW' ||
+                 order.mode === 'SHADOW';
+  
+  if (isShadow) {
+    return chalk.magenta.bold('SHADOW');
+  }
+  
+  // LIVE (Fuego Real)
+  const mode = (order.executorMode || order.mode || 'UNKNOWN').toUpperCase();
+  if (mode === 'LIVE') {
+    return chalk.cyan.bold('LIVE ');
+  }
+  
+  // PAPER (Simulación)
+  if (mode === 'PAPER') {
+    return chalk.gray('PAPER');
+  }
+  
+  return chalk.white(mode);
+}
+
+/**
+ * Determina el modo desde cualquier estructura de order/position
+ */
+function getOrderMode(order) {
+  // SHADOW detection
+  if (order.isShadowTest === true || 
+      order.executionMode === 'SHADOW' ||
+      order.mode === 'SHADOW') {
+    return 'SHADOW';
+  }
+  
+  const mode = (order.executorMode || order.mode || 'UNKNOWN').toUpperCase();
+  if (mode === 'LIVE') return 'LIVE';
+  if (mode === 'PAPER') return 'PAPER';
+  return 'UNKNOWN';
 }
 
 function formatPnL(value, isPercent = false) {
@@ -71,6 +107,42 @@ function formatPnL(value, isPercent = false) {
   if (num > 0) return chalk.green.bold(formatted);
   if (num < 0) return chalk.red.bold(formatted);
   return chalk.white(formatted);
+}
+
+/**
+ * formatFees v5.0 - Muestra fees simulados
+ * Formato: -$0.20 en rojo (porque es costo)
+ */
+function formatFees(fees) {
+  if (fees === undefined || fees === null || fees === '') {
+    return chalk.gray('N/A');
+  }
+  const num = parseFloat(fees);
+  if (isNaN(num)) return chalk.gray('N/A');
+  
+  // Fees siempre son costo (rojo aunque sea negativo en contexto)
+  const formatted = `-$${Math.abs(num).toFixed(2)}`;
+  return chalk.red(formatted);
+}
+
+/**
+ * formatSlippage v5.0 - Muestra slippage aplicado
+ * Formato: Diferencia entry vs rawEntry
+ */
+function formatSlippage(slippage) {
+  if (slippage === undefined || slippage === null || slippage === '') {
+    return chalk.gray('N/A');
+  }
+  const num = parseFloat(slippage);
+  if (isNaN(num)) return chalk.gray('N/A');
+  
+  // Slippage puede ser positivo (Entrada worse) o negativo
+  if (num > 0) {
+    return chalk.yellow(`+$${num.toFixed(4)}`);
+  } else if (num < 0) {
+    return chalk.green(`$${num.toFixed(4)}`);
+  }
+  return chalk.gray('$0.0000');
 }
 
 function calculatePnL(entryPrice, currentPrice, size, side) {
@@ -89,11 +161,9 @@ function calculatePnL(entryPrice, currentPrice, size, side) {
   let pnl, pnlPct;
   
   if (side === 'buy' || side === 'LONG') {
-    // LONG: ganan cuando el precio sube
     pnl = (current - entry) * s;
     pnlPct = ((current - entry) / entry) * 100;
   } else {
-    // SHORT: ganan cuando el precio baja
     pnl = (entry - current) * s;
     pnlPct = ((entry - current) / entry) * 100;
   }
@@ -104,19 +174,20 @@ function calculatePnL(entryPrice, currentPrice, size, side) {
   };
 }
 
-function isForex(symbol) {
+/**
+ * isUSDT v5.0 - Filtro DEFINITIVO para Kill List
+ * SOLO acepta símbolos que terminen estrictamente en USDT
+ * Elimina: DJI, SPX, NDX, GBP/JPY, etc.
+ */
+function isUSDTCompatible(symbol) {
   if (!symbol) return false;
-  // Si tiene /
-  if (symbol.includes('/')) return true;
-  // Si contiene prefijos Forex
-  for (const pattern of FOREX_PATTERNS) {
-    if (symbol.includes(pattern) && !symbol.endsWith('USDT')) return true;
+  
+  // REQUIERE que termine en USDT
+  if (symbol.endsWith('USDT')) {
+    return true;
   }
-  // Excepciones: некоторые cryptos tienen letras pero no son Forex
-  const cryptoExceptions = ['DOTUSDT', 'MATICUSDT', 'LINKUSDT'];
-  for (const exc of cryptoExceptions) {
-    if (symbol === exc) return false;
-  }
+  
+  // Todo lo demás: Forex, índices, acciones -> DESECHAR
   return false;
 }
 
@@ -126,6 +197,7 @@ function isForex(symbol) {
 
 /**
  * Extrae posiciones ABIERTAS de los SETs de Redis
+ * Soporta SHADOW MODE: Leer isShadowTest desde orden
  */
 async function extractOpenPositions(redis) {
   const positions = [];
@@ -150,6 +222,9 @@ async function extractOpenPositions(redis) {
               pos.side = order.side;
               pos.size = order.size;
               pos.stopLoss = order.stopLoss;
+              // DETECTAR SHADOW desde la orden
+              pos.isShadowTest = order.isShadowTest;
+              pos.executionMode = order.executionMode;
             }
           } catch {
             // Ignorar si no encuentra orden
@@ -181,6 +256,7 @@ async function extractOpenPositions(redis) {
 
 /**
  * Extrae órdenes CERRADAS de Redis
+ * Incluye: feesSimulated, slippageApplied
  */
 async function extractClosedOrders(redis) {
   const orders = [];
@@ -214,6 +290,7 @@ async function extractClosedOrders(redis) {
 
 /**
  * Extrae Kill List desde atr:ranked
+ * SOLO símbolos USDT (filtro definitivo v5.0)
  */
 async function extractKillList(redis) {
   const targets = [];
@@ -226,8 +303,8 @@ async function extractKillList(redis) {
       const symbol = ranked[i];
       const atr = parseFloat(ranked[i + 1]) || 0;
       
-      // Saltar Forex
-      if (isForex(symbol)) continue;
+      // FILTRO DEFINITIVO: Solo USDT
+      if (!isUSDTCompatible(symbol)) continue;
       
       if (targets.find(t => t.symbol === symbol)) continue;
       
@@ -254,7 +331,8 @@ async function extractKillList(redis) {
           const parts = key.split(':');
           const symbol = parts[parts.length - 1];
           
-          if (isForex(symbol)) continue;
+          // FILTRO DEFINITIVO: Solo USDT
+          if (!isUSDTCompatible(symbol)) continue;
           if (targets.find(t => t.symbol === symbol)) continue;
           
           const atr = await redis.get(`atr:${symbol}`) || '0';
@@ -299,7 +377,7 @@ function renderOpenTable(positions) {
       chalk.white('SL'),
       chalk.white('ABIERTO'),
     ],
-    colWidths: [8, 7, 12, 6, 10, 10, 8, 10, 10, 10, 12],
+    colWidths: [8, 8, 12, 6, 10, 10, 8, 10, 10, 10, 14],
     style: {
       head: [],
       border: [],
@@ -322,9 +400,13 @@ function renderOpenTable(positions) {
       pos.side
     );
     
+    // Detectar SHADOW
+    const isShadow = pos.isShadowTest === true || pos.executionMode === 'SHADOW';
+    const displayMode = isShadow ? chalk.magenta.bold('SHADOW') : formatMode(pos);
+    
     table.push([
       truncateId(pos.tradeId),
-      formatMode(pos._mode),
+      displayMode,
       chalk.white(pos.symbol || 'N/A'),
       formatDirection(pos.side),
       pos.entryPrice ? chalk.white(pos.entryPrice) : chalk.gray('N/A'),
@@ -340,6 +422,9 @@ function renderOpenTable(positions) {
   return table.toString();
 }
 
+/**
+ * renderClosedTable v5.0 - Con columnas FEES y SLIPP
+ */
 function renderClosedTable(orders) {
   if (orders.length === 0) {
     return chalk.gray('  ⚠️ No hay operaciones CERRADAS');
@@ -354,12 +439,14 @@ function renderClosedTable(orders) {
       chalk.white('ENTRY'),
       chalk.white('EXIT'),
       chalk.white('SIZE'),
+      chalk.white('FEES'),
+      chalk.white('SLIPP'),
       chalk.white('PnL $'),
       chalk.white('PnL %'),
       chalk.white('GATILLO'),
       chalk.white('CERRADO'),
     ],
-    colWidths: [8, 7, 12, 6, 10, 10, 8, 10, 10, 14, 12],
+    colWidths: [8, 8, 12, 6, 10, 10, 8, 8, 10, 10, 10, 14, 14],
     style: {
       head: [],
       border: [],
@@ -384,18 +471,29 @@ function renderClosedTable(orders) {
           ? chalk.green('MANUAL')
           : chalk.gray('N/A');
     
-    // Calcular PnL si tenemos entry (no tenemos exit.price en esta estructura)
-    // Usamos el precio actual como referencia si está disponible
+    // Nuevas columnas de fricción
+    const fees = formatFees(order.feesSimulated);
+    const slippage = formatSlippage(order.slippageApplied);
+    
+    // Calcular PnL desde receipt si está disponible
     let pnlData = { pnl: chalk.gray('N/A'), pnlPct: chalk.gray('N/A') };
+    if (order.pnlAbsolute !== undefined) {
+      pnlData = {
+        pnl: formatPnL(order.pnlAbsolute),
+        pnlPct: formatPnL(order.pnl, true)
+      };
+    }
     
     table.push([
       truncateId(order.tradeId),
-      formatMode(order.executionMode),
+      formatMode(order),
       chalk.white(order.symbol || 'N/A'),
       formatDirection(order.side),
       order.entryPrice ? chalk.white(order.entryPrice) : chalk.gray('N/A'),
-      chalk.gray('N/A'), // Exit price no stored
+      order.exitPrice ? chalk.white(order.exitPrice) : chalk.gray('N/A'),
       chalk.gray(String(order.size || 'N/A')),
+      fees,
+      slippage,
       pnlData.pnl,
       pnlData.pnlPct,
       trigger,
@@ -408,7 +506,7 @@ function renderClosedTable(orders) {
 
 function renderKillListTable(killList) {
   if (killList.length === 0) {
-    return chalk.gray('  ⚠️ No hay targets en cola');
+    return chalk.gray('  ⚠️ No hay targets en cola (solo USDT)');
   }
   
   const table = new Table({
@@ -456,11 +554,11 @@ function renderKillListTable(killList) {
 async function main() {
   console.clear();
   
-  // Banner
-  console.log(chalk.cyan.bold('╔══════════════════════════════════════════════════════════════════════╗'));
-  console.log(chalk.cyan.bold('║     ETHERAI AGENTTRADE OS v7.1 - QUANTUM LEDGER TERMINAL v4.0            ║'));
-  console.log(chalk.cyan.bold('║              100% REDIS - SIN APIs EXTERNAS                       ║'));
-  console.log(chalk.cyan.bold('╚══════════════════════════════════════════════════════════════════════╝'));
+  // Banner v5.0
+  console.log(chalk.magenta.bold('╔══════════════════════════════════════════════════════════════════════╗'));
+  console.log(chalk.magenta.bold('║  ETHERAI AGENTTRADE OS v7.1 - QUANTUM LEDGER TERMINAL v5.0            ║'));
+  console.log(chalk.magenta.bold('║        SHADOW MODE + FRICCIÓN + KILL LIST DEFINITIVA              ║'));
+  console.log(chalk.magenta.bold('╚══════════════════════════════════════════════════════════════════════╝'));
   console.log('');
   
   let redis = null;
@@ -491,40 +589,60 @@ async function main() {
     console.log('');
     
     // ========================================
+    // CONTADORES POR MODO
+    // ========================================
+    // Abiertas
+    const liveOpen = openPositions.filter(p => getOrderMode(p) === 'LIVE').length;
+    const paperOpen = openPositions.filter(p => getOrderMode(p) === 'PAPER').length;
+    const shadowOpen = openPositions.filter(p => getOrderMode(p) === 'SHADOW').length;
+    
+    // Cerradas
+    const liveClosed = closedOrders.filter(o => getOrderMode(o) === 'LIVE').length;
+    const paperClosed = closedOrders.filter(o => getOrderMode(o) === 'PAPER').length;
+    const shadowClosed = closedOrders.filter(o => getOrderMode(o) === 'SHADOW').length;
+    
+    // PnL Realizado desde receipts
+    let realizedPnL_live = 0;
+    let realizedPnL_paper = 0;
+    let realizedPnL_shadow = 0;
+    
+    for (const order of closedOrders) {
+      const pnl = parseFloat(order.pnlAbsolute) || 0;
+      const mode = getOrderMode(order);
+      if (mode === 'LIVE') realizedPnL_live += pnl;
+      else if (mode === 'PAPER') realizedPnL_paper += pnl;
+      else if (mode === 'SHADOW') realizedPnL_shadow += pnl;
+    }
+    
+    // ========================================
     // TABLA 1: POSICIONES ABIERTAS
     // ========================================
     console.log(chalk.yellow.bold('📈 POSICIONES ABIERTAS'));
     console.log(chalk.gray('─'.repeat(78)));
     console.log(renderOpenTable(openPositions));
-    
-    const liveOpen = openPositions.filter(p => p._mode === 'LIVE').length;
-    const paperOpen = openPositions.filter(p => p._mode === 'PAPER').length;
-    console.log(`  ${chalk.cyan('LIVE:')} ${liveOpen} ${chalk.gray('|')} ${chalk.gray('PAPER:')} ${paperOpen}`);
+    console.log(`  ${chalk.cyan('LIVE:')} ${liveOpen} ${chalk.gray('|')} ${chalk.gray('PAPER:')} ${paperOpen} ${chalk.gray('|')} ${chalk.magenta('SHADOW:')} ${shadowOpen}`);
     console.log('');
     
     // ========================================
-    // TABLA 2: OPERACIONES CERRADAS
+    // TABLA 2: OPERACIONES CERRADAS (v5.0 con FEES y SLIPP)
     // ========================================
     console.log(chalk.green.bold('✅ OPERACIONES CERRADAS'));
     console.log(chalk.gray('─'.repeat(78)));
     console.log(renderClosedTable(closedOrders));
-    
-    const liveClosed = closedOrders.filter(o => o.executionMode === 'LIVE').length;
-    const paperClosed = closedOrders.filter(o => o.executionMode === 'PAPER').length;
-    console.log(`  ${chalk.cyan('LIVE:')} ${liveClosed} ${chalk.gray('|')} ${chalk.gray('PAPER:')} ${paperClosed}`);
+    console.log(`  ${chalk.cyan('LIVE:')} ${liveClosed} ${chalk.gray('|')} ${chalk.gray('PAPER:')} ${paperClosed} ${chalk.gray('|')} ${chalk.magenta('SHADOW:')} ${shadowClosed}`);
     console.log('');
     
     // ========================================
-    // TABLA 3: KILL LIST
+    // TABLA 3: KILL LIST (Solo USDT)
     // ========================================
     console.log(chalk.white.bold('🎯 KILL LIST PREDICTIVA'));
-    console.log(chalk.gray('  Targets filtrados - Sin Forex'));
+    console.log(chalk.gray('  Targets filtrados - Solo USDT (Sin DJI/SPX/Forex)'));
     console.log(chalk.gray('─'.repeat(78)));
     console.log(renderKillListTable(killList));
     console.log('');
     
     // ========================================
-    // MÉTRICAS AVANZADAS
+    // MÉTRICAS AVANZADAS v5.0
     // ========================================
     console.log(chalk.cyan.bold('📊 MÉTRICAS AVANZADAS'));
     console.log(chalk.gray('─'.repeat(78)));
@@ -556,14 +674,27 @@ async function main() {
     const winRate = totalPositions > 0 ? (winningPositions / totalPositions * 100) : 0;
     
     console.log('  ' + chalk.white('📈 POSICIONES ABIERTAS:') + ' ' + openPositions.length);
-    console.log('    LIVE:  ' + chalk.cyan(liveOpen) + ' ' + chalk.gray('|') + ' PAPER: ' + chalk.gray(paperOpen));
+    console.log('    ' + chalk.cyan('LIVE:') + ' ' + liveOpen + ' ' + chalk.gray('|') + ' ' + chalk.gray('PAPER:') + ' ' + paperOpen + ' ' + chalk.gray('|') + ' ' + chalk.magenta('SHADOW:') + ' ' + shadowOpen);
     console.log('  ' + chalk.white('✅ OPERACIONES CERRADAS:') + ' ' + closedOrders.length);
-    console.log('    LIVE:  ' + chalk.cyan(liveClosed) + ' ' + chalk.gray('|') + ' PAPER: ' + chalk.gray(paperClosed));
+    console.log('    ' + chalk.cyan('LIVE:') + ' ' + liveClosed + ' ' + chalk.gray('|') + ' ' + chalk.gray('PAPER:') + ' ' + paperClosed + ' ' + chalk.gray('|') + ' ' + chalk.magenta('SHADOW:') + ' ' + shadowClosed);
     console.log('');
     
+    // PnL NO REALIZADO
     const pnlStr = totalUnrealizedPnL >= 0 ? '+$' + totalUnrealizedPnL.toFixed(2) : '-$' + Math.abs(totalUnrealizedPnL).toFixed(2);
     console.log('  ' + chalk.white('💰 PnL NO REALIZADO:') + ' ' + (totalUnrealizedPnL >= 0 ? chalk.green(pnlStr) : chalk.red(pnlStr)));
     
+    // PnL REALIZADO Separado
+    const livePnLStr = realizedPnL_live >= 0 ? '+$' + realizedPnL_live.toFixed(2) : '-$' + Math.abs(realizedPnL_live).toFixed(2);
+    const paperPnLStr = realizedPnL_paper >= 0 ? '+$' + realizedPnL_paper.toFixed(2) : '-$' + Math.abs(realizedPnL_paper).toFixed(2);
+    const shadowPnLStr = realizedPnL_shadow >= 0 ? '+$' + realizedPnL_shadow.toFixed(2) : '-$' + Math.abs(realizedPnL_shadow).toFixed(2);
+    
+    console.log('  ' + chalk.white('💵 PnL REALIZADO:'));
+    console.log('    ' + chalk.cyan('LIVE:') + ' ' + (realizedPnL_live >= 0 ? chalk.green(livePnLStr) : chalk.red(livePnLStr)));
+    console.log('    ' + chalk.gray('PAPER:') + ' ' + (realizedPnL_paper >= 0 ? chalk.green(paperPnLStr) : chalk.red(paperPnLStr)));
+    console.log('    ' + chalk.magenta('SHADOW:') + ' ' + (realizedPnL_shadow >= 0 ? chalk.green(shadowPnLStr) : chalk.red(shadowPnLStr)));
+    console.log('');
+    
+    // WIN RATE
     const wrStr = winRate.toFixed(1) + '%';
     console.log('  ' + chalk.white('📊 WIN RATE:') + ' ' + (winRate >= 50 ? chalk.green(wrStr) : chalk.red(wrStr)) + ' (' + winningPositions + '/' + totalPositions + ')');
     console.log('  ' + chalk.white('🎯 GANANDO:') + ' ' + chalk.green(winningPositions) + ' ' + chalk.gray('|') + ' PERDIENDO: ' + chalk.red(losingPositions));
@@ -591,9 +722,10 @@ async function main() {
     // RESUMEN
     // ========================================
     console.log(chalk.gray('═'.repeat(78)));
-    console.log('  ' + chalk.white('TOTAL:') + ' ' + (openPositions.length + closedOrders.length) + ' operaciones');
+    const totalOps = openPositions.length + closedOrders.length;
+    console.log('  ' + chalk.white('TOTAL:') + ' ' + totalOps + ' operaciones');
     console.log('');
-    console.log(chalk.green('✅ Renderizado completado'));
+    console.log(chalk.green('✅ Renderizado completado (v5.0)'));
     console.log('');
     
     await redis.quit();

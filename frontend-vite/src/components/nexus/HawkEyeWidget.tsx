@@ -42,6 +42,7 @@ const getAgentName = (channel: string) => {
 
 export const HawkEyeWidget: React.FC = () => {
   const [signals, setSignals] = useState<TacticalSignal[]>([]);
+  const [neuralWeights, setNeuralWeights] = useState<Record<string, number>>({});
   const [connected, setConnected] = useState(false);
   const socketRef = useRef<Socket | null>(null);
 
@@ -68,7 +69,7 @@ export const HawkEyeWidget: React.FC = () => {
       setConnected(false);
     });
 
-    // Escuchar las señales de la Legión emitidas por el Neural Bridge
+    // Escuchar las señales de la Legión
     socket.on('HAWKEYE_SIGNAL', (payload: { type: string; channel: string; data: any; receivedAt: number }) => {
       const { channel, data } = payload;
 
@@ -95,6 +96,15 @@ export const HawkEyeWidget: React.FC = () => {
       };
 
       setSignals(prev => [newSignal, ...prev].slice(0, 80));
+    });
+
+    // Escuchar el Ledger Neuronal
+    socket.on('neural_weights_update', (weights: Record<string, string>) => {
+      const parsed: Record<string, number> = {};
+      for (const [k, v] of Object.entries(weights)) {
+        parsed[k] = parseFloat(v);
+      }
+      setNeuralWeights(parsed);
     });
 
     return () => {
@@ -143,6 +153,33 @@ export const HawkEyeWidget: React.FC = () => {
           </span>
         </div>
       </div>
+
+      {/* NEURAL RADAR - AUTO-WEIGHTING LEDGER */}
+      {Object.keys(neuralWeights).length > 0 && (
+        <div className="px-4 py-3 border-b border-white/5 bg-gradient-to-b from-indigo-900/10 to-transparent flex items-center gap-4 overflow-x-auto custom-scrollbar hide-scrollbar-mobile">
+          {Object.entries(neuralWeights).sort((a,b)=>b[1]-a[1]).map(([agent, weight]) => {
+            const pct = (weight * 100).toFixed(1);
+            // Máximo permitido por diseño es 0.40 (40%)
+            const barWidth = Math.min(100, (weight / 0.4) * 100);
+            return (
+              <div key={agent} className="flex flex-col gap-1 min-w-[70px] shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[9px] font-bold text-gray-500 tracking-wider uppercase">{agent.slice(0, 8)}</span>
+                  <span className={`text-[10px] font-mono ${weight >= 0.25 ? 'text-emerald-400' : weight <= 0.1 ? 'text-rose-400' : 'text-cyan-400'}`}>
+                    {pct}%
+                  </span>
+                </div>
+                <div className="h-[3px] w-full bg-white/5 rounded-full overflow-hidden">
+                  <div 
+                    className={`h-full transition-all duration-1000 ${weight >= 0.25 ? 'bg-emerald-500 shadow-[0_0_10px_#10b981]' : weight <= 0.1 ? 'bg-rose-500 shadow-[0_0_8px_#f43f5e]' : 'bg-cyan-500'}`} 
+                    style={{ width: `${barWidth}%` }} 
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* FEED DE SEÑALES */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">

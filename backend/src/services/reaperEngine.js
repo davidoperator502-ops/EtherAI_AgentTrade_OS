@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '../config/supabase.js';
-import exchangeEngine from '../engine/exchangeEngine.js';
+import multiExchangeEngine from '../engine/multiExchangeEngine.js';
 
 const RISK_PARAMS = {
     TAKE_PROFIT_PCT: parseFloat(process.env.TAKE_PROFIT_PCT) || 0.05,
@@ -120,7 +120,7 @@ async function runReaper(currentPrices, forceRun = false) {
                     
                     try {
                         const closeSide = (trade.side === 'LONG' || trade.side === 'buy') ? 'SELL' : 'BUY';
-                        const orderResult = await exchangeEngine.executeOrder(
+                        const orderResult = await multiExchangeEngine.executeOrder(
                             trade.symbol,
                             closeSide,
                             trade.amount || trade.size || 1,

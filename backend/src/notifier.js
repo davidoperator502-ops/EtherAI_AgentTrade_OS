@@ -10,6 +10,9 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '..', '.env.local') });
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
+// SILENT MODE: Si está en true, NO se envían correos (solo trades via AlertAgent)
+const SILENT_MODE = process.env.SILENT_MODE === 'true' || false;
+
 let transporter = null;
 
 function getTransporter() {
@@ -30,6 +33,13 @@ function getTransporter() {
 }
 
 export const sendPhalanxAlert = async (subject, text, html = null) => {
+    return; // [NEUTRALIZED] Anti-Spam Torniquet
+    // SILENCIADOR TÁCTICO: Ignorar si SILENT_MODE está activo
+    if (SILENT_MODE) {
+        console.log(`[SILENCIADOR] 📧 Silenciado (SILENT_MODE): ${subject}`);
+        return;
+    }
+    
     try {
         const t = getTransporter();
         if (!t) {

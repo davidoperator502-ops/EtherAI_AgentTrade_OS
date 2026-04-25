@@ -1,0 +1,93 @@
+# AlertManager Configuration for EtherAI
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: 'smtp.gmail.com:587'
+  smtp_from: 'davicho4522@gmail.com'
+  smtp_auth_username: 'davicho4522@gmail.com'
+  smtp_auth_password: '${EMAIL_APP_PASSWORD}'
+
+# Route all alerts to Telegram
+route:
+  group_by: ['alertname', 'severity']
+  group_wait: 10s
+  group_interval: 10s
+  repeat_interval: 12h
+  receiver: 'telegram'
+  routes:
+    - match:
+        severity: critical
+      receiver: 'telegram-critical'
+      continue: true
+    - match:
+        severity: warning
+      receiver: 'telegram-warning'
+
+receivers:
+  # Telegram receiver (using webhook)
+  - name: 'telegram'
+    telegram_configs:
+      - send_resolved: true
+        api_url: 'https://api.telegram.org'
+        bot_token: '${TELEGRAM_BOT_TOKEN}'
+        chat_id: '${TELEGRAM_CHAT_ID}'
+        message: |
+          🔔 *EtherAI Alert*
+          
+          *Alert:* {{ .GroupLabels.alertname }}
+          *Severity:* {{ .Labels.severity }}
+          
+          {{ .Annotations.summary }}
+          
+          {{ .Annotations.description }}
+          
+          _Timestamp: {{ .StartsAt | since }}_
+
+  # Critical alerts - immediate
+  - name: 'telegram-critical'
+    telegram_configs:
+      - send_resolved: true
+        api_url: 'https://api.telegram.org'
+        bot_token: '${TELEGRAM_BOT_TOKEN}'
+        chat_id: '${TELEGRAM_CHAT_ID}'
+        message: |
+          🚨 *URGENTE - EtherAI*
+          
+          *Alert:* {{ .GroupLabels.alertname }}
+          *Severity:* CRITICAL
+          
+          {{ .Annotations.summary }}
+          
+          {{ .Annotations.description }}
+          
+          _⚡ ACCIÓN REQUERIDA INMEDIATA_
+
+  # Warning alerts
+  - name: 'telegram-warning'
+    telegram_configs:
+      - send_resolved: true
+        api_url: 'https://api.telegram.org'
+        bot_token: '${TELEGRAM_BOT_TOKEN}'
+        chat_id: '${TELEGRAM_CHAT_ID}'
+        message: |
+          ⚠️ *EtherAI Warning*
+          
+          *Alert:* {{ .GroupLabels.alertname }}
+          
+          {{ .Annotations.summary }}
+          
+          {{ .Annotations.description }}
+
+inhibit_rules:
+  # Inhibir alerts menores si hay crítico activo
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'instance']
+    
+  # Inhibir alertas de alertas ya resueltas
+  - source_match:
+      alertname: 'Resolved'
+    target_match_re:
+      alertname: '.*'
+    equal: ['instance']

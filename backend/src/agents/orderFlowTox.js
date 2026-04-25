@@ -117,6 +117,40 @@ class OrderFlowTox extends EventEmitter {
 
       await this.redis.hset('toxicity:score', symbol, JSON.stringify({ vpin: parseFloat(vpin.toFixed(3)), velocity: parseFloat(velocity.toFixed(3)), spoofDetected: spoof.detected, toxicityScore: parseFloat(toxicityScore.toFixed(1)), timestamp: Date.now() }));
 
+      // ═══════════════════════════════════════════════════════════════════════════
+      // 📊 APEX V5.0: Escribir datos para RiskManager
+      // ═══════════════════════════════════════════════════════════════════════════
+      
+      // 1. Volume data para V-ATR trailing
+      const recentTrades = trades.slice(-20);
+      const buyVol = recentTrades.filter(t => t.direction === 'buy').reduce((s, t) => s + t.volume, 0);
+      const sellVol = recentTrades.filter(t => t.direction === 'sell').reduce((s, t) => s + t.volume, 0);
+      const totalVol = buyVol + sellVol;
+      const institutionalFlow = totalVol > 0 ? (buyVol - sellVol) / totalVol : 0;
+      
+      await this.redis.set(`apex:volume:${symbol}`, JSON.stringify({
+        volumeRatio: vpin,
+        institutionalFlow: parseFloat(institutionalFlow.toFixed(3)),
+        buyVolume: buyVol,
+        sellVolume: sellVol,
+        timestamp: Date.now()
+      }), 'EX', 30);
+      
+      // 2. Order Block Detection para Liquidity Wall Ejection
+      // Detectar spoofing como Order Block masivo
+      if (spoof.detected) {
+        const blockSize = spoof.side === 'buy' ? buyVol : sellVol;
+        if (blockSize > 10000) { // $10k mínimo para detectar
+          await this.redis.set(`apex:orderblock:${symbol}`, JSON.stringify({
+            size: blockSize,
+            direction: spoof.side,
+            isSpoof: true,
+            timestamp: Date.now()
+          }), 'EX', 60);
+          log(`[APEX-DATA] 📊 Order Block: ${symbol} | $${blockSize.toFixed(0)} | ${spoof.side} | (spoof detected)`);
+        }
+      }
+
       // Alert on high toxicity
       if (vpin > VPIN_THRESHOLD || spoof.detected || velocity > IMBALANCE_VELOCITY_THRESHOLD) {
         this.alertCount++;

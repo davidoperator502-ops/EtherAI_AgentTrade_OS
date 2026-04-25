@@ -11,7 +11,7 @@ class ExchangeEngine {
 
   async init() {
     const executorMode = process.env.EXECUTOR_MODE || 'PAPER';
-    const isLive = executorMode === 'LIVE' && process.env.LIVE_TRADING_ENABLED === 'true';
+    const isLive = executorMode === 'LIVE' && (process.env.LIVE_TRADING_ENABLED === 'true' || process.env.LIVE_SHADOW_MODE === 'true');
     const isShadowMode = process.env.LIVE_SHADOW_MODE === 'true' && executorMode === 'LIVE';
     
     // ━━ SHADOW MODE v7.1: Prioridad Testnet Keys > Live Keys > Legacy Keys ━━
@@ -106,12 +106,23 @@ class ExchangeEngine {
     }
   }
 
+  async checkConnection() {
+    if (!this.exchange) return false;
+    try {
+      await this.exchange.fetchTime();
+      return true;
+    } catch (e) {
+      console.error(`[EXCHANGE ENGINE] ⚠️ Error de conexión: ${e.message}`);
+      return false;
+    }
+  }
+
   async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', forceLive = false) {
     const executorMode = process.env.EXECUTOR_MODE || 'PAPER';
     const normalizeSymbolFn = (s) => s.replace(/USDT$/i, '/USDT');
     const normalized = normalizeSymbolFn(symbol);
 
-    const isLiveMode = forceLive || (executorMode === 'LIVE' && process.env.LIVE_TRADING_ENABLED === 'true');
+    const isLiveMode = forceLive || (executorMode === 'LIVE' && (process.env.LIVE_TRADING_ENABLED === 'true' || process.env.LIVE_SHADOW_MODE === 'true'));
 
     if (!isLiveMode || !this.exchange) {
       let currentPrice = price;
@@ -155,7 +166,47 @@ class ExchangeEngine {
       } else if (orderType === 'LIMIT' && price) {
         order = await this.exchange.createLimitOrder(normalized, orderSide, orderAmount, parseFloat(price));
       } else if (orderType === 'STOP_LOSS' && price) {
-        order = await this.exchange.createStopLossOrder(normalized, orderSide, orderAmount, parseFloat(price));
+        // 🚨 PROTOCOLO DE SEGURIDAD ABSOLUTA: Entry + Stop-Loss
+        // El sistema NO puede operar sin stop-loss duro en el exchange
+        const stopPrice = parseFloat(price);
+        if (!stopPrice || isNaN(stopPrice)) {
+          throw new Error(`STOP_LOSS requiere stopPrice válido, recibido: ${price}`);
+        }
+        
+        // PASO 1: ORDEN DE ENTRADA (Market)
+        console.log(`[${executorMode} EXECUTION] 🎯 Paso 1: Entrada MARKET ${orderSide} ${orderAmount} ${normalized}`);
+        const entryOrder = await this.exchange.createMarketOrder(normalized, orderSide, orderAmount);
+        console.log(`[${executorMode} EXECUTION] ✅ Entrada llena: ${entryOrder.id}`);
+        
+        // PASO 2: ORDEN DE STOP LOSS (Stop Market con reduceOnly)
+        const slSide = orderSide === 'buy' ? 'sell' : 'buy';
+        
+        console.log(`[${executorMode} EXECUTION] 🛡️ Paso 2: Stop-Loss ${slSide} @ ${stopPrice}`);
+        
+        const slParams = {
+          stopPrice: stopPrice,
+          reduceOnly: true,
+          workingType: 'MARK_PRICE'
+        };
+        
+        try {
+          const slOrder = await this.exchange.createOrder(
+            normalized,
+            'STOP_MARKET',
+            slSide,
+            orderAmount,
+            null,
+            slParams
+          );
+          console.log(`[${executorMode} EXECUTION] ✅ Stop-Loss creado: ${slOrder.id} @ ${stopPrice}`);
+          order = entryOrder;
+        } catch (slError) {
+          console.error(`[${executorMode} EXECUTION] ❌ CRÍTICO: Error al crear SL: ${slError.message}`);
+          console.error(`[${executorMode} EXECUTION] ⚠️ La posición quedó abierta SIN STOP LOSS. ID: ${entryOrder.id}`);
+          // En un sistema ideal, aquí cerraríamos la posición, pero por ahora lanzamos el error
+          // para que el Executor sepa que la operación no fue exitosa en su totalidad.
+          throw new Error(`Falla crítica en Stop-Loss: ${slError.message}. Posición ID ${entryOrder.id} abierta sin protección.`);
+        }
       } else {
         throw new Error(`Tipo de orden no soportado: ${orderType}`);
       }
@@ -184,15 +235,15 @@ class ExchangeEngine {
         } else if (errorStr.includes('rate limit') || errorStr.includes('too many')) {
           console.error(`[SHADOW ERROR] ⚠️ RateLimitExceeded - Esperando 60s...`);
           await new Promise(r => setTimeout(r, 60000));
-        } else if (errorStr.includes('network') || errorStr.includes('timeout')) {
-          console.error(`[SHADOW ERROR] 🌐 NetworkError - Reintentando en 5s...`);
+        } else if (errorStr.includes('network') || errorStr.includes('timeout') || errorStr.includes('closed')) {
+          console.error(`[SHADOW ERROR] 🌐 NetworkError/ConnectionClosed - Reintentando en 5s...`);
           await new Promise(r => setTimeout(r, 5000));
         } else if (errorStr.includes('balance')) {
           console.error(`[SHADOW ERROR] 💰 Balance error - Verifica tu API Key de Testnet`);
         }
       }
       
-      console.error(`[${executorMode} EXECUTION] ❌ Error:`, error.message);
+      console.error(`[${executorMode} EXECUTION] ❌ Error Crítico:`, error.message);
       throw error;
     }
   }

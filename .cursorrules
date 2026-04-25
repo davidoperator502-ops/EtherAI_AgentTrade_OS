@@ -1,0 +1,93 @@
+# EtherAI AgentTrade OS — Architecture Rules
+# =============================================
+# READ OMNI_ARCHITECTURE_V9.md BEFORE making ANY changes.
+# These rules are MANDATORY for all LLM assistants and human developers.
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 1: READ ARCHITECTURE FIRST
+# ═══════════════════════════════════════════════════════════════
+# Before suggesting ANY code change, read OMNI_ARCHITECTURE_V9.md completely.
+# This document contains the master architecture, Redis key registry,
+# and immutable safety zones.
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 2: V9.0 SHIELD IS IMMUTABLE
+# ═══════════════════════════════════════════════════════════════
+# NEVER modify these parameters in riskManager.js or executorAgent.js:
+# - MAX_CONCURRENT_TRADES (currently: 5)
+# - POSITION_SIZE_USD (currently: $20)
+# - Stop-Loss CCXT logic (Anti-Stop-Hunt 3-tick)
+# - Volatility Shield thresholds (HIGH: 4%, EXTREME: 7%)
+# - StairLock ($10 steps)
+# - Titanium HWM (High-Water Mark + progressive capital lock)
+# - Emergency Pause logic
+# These are in the INTOCABLE zone. Any modification is a security violation.
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 3: PHANTOM AGENTS ARE VETO-ONLY
+# ═══════════════════════════════════════════════════════════════
+# Phantom agents (OrderFlowTox, SentimentNews, WhaleTracker, OracleEye)
+# can only ADD confirmations or VETO signals.
+# They must NEVER override risk management or force trades.
+# They must NEVER increase confidence beyond the Analyst's original score.
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 4: FAIL-SAFE READS
+# ═══════════════════════════════════════════════════════════════
+# All Redis reads from optional agents MUST have try/catch with neutral fallback.
+# Pattern: const data = await redis.get(key).catch(() => null);
+# If an agent is down, the system continues with weight=0.05 for that agent.
+# NEVER block trading because an optional agent is unavailable.
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 5: NEURAL WEIGHTS BOUNDS
+# ═══════════════════════════════════════════════════════════════
+# system:neural:weights values must ALWAYS be in [0.05, 0.40]
+# Sum of all weights must ALWAYS equal 1.0
+# LEARNING_RATE is 0.02 (2% per trade)
+# Never set a weight to 0 or above 0.40
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 6: NO ORPHAN CHANNELS
+# ═══════════════════════════════════════════════════════════════
+# Never create a Redis publish() without a corresponding subscribe()
+# documented in OMNI_ARCHITECTURE_V9.md.
+# Every new channel must have both publisher AND consumer identified.
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 7: REDIS KEY REGISTRY
+# ═══════════════════════════════════════════════════════════════
+# Any new Redis key must be added to the REDIS KEY REGISTRY in
+# OMNI_ARCHITECTURE_V9.md with:
+# - Key pattern
+# - Writer (which file/agent writes)
+# - Reader (which file/agent reads)
+# - TTL (time-to-live)
+# - Data type (string, JSON, Hash, Set, etc.)
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 8: PIPELINE ORDER
+# ═══════════════════════════════════════════════════════════════
+# The trading pipeline is:
+# Scout → Analyst → RiskManager → Executor
+# Channels: SIGNAL_DETECTED → ANALYSIS_COMPLETE → RISK_DECISION
+# This order is IMMUTABLE. Do not add steps between these.
+# Phantom agents inject data via Redis KEYS (not channels) that the
+# RiskManager reads during processSignalDetected().
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 9: ECOSYSTEM INTEGRITY
+# ═══════════════════════════════════════════════════════════════
+# ecosystem.config.cjs must never have duplicate process names.
+# Each PM2 process must have unique name and clear purpose.
+# Memory limits are mandatory. No process runs without max_memory_restart.
+
+# ═══════════════════════════════════════════════════════════════
+# RULE 10: TESTING BEFORE DEPLOY
+# ═══════════════════════════════════════════════════════════════
+# Before deploying to Frankfurt (158.180.47.254):
+# 1. Verify all Redis keys have writers AND readers
+# 2. Run ecosystem locally with pm2 start ecosystem.config.cjs
+# 3. Check pm2 logs for errors
+# 4. Verify neural weights are initialized
+# 5. Use scripts/sync-up.sh for Frankfurt deployment

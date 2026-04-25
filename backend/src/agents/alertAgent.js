@@ -1,12 +1,45 @@
 import Redis from 'ioredis';
 import https from 'https';
 import url from 'url';
+import nodemailer from 'nodemailer';
+import { readFileSync, existsSync } from 'fs';
+import { resolve, dirname } from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const envPath = resolve(__dirname, '../../.env');
+if (existsSync(envPath)) {
+  const envContent = readFileSync(envPath, 'utf8');
+  envContent.split('\n').forEach(line => {
+    const idx = line.indexOf('=');
+    if (idx > 0 && !line.startsWith('#')) {
+      const key = line.substring(0, idx).trim();
+      const value = line.substring(idx + 1).trim();
+      if (!process.env[key]) process.env[key] = value;
+    }
+  });
+}
 
 const redis = new Redis({ host: '127.0.0.1', port: 6379 });
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '';
 const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL || '';
+
+// ━━━ CONFIGURACIÓN GMAIL (HALCÓN DE CORREO) ━━━
+const EMAIL_USER = process.env.ALERT_EMAIL_USER || '';
+const EMAIL_PASS = process.env.ALERT_EMAIL_PASS || '';
+const EMAIL_TO = process.env.ALERT_EMAIL_TO || EMAIL_USER;
+
+let emailTransporter = null;
+if (EMAIL_USER && EMAIL_PASS) {
+  emailTransporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: { user: EMAIL_USER, pass: EMAIL_PASS }
+  });
+  console.log('[HALCÓN] 📧 Servicio de correo configurado');
+}
 
 const log = (msg, d = '') => console.log(`[${new Date().toISOString()}] [ALERTS] ${msg}`, d || '');
 
@@ -60,6 +93,27 @@ async function sendDiscordMessage(message, embed = null) {
   });
 }
 
+// ━━━ MOTOR DE BENGALAS (HALCÓN DE CORREO) ━━━
+async function sendEmailAlert(subject, htmlBody) {
+  if (!emailTransporter) return false;
+  
+  try {
+    const mailOptions = {
+      from: `"EtherAI Comando" <${EMAIL_USER}>`,
+      to: EMAIL_TO,
+      subject: subject,
+      html: htmlBody
+    };
+    
+    const info = await emailTransporter.sendMail(mailOptions);
+    console.log(`[HALCÓN] 📧 Alerta enviada: ${info.messageId}`);
+    return true;
+  } catch (error) {
+    console.error(`[HALCÓN ERROR] ❌ Fallo al enviar email:`, error.message);
+    return false;
+  }
+}
+
 function formatPrice(num) {
   return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -100,6 +154,25 @@ async function sendTradeAlert(data) {
     ],
     timestamp: new Date().toISOString()
   };
+
+  // ━━━ HALCÓN DE CORREO: ENVIAR EMAIL ━━━
+  const isProfit = pnl >= 0;
+  const pnlColor = isProfit ? '#00ff00' : '#ff3333';
+  const emailSubject = isProfit ? `💰 [ETHERAI] SALIDA GANADORA: ${symbol} +$${pnlStr}` : `🛑 [ETHERAI] SALIDA: ${symbol} $${pnlStr}`;
+  const emailBody = `
+    <div style="background: #111; color: #eee; font-family: monospace; padding: 20px;">
+      <h2 style="color: ${pnlColor};">${isProfit ? '💰 OPERACIÓN GANADORA' : '🛑 OPERACIÓN CERRADA'}</h2>
+      <table style="border-collapse: collapse; width: 100%; max-width: 400px;">
+        <tr><td style="padding: 8px; border: 1px solid #333;"><strong>Activo</strong></td><td style="padding: 8px; border: 1px solid #333;">${symbol}</td></tr>
+        <tr><td style="padding: 8px; border: 1px solid #333;"><strong>Dirección</strong></td><td style="padding: 8px; border: 1px solid #333;">${direction?.toUpperCase() || 'N/A'}</td></tr>
+        <tr><td style="padding: 8px; border: 1px solid #333;"><strong>Entry</strong></td><td style="padding: 8px; border: 1px solid #333;">$${formatPrice(entryPrice)}</td></tr>
+        <tr><td style="padding: 8px; border: 1px solid #333;"><strong>Exit</strong></td><td style="padding: 8px; border: 1px solid #333;">$${formatPrice(exitPrice)}</td></tr>
+        <tr><td style="padding: 8px; border: 1px solid #333;"><strong>PnL</strong></td><td style="padding: 8px; border: 1px solid #333; color: ${pnlColor}; font-weight: bold;">$${pnlStr}</td></tr>
+        <tr><td style="padding: 8px; border: 1px solid #333;"><strong>Razón</strong></td><td style="padding: 8px; border: 1px solid #333;">${reason || 'N/A'}</td></tr>
+      </table>
+      <p style="color: #666; margin-top: 20px;">EtherAI AgentTrade OS V9.0 - Frankfurt Server</p>
+    </div>
+  `;
   
   alertHistory.push({ ...data, timestamp: Date.now() });
   if (alertHistory.length > 100) alertHistory.shift();
@@ -108,8 +181,9 @@ async function sendTradeAlert(data) {
   
   const tgSent = await sendTelegramMessage(message);
   const dcSent = await sendDiscordMessage(null, embed);
+  const emailSent = await sendEmailAlert(emailSubject, emailBody);
   
-  log(`${emoji} Alert enviado: ${symbol} | PnL: ${pnlStr} | TG: ${tgSent} | DC: ${dcSent}`);
+  log(`${emoji} Alert enviado: ${symbol} | PnL: ${pnlStr} | TG: ${tgSent} | DC: ${dcSent} | EMAIL: ${emailSent}`);
 }
 
 async function sendStateTransition(data) {

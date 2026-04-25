@@ -20,6 +20,9 @@ SCRIPTS=(
   "scripts/omni-v7-atr-backfill.js"
   "scripts/quantum-oracle-dashboard.js"
   "ecosystem.config.cjs"
+  "scripts/wf-health-shield.cjs"
+  "scripts/redis-harden.sh"
+  ".env.local"
 )
 
 echo ""
@@ -27,7 +30,13 @@ echo "📤 Subiendo scripts..."
 
 for script in "${SCRIPTS[@]}"; do
   echo "   → $script"
-  scp "$script" "$SERVER:$REMOTE_DIR/" 2>/dev/null
+  # Aseguramos que la subcarpeta (ej. 'scripts/') exista de antemano
+  DIR=$(dirname "$script")
+  if [ "$DIR" != "." ]; then
+    ssh "$SERVER" "mkdir -p $REMOTE_DIR/$DIR" 2>/dev/null
+  fi
+  # Subimos a la ruta exacta preservando la estructura
+  scp "$script" "$SERVER:$REMOTE_DIR/$script" 2>/dev/null
 done
 
 echo ""

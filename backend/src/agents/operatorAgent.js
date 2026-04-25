@@ -15,12 +15,31 @@ const redis = new Redis({
   lazyConnect: true
 });
 
+// ═══════════════════════════════════════════════════════════════════════
+// 🛡️ ANTI-EPIPE SHIELD v1.0 — Resiliencia ante micro-cortes de Redis
+// ═══════════════════════════════════════════════════════════════════
 redis.on('error', (err) => {
-  console.error('[OPERATOR] Redis error:', err.message);
+  if (err.code === 'EPIPE' || err.message.includes('Connection is closed')) {
+    console.warn('[OPERATOR] ⚠️ Micro-corte de Redis (EPIPE). Ignorando y reintentando...');
+  } else {
+    console.error('[OPERATOR] Redis error:', err.message);
+  }
 });
 
 redis.on('connect', () => {
   console.log('[OPERATOR] Conectado a Redis en', REDIS_HOST + ':' + REDIS_PORT);
+});
+
+redis.on('ready', () => {
+  console.log('[OPERATOR] Redis READY');
+});
+
+redis.on('end', () => {
+  console.warn('[OPERATOR] ⚠️ Redis desconectado. Reconectando...');
+});
+
+redis.on('reconnecting', () => {
+  console.log('[OPERATOR] 🔄 Reconectando a Redis...');
 });
 
 const activeConnections = new Map();
@@ -124,13 +143,23 @@ function unsubscribeFromSymbol(symbol) {
 
 async function publishMarketPulse(klineData) {
   try {
+    // Verificar que redis esté listo antes de publicar
+    if (redis.status !== 'ready') {
+      console.warn('[OPERATOR] ⚠️ Redis no listo para publicar, saltando...');
+      return;
+    }
     const message = JSON.stringify({
       timestamp: Date.now(),
       kline: klineData
     });
     await redis.publish('MARKET_PULSE', message);
   } catch (err) {
-    console.error('[OPERATOR] Error publicando MARKET_PULSE:', err.message);
+    // Silenciar errores de conexión - no son críticos
+    if (err.code === 'EPIPE' || err.message.includes('Connection is closed')) {
+      console.warn('[OPERATOR] ⚠️ Error publish (EPIPE): reconectando...');
+    } else {
+      console.error('[OPERATOR] Error publicando MARKET_PULSE:', err.message);
+    }
   }
 }
 
@@ -269,15 +298,34 @@ async function main() {
   await redis.connect();
   await connectToRedis();
 
-  setInterval(() => {
-    if (redis.status === 'ready') {
-      redis.publish('SYSTEM_HEARTBEAT', JSON.stringify({
-        agent: 'operator',
-        timestamp: Date.now(),
-        status: `A la espera de HOT_TARGETS. Monitoreando ${activeConnections.size} símbolos.`
-      }));
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // 🫀 ANTI-STALE HEARTBEAT SHIELD v3.0 (ULTRA-ROBUST)
+  // Independiente, con timeout y escritura directa en Redis
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  const heartbeatInterval = setInterval(async () => {
+    try {
+      if (redis.status === 'ready') {
+        const timestamp = Date.now();
+        const status = `Monitoreando ${activeConnections.size} símbolos. Activo.`;
+        
+        // 1. Escritura directa en Redis para DeadMansSwitch (Cura la inestabilidad)
+        await redis.set('heartbeat:operator', timestamp, 'EX', 60);
+        
+        // 2. Publicación en canal para Global Health Matrix
+        await redis.publish('SYSTEM_HEARTBEAT', JSON.stringify({
+          agent: 'operator',
+          timestamp: timestamp,
+          status: status
+        }));
+        
+        // console.log('[OPERATOR] ❤️ Heartbeat enviado');
+      } else {
+        console.warn('[OPERATOR] ⚠️ Redis no listo para heartbeat');
+      }
+    } catch (err) {
+      console.error('[OPERATOR] ❌ Error crítico en heartbeat:', err.message);
     }
-  }, 10000);
+  }, 15000); 
 
   setInterval(cleanupStaleConnections, 30000);
 
@@ -291,6 +339,7 @@ async function main() {
 
   process.on('SIGTERM', async () => {
     console.log('[OPERATOR] 🛑 SIGTERM recibido, cerrando...');
+    clearInterval(heartbeatInterval);
     for (const symbol of activeConnections.keys()) {
       unsubscribeFromSymbol(symbol);
     }
@@ -301,6 +350,7 @@ async function main() {
 
   process.on('SIGINT', async () => {
     console.log('[OPERATOR] 🛑 SIGINT recibido, cerrando...');
+    clearInterval(heartbeatInterval);
     for (const symbol of activeConnections.keys()) {
       unsubscribeFromSymbol(symbol);
     }

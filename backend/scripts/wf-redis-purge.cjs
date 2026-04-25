@@ -1,13 +1,13 @@
 /**
- * ETHERAI FORESIGHT - REDIS PURGE TOOL
- * ====================================
+ * ETHERAI FORESIGHT - REDIS PURGE TOOL v2
+ * =========================================
  * Rol: Lead Quant Database Administrator
- * Misión: Limpieza quirúrgica de datos legacy para el inicio de Fase 2 (SMC)
+ * Misión: Purga total de datos de predicción contaminados.
+ *         Preserva: smc:* (datos de mercado en vivo), genetics:*, configs
  */
 
 const Redis = require('ioredis');
 
-// Configuración de Colores ANSI
 const COLORS = {
     reset: "\x1b[0m",
     bright: "\x1b[1m",
@@ -20,61 +20,88 @@ const COLORS = {
 };
 
 async function purgeRedis() {
-    console.log(`\n${COLORS.bgRed}${COLORS.white}${COLORS.bright} 🔥 INICIANDO PURGA CUÁNTICA 🔥 ${COLORS.reset}\n`);
+    console.log(`\n${COLORS.bgRed}${COLORS.white}${COLORS.bright} 🔥 INICIANDO PURGA CUÁNTICA v2 🔥 ${COLORS.reset}\n`);
 
     const redis = new Redis({
-        host: '127.0.0.1',
-        port: 6379,
-        maxRetriesPerRequest: 1
+        host: process.env.REDIS_HOST || '127.0.0.1',
+        port: parseInt(process.env.REDIS_PORT) || 6379,
+        maxRetriesPerRequest: 3
     });
 
+    let totalDeleted = 0;
+
     try {
-        // 1. ELIMINAR LLAVES DE OPERACIONES
-        const keysToDelete = [
+        // 1. ELIMINAR LLAVES DIRECTAS DE FORESIGHT
+        const directKeys = [
             'foresight:predictions:pending',
             'foresight:predictions:resolved',
             'foresight:snapshots'
         ];
 
-        for (const key of keysToDelete) {
+        for (const key of directKeys) {
             const exists = await redis.exists(key);
             if (exists) {
                 await redis.del(key);
-                console.log(`  ${COLORS.green}✅${COLORS.reset} Llave eliminada: ${COLORS.cyan}${key}${COLORS.reset}`);
-            } else {
-                console.log(`  ${COLORS.yellow}⚪${COLORS.reset} Llave no encontrada (ya limpia): ${COLORS.cyan}${key}${COLORS.reset}`);
+                totalDeleted++;
+                console.log(`  ${COLORS.green}✅${COLORS.reset} Eliminada: ${COLORS.cyan}${key}${COLORS.reset}`);
             }
         }
 
-        // 2. RESETEAR MÉTRICAS GLOBALES
-        const cleanStats = {
+        // 2. ELIMINAR RESOLVED BATCHES (wildcard pattern)
+        const resolvedKeys = await redis.keys('foresight:predictions:resolved:*');
+        if (resolvedKeys.length > 0) {
+            await redis.del(...resolvedKeys);
+            totalDeleted += resolvedKeys.length;
+            console.log(`  ${COLORS.green}✅${COLORS.reset} ${resolvedKeys.length} resolved batches eliminados`);
+        }
+
+        // 3. ELIMINAR SNAPSHOT BATCHES (wf_*)
+        const snapshotKeys = await redis.keys('wf_*');
+        if (snapshotKeys.length > 0) {
+            await redis.del(...snapshotKeys);
+            totalDeleted += snapshotKeys.length;
+            console.log(`  ${COLORS.green}✅${COLORS.reset} ${snapshotKeys.length} snapshot batches eliminados`);
+        }
+
+        // 4. RESETEAR MÉTRICAS A CERO (pizarra limpia)
+        await redis.set('foresight:global:stats', JSON.stringify({
             totalEvaluated: 0,
             totalCorrect: 0,
             totalPnl: 0,
             avgRmse: 0
-        };
+        }));
+        console.log(`  ${COLORS.green}✅${COLORS.reset} Reseteada: ${COLORS.cyan}foresight:global:stats${COLORS.reset}`);
 
-        // Reseteamos tanto foresight:global:stats como foresight:stats (usada por el Juez)
-        await redis.set('foresight:global:stats', JSON.stringify(cleanStats));
-        console.log(`  ${COLORS.green}✅${COLORS.reset} Métricas reseteadas: ${COLORS.cyan}foresight:global:stats${COLORS.reset}`);
-        
         await redis.set('foresight:stats', JSON.stringify({
             totalJudged: 0,
             totalCorrect: 0,
             totalPnl: 0,
             totalRmse: 0,
-            lastJudgedAt: null
+            lastJudgedAt: null,
+            reasonStats: {}
         }));
-        console.log(`  ${COLORS.green}✅${COLORS.reset} Métricas reseteadas: ${COLORS.cyan}foresight:stats${COLORS.reset}`);
+        console.log(`  ${COLORS.green}✅${COLORS.reset} Reseteada: ${COLORS.cyan}foresight:stats${COLORS.reset} (con reasonStats vacío)`);
 
-        // 3. LIMPIEZA DE CACHÉ ATR (Para forzar recalculación con SMC)
+        // 5. LIMPIEZA DE CACHÉ ATR (forzar recalculación)
         const atrKeys = await redis.keys('atr:*');
         if (atrKeys.length > 0) {
             await redis.del(...atrKeys);
-            console.log(`  ${COLORS.green}✅${COLORS.reset} Cache de ATR purgada (${atrKeys.length} activos)`);
+            totalDeleted += atrKeys.length;
+            console.log(`  ${COLORS.green}✅${COLORS.reset} Cache ATR purgada (${atrKeys.length} activos)`);
         }
 
-        console.log(`\n${COLORS.bright}${COLORS.green}Pizarrón en blanco. Sistema listo para cazar liquidez SMC.${COLORS.reset}\n`);
+        // 6. PRESERVAR smc:* (datos del Oráculo en vivo)
+        const smcKeys = await redis.keys('smc:*');
+        console.log(`  ${COLORS.cyan}🛡️${COLORS.reset}  ${smcKeys.length} claves smc:* PRESERVADAS (datos de mercado en vivo)`);
+
+        // Summary
+        console.log(`\n${COLORS.bright}${COLORS.green}╔══════════════════════════════════════════════════════════╗${COLORS.reset}`);
+        console.log(`${COLORS.bright}${COLORS.green}║  ✅ PURGA COMPLETA - PIZARRÓN EN BLANCO ACTIVADO         ║${COLORS.reset}`);
+        console.log(`${COLORS.bright}${COLORS.green}╚══════════════════════════════════════════════════════════╝${COLORS.reset}\n`);
+        console.log(`  ${COLORS.cyan}[INFO]${COLORS.reset} ${totalDeleted} claves eliminadas en total`);
+        console.log(`  ${COLORS.cyan}[INFO]${COLORS.reset} Dashboard ahora: TRADES 0 | WIN RATE 0% | PNL $0.00`);
+        console.log(`  ${COLORS.cyan}[INFO]${COLORS.reset} SMC market data (OBs, FVGs, Sweeps) intacta.`);
+        console.log(`  ${COLORS.cyan}[INFO]${COLORS.reset} WF-Judge construirá reasonStats desde cero.\n`);
 
     } catch (err) {
         console.error(`\n${COLORS.red}❌ ERROR CRÍTICO DURANTE LA PURGA:${COLORS.reset}`, err.message);

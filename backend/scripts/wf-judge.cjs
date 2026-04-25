@@ -241,6 +241,23 @@ async function runJudge() {
             // Remove from pending
             pipeline.hdel(pendingKey, key);
             
+            // ═══════════════════════════════════════════════════════════════
+            // 🧠 NEURAL BRIDGE v10.0: Write wfa:latest:{symbol} for RiskManager
+            // This feeds the Neural Filter in riskManager.js processSignalDetected()
+            // TTL: 2 hours (refreshed every judge cycle)
+            // ═══════════════════════════════════════════════════════════════
+            const wfaScore = metrics.directionalAccuracy ? 0.85 : 0.35;
+            pipeline.set(`wfa:latest:${prediction.symbol}`, JSON.stringify({
+                score: wfaScore,
+                fitness: wfaScore,
+                outcome: metrics.outcome,
+                pnlPercent: parseFloat(metrics.pnlPercent),
+                rmse: parseFloat(metrics.rmse),
+                reason: prediction.reason || 'WFA',
+                judgedAt: now,
+                source: 'wf-judge'
+            }), 'EX', 7200); // 2h TTL
+            
             // Update stats
             resolved.push(resolvedRecord);
             

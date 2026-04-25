@@ -1,0 +1,102 @@
+# EtherAI Alert Rules for Prometheus
+groups:
+  - name: etherai_critical
+    interval: 30s
+    rules:
+      # WinRate crítico
+      - alert: WinRateCrash
+        expr: etherai_winrate < 30
+        for: 5m
+        labels:
+          severity: critical
+          channel: telegram
+        annotations:
+          summary: "WinRate cayó por debajo de 30%"
+          description: "WinRate actual: {{ $value }}%. Acción requerida inmediata."
+          
+      # Sortino Ratio crítico
+      - alert: SortinoCrash
+        expr: etherai_sortino < 0.5
+        for: 5m
+        labels:
+          severity: critical
+          channel: telegram
+        annotations:
+          summary: "Sortino cayó por debajo de 0.5"
+          description: "Sortino actual: {{ $value }}. Acción requerida."
+          
+      # Drawdown excesivo
+      - alert: MaxDrawdownExceeded
+        expr: etherai_drawdown > 15
+        for: 10m
+        labels:
+          severity: critical
+          channel: telegram
+        annotations:
+          summary: "Drawdown máximo excedido"
+          description: "Drawdown actual: {{ $value }}%"
+          
+      # Memory crítico
+      - alert: OOMPredicted
+        expr: predict_memory_usage > 0.9
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Predicción de OOM"
+          description: "Uso de memoria predicted > 90%"
+
+  - name: etherai_warning
+    interval: 60s
+    rules:
+      # Latencia alta
+      - alert: HighLatency
+        expr: etherai_latency_p99 > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latencia alta detectada"
+          description: "Latencia P99: {{ $value }}ms"
+          
+      # Redis memory alto
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory alto"
+          description: "Uso de memoria: {{ $value | humanizePercentage }}"
+          
+      # Mutation rejected
+      - alert: MutationRejectedSpike
+        expr: rate(etherai_mutation_rejected_total[5m]) > 0.1
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mutaciones rechazadas en spike"
+          description: "Tasa de rechazo: {{ $value }}/s"
+
+  - name: etherai_info
+    interval: 120s
+    rules:
+      # Régimen cambiado
+      - alert: RegimeChange
+        expr: etherai_regime != etherai_regime_offset
+        for: 1m
+        labels:
+          severity: info
+        annotations:
+          summary: "Régimen cambiado"
+          description: "Nuevo régimen: {{ $value }}"
+          
+      # Threshold actualizado
+      - alert: ThresholdUpdated
+        expr: changes(etherai_hot_threshold[1h]) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "Hot threshold actualizado"
+          description: "Nuevo valor: {{ $value }}"

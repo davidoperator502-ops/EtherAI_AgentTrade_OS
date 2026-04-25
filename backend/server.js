@@ -1528,6 +1528,18 @@ setInterval(() => {
         balance: shadowState.bank.balance || 100,
         timestamp: Date.now()
     });
+    
+    // Broadcast Neural Ledger Weights to HawkEye Frontend
+    try {
+        if (redis.status === 'ready') {
+            const neuralWeights = await redis.hgetall('system:neural:weights');
+            if (neuralWeights && Object.keys(neuralWeights).length > 0) {
+                io.emit('neural_weights_update', neuralWeights);
+            }
+        }
+    } catch (err) {
+        // Silent catch for neural weights
+    }
 }, 50);
 
 // Endpoint para cerrar posición via socket.io (CON FIXES DE SEGURIDAD + ZOD)

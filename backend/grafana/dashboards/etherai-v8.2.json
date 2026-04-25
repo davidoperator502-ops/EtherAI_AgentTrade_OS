@@ -1,0 +1,103 @@
+{
+  "dashboard": {
+    "title": "EtherAI Meta-Cognitive v8.2",
+    "uid": "etherai-v8",
+    "version": 1,
+    "timezone": "utc",
+    "refresh": "30s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "WinRate (SHADOW vs LIVE)",
+        "type": "graph",
+        "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+        "targets": [
+          {"expr": "etherai_winrate{env='paper'}", "legendFormat": "Paper"},
+          {"expr": "etherai_winrate{env='live'}", "legendFormat": "Live"}
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Sortino Ratio",
+        "type": "stat",
+        "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+        "targets": [{"expr": "etherai_sortino", "legendFormat": "Sortino"}],
+        "fieldConfig": {
+          "defaults": {"unit": "percent", "thresholds": [{"value": 0.5, "color": "red"}]}
+        }
+      },
+      {
+        "id": 3,
+        "title": "Sharpe Ratio",
+        "type": "stat",
+        "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+        "targets": [{"expr": "etherai_sharpe", "legendFormat": "Sharpe"}]
+      },
+      {
+        "id": 4,
+        "title": "Cognitive Threshold",
+        "type": "graph",
+        "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+        "targets": [{"expr": "cognitive_hot_threshold", "legendFormat": "Hot Threshold"}]
+      },
+      {
+        "id": 5,
+        "title": "Regime Distribution",
+        "type": "piechart",
+        "gridPos": {"x": 0, "y": 8, "w": 8, "h": 8},
+        "targets": [{"expr": "count(cognitive_regime) by regime", "legendFormat": "{{regime}}"}]
+      },
+      {
+        "id": 6,
+        "title": "Active Positions",
+        "type": "gauge",
+        "gridPos": {"x": 8, "y": 8, "w": 4, "h": 4},
+        "targets": [{"expr": "etherai_positions_active", "legendFormat": "Positions"}]
+      },
+      {
+        "id": 7,
+        "title": "PnL Diario",
+        "type": "graph",
+        "gridPos": {"x": 0, "y": 16, "w": 24, "h": 8},
+        "targets": [
+          {"expr": "etherai_pnl_daily{env='paper'}", "legendFormat": "Paper"},
+          {"expr": "etherai_pnl_daily{env='live'}", "legendFormat": "Live"}
+        ]
+      },
+      {
+        "id": 8,
+        "title": "Mutation Approvals/Rejections",
+        "type": "graph",
+        "gridPos": {"x": 8, "y": 12, "w": 8, "h": 4},
+        "targets": [
+          {"expr": "etherai_mutation_approved_total", "legendFormat": "Approved"},
+          {"expr": "etherai_mutation_rejected_total", "legendFormat": "Rejected"}
+        ]
+      },
+      {
+        "id": 9,
+        "title": "Dead Man's Switch Status",
+        "type": "stat",
+        "gridPos": {"x": 16, "y": 8, "w": 8, "h": 4},
+        "targets": [{"expr": "etherai_deadman_status", "legendFormat": "Status"}]
+      },
+      {
+        "id": 10,
+        "title": "Order Latency (ms)",
+        "type": "heatmap",
+        "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8},
+        "targets": [{"expr": "rate(etherai_order_latency_ms_sum[5m]) / rate(etherai_order_latency_ms_count[5m])", "legendFormat": "Latency"}]
+      }
+    ],
+    "templating": {
+      "list": []
+    },
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "annotations": {
+      "list": []
+    }
+  }
+}

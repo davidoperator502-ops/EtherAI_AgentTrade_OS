@@ -1,0 +1,10 @@
+/home/davicho/EtherAI_AgentTrade_OS/backend/logs/*.log {
+    daily
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    maxsize 100M
+    create 0644 ubuntu ubuntu
+}

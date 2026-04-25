@@ -20,6 +20,26 @@ import ccxt from 'ccxt';
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT) || 6379;
 
+// ━━ DICCIONARIO DE MAPEO INSTITUCIONAL (Memecoins) ━━
+// Binance Futures usa notación con multiplicador (1000PEPE en vez de PEPE)
+const SYMBOL_MAPPING = {
+  'PEPE': '1000PEPE',
+  'SHIB': '1000SHIB',
+  'BONK': '1000BONK',
+  'FLOKI': '1000FLOKI',
+  'LUNC': '1000LUNC',
+  'WIF': '1000WIF'
+};
+
+function mapSymbolToInstitutional(ccxtSymbol) {
+  // 'PEPE/USDT' → '1000PEPE/USDT', 'BTC/USDT' → 'BTC/USDT'
+  const [base, quote] = ccxtSymbol.split('/');
+  if (SYMBOL_MAPPING[base]) {
+    return `${SYMBOL_MAPPING[base]}/${quote}`;
+  }
+  return ccxtSymbol;
+}
+
 // ━━ 60 ACTIVOS PRINCIPALES — Cobertura completa del sistema ━━
 // NOTA: Símbolos actualizados a tickers vigentes de Binance (Abril 2026)
 // CRO/USDT → delistado, MATIC/USDT → POL/USDT, SHIB/PEPE/FLOKI/BONK → notación sin "/"
@@ -33,8 +53,9 @@ const SYMBOLS = [
   'BNB/USDT',
   // ── L2 / Rollups ──
   'ARB/USDT', 'OP/USDT', 'POL/USDT', 'STRK/USDT', 'IMX/USDT',
-  // ── Memecoins ──
-  'DOGE/USDT', 'SHIB/USDT', 'PEPE/USDT', 'WIF/USDT', 'BONK/USDT',
+  // ── Memecoins (Notación institucional: 1000PEPE/USDT ya no existe, usar PEPE/USDT por CF)
+  // CCXT maneja automáticamente el mapeo, el diccionario es para logging/Fallback
+  'DOGE/USDT', 'PEPE/USDT', 'WIF/USDT', 'BONK/USDT',
   // ── IA / DePIN / Compute ──
   'RENDER/USDT', 'INJ/USDT', 'FET/USDT', 'AKT/USDT',
   'TAO/USDT', 'WLD/USDT', 'AR/USDT',
@@ -168,9 +189,17 @@ async function main() {
 
     const batchResults = await Promise.allSettled(
       batch.map(async (symbol) => {
+        // APLICAR MAPEO INSTITUCIONAL (1000PEPE/USDT en vez de PEPE/USDT)
+        let mappedSymbol = symbol;
+        try {
+          mappedSymbol = mapSymbolToInstitutional(symbol);
+        } catch (mappingErr) {
+          // Silencioso — usar símbolo original como fallback
+        }
+
         try {
           // ━━ Descargar velas para el timeframe principal (1m) ━━
-          const ohlcv1m = await exchange.fetchOHLCV(symbol, '1m', undefined, CANDLES_TO_FETCH);
+          const ohlcv1m = await exchange.fetchOHLCV(mappedSymbol, '1m', undefined, CANDLES_TO_FETCH);
           
           if (!ohlcv1m || ohlcv1m.length < 2) {
             throw new Error(`Sin datos de velas para ${symbol}`);
@@ -199,7 +228,7 @@ async function main() {
           // ━━ Timeframes adicionales: 5m, 15m, 1h ━━
           for (const tfConfig of ATR_TIMEFRAMES.slice(1)) {
             try {
-              const ohlcv = await exchange.fetchOHLCV(symbol, tfConfig.tf, undefined, tfConfig.candles);
+              const ohlcv = await exchange.fetchOHLCV(mappedSymbol, tfConfig.tf, undefined, tfConfig.candles);
               if (ohlcv && ohlcv.length >= ATR_PERIOD) {
                 const atr = calculateATR(ohlcv);
                 const atrPct = formatATR(atr, lastPrice);
@@ -211,16 +240,38 @@ async function main() {
               }
             } catch (tfErr) {
               // Silencioso — timeframe secundario falla sin afectar el principal
+              console.log(`  ⚠️ [ATR SHIELD] ⚽ Timeframe ${tfConfig.tf} ignorado para ${symbol}: ${tfErr.message}`);
             }
           }
 
           return result;
         } catch (err) {
+          // ═══════════════════════════════════════════════════════════════════════════════
+          // ESCUDO ANTI-CRASH: No crashear, solo ignorar y continuar
+          // ═══════════════════════════════════════════════════════════════════════════════
+          const errorMessage = err.message || '';
+          if (errorMessage.includes('does not have market symbol') || 
+              errorMessage.includes('market symbol does not exist') ||
+              errorMessage.includes('symbol not found') ||
+              errorMessage.includes('ECONN') ||
+              errorMessage.includes('timeout')) {
+            console.log(`  ⚠️ [ATR SHIELD] 🛡️ Símbolo ignorado por el exchange: ${symbol}. Saltando al siguiente...`);
+            return {
+              symbol,
+              redisKey: symbolToRedisKey(symbol),
+              lastPrice: 0,
+              error: errorMessage,
+              candlesUsed: 0,
+              timeframes: {}
+            };
+          }
+          // Para otros errores, también retornar sin crashear
+          console.log(`  ⚠️ [ATR SHIELD] 🛡️ Error en ${symbol}: ${errorMessage}. Continuando...`);
           return {
             symbol,
             redisKey: symbolToRedisKey(symbol),
             lastPrice: 0,
-            error: err.message,
+            error: errorMessage,
             candlesUsed: 0,
             timeframes: {}
           };
@@ -305,8 +356,9 @@ async function main() {
   // Añadir miembros con score = ATR% (mayor ATR% = más volátil = más interesante)
   const rankedMembers = [];
   for (const r of results) {
-    if (r.atrPercent > 0) {
-      rankedMembers.push(r.atrPercent, r.redisKey);
+    const tf1m = r.timeframes['1m'];
+    if (tf1m && tf1m.atrPercent > 0) {
+      rankedMembers.push(tf1m.atrPercent, r.redisKey);
     }
   }
 

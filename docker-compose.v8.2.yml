@@ -1,0 +1,236 @@
+# EtherAI AgentTrade OS v8.2 - Meta-Cognitive Swarm Hybrid
+# Docker Compose para Frankfurt Server
+version: '3.8'
+
+services:
+  # ==========================
+  # INFRASTRUCTURE
+  # ==========================
+  redis:
+    image: redis:7-alpine
+    container_name: etherai-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru --notify-keyspace-events Ex
+    volumes:
+      - redis-data:/data
+    networks:
+      - etherai-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: etherai-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=15d'
+    networks:
+      - etherai-network
+
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    container_name: etherai-alertmanager
+    restart: unless-stopped
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml
+    networks:
+      - etherai-network
+
+  # ==========================
+  # NODE.JS WORLD (HFT)
+  # ==========================
+  scout:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: etherai-scout
+    restart: unless-stopped
+    command: node src/agents/scoutAgent.js
+    environment:
+      - NODE_ENV=production
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - etherai-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '1.0'
+        reservations:
+          memory: 256M
+          cpus: '0.5'
+
+  risk-manager:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: etherai-risk-manager
+    restart: unless-stopped
+    command: node src/agents/riskManager.js
+    environment:
+      - NODE_ENV=production
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - etherai-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '1.0'
+        reservations:
+          memory: 256M
+          cpus: '0.5'
+
+  executor:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: etherai-executor
+    restart: unless-stopped
+    command: node src/agents/executorAgent.js
+    environment:
+      - NODE_ENV=production
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - EXECUTOR_MODE=PAPER
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - etherai-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '1.0'
+        reservations:
+          memory: 256M
+          cpus: '0.5'
+
+  mutation-engine:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: etherai-mutation-engine
+    restart: unless-stopped
+    command: node src/agents/mutationEngine.js
+    environment:
+      - NODE_ENV=production
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - etherai-network
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
+
+  # ==========================
+  # PYTHON WORLD (ML)
+  # ==========================
+  oracle-eye:
+    build:
+      context: ./python/oracle-eye
+      dockerfile: Dockerfile
+    container_name: etherai-oracle-eye
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - MODEL_PATH=/app/models/regime_kmeans.pkl
+      - BINANCE_REST_URL=https://api.binance.com
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - etherai-network
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1.0'  # Reducido de 2.0 para Frankfurt (8 cores total)
+        reservations:
+          memory: 512M
+          cpus: '0.5'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  etherai-brain:
+    build:
+      context: ./python/etherai-brain
+      dockerfile: Dockerfile
+    container_name: etherai-brain
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - MODEL_PATH=/app/models/gan_weights.pt
+    depends_on:
+      redis:
+        condition: service_healthy
+      oracle-eye:
+        condition: service_healthy
+    networks:
+      - etherai-network
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: '2.0'  # Reducido de 4.0 para Frankfurt (8 cores total)
+        reservations:
+          memory: 1G
+          cpus: '1.0'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+# ==========================
+# NETWORKS & VOLUMES
+# ==========================
+networks:
+  etherai-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
+volumes:
+  redis-data:
+  prometheus-data:

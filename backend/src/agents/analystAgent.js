@@ -40,7 +40,7 @@ const ANALYZER_CONFIG = {
   minHistoryForRegime: 10,
   minHistoryForCorrelation: 10,
   // FIXED: Reduced from 0.6 to 0.51 for +15% aggressivity (accept more setups)
-  confidenceThreshold: 0.51,
+  confidenceThreshold: 0.45,
   regimeWeights: {
     TRENDING_UP: 1.2,
     TRENDING_DOWN: 0.7,
@@ -75,7 +75,7 @@ class AnalystAgent {
   }
 
   // ═══════════════════════════════════════════════════════════════════
-  // 🛡️ BARRERA DE VOLATILIDAD — Solo activos en Top 30% ATR
+  // 🛡️ BARRERA DE VOLATILIDAD — Solo activos en Top 50% ATR
   // Lee ATR desde Redis (atr:ranked sorted set o claves atr:*)
   // CERO llamadas a APIs externas
   // Top 30% permite atrapar rompimientos tempranos antes de volatilidad máxima
@@ -298,20 +298,26 @@ class AnalystAgent {
   }
 
   async analyzeSignal(signalData) {
+    // 🛡️ BARRERA DE INTEGRIDAD v8.2.2 - Filtrado de Señales Fantasma
+    if (!signalData || !signalData.symbol || signalData.symbol === 'undefined' || signalData.symbol === '') {
+      log(`🗑️ [INTEGRIDAD] Señal malformada detectada y descartada: symbol=${signalData?.symbol || 'N/A'}`);
+      return null;
+    }
+
     const { symbol, price, volume, hotScore, timestamp, tradeId } = signalData;
 
     const startTime = Date.now();
     log(`📊 Analizando: ${symbol} (score: ${hotScore?.toFixed(1) || 'N/A'})`);
 
     // ━━ OMNI-VOLATILITY v7.0: DOBLE BARRERA DE ÉLITE ━━
-    // Barrera 1: Volatilidad — Solo Top 30% ATR
+    // Barrera 1: Volatilidad — Solo Top 50% ATR
     const passesVolatility = await this.volatilityBarrier(symbol);
     if (!passesVolatility) {
       const rejected = {
         tradeId: tradeId || `trade-${Date.now()}`,
         symbol,
         confirmed: false,
-        rejectionReason: 'ATR_FUERA_TOP30',
+        rejectionReason: 'ATR_FUERA_TOP50',
         confidenceScore: 0,
         timestamp: Date.now(),
         processingTimeMs: Date.now() - startTime
@@ -358,6 +364,7 @@ class AnalystAgent {
     const result = {
       tradeId: tradeId || `trade-${Date.now()}`,
       symbol,
+      price, // FIX: Include price at top level for RiskManager
       regime,
       correlations,
       macroContext,

@@ -1,0 +1,26 @@
+# EtherAI AgentTrade OS — Oracle Eye Only (Minimal)
+# Levanta SOLO el servicio de ML Python sin tocar Redis del Host
+# Usa network_mode: host para conectar directamente al Redis de localhost
+# Uso: docker-compose -f docker-compose.oracle-only.yml up -d
+
+services:
+  oracle-eye:
+    build:
+      context: ./python/oracle-eye
+      dockerfile: Dockerfile
+    container_name: etherai-oracle-eye
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      # network_mode: host → el contenedor comparte la red del host
+      # Redis escucha en 127.0.0.1:6379, accesible directamente
+      - REDIS_HOST=127.0.0.1
+      - REDIS_PORT=6379
+      - MODEL_PATH=/app/models/regime_kmeans.pkl
+      - BINANCE_REST_URL=https://api.binance.com
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
