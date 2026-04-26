@@ -97,12 +97,18 @@ async function initSwarmRedis() {
             enableReadyCheck: true
         });
 
-        await swarmSubscriber.subscribe('EXECUTE_CLOSE', 'ENTRY_VOTE', 'HOT_TARGETS', 'SCOUT_TELEMETRY', 'OPERATOR_TELEMETRY', 'MARKET_PULSE', 'SYSTEM_HEARTBEAT');
+        await swarmSubscriber.subscribe('EXECUTE_CLOSE', 'ENTRY_VOTE', 'HOT_TARGETS', 'SCOUT_TELEMETRY', 'OPERATOR_TELEMETRY', 'MARKET_PULSE', 'SYSTEM_HEARTBEAT', 'TRADFI_STATE', 'POSITION_OPEN', 'POSITION_CLOSED', 'TRADE_COMPLETE');
 
         swarmSubscriber.on('message', async (channel, message) => {
             try {
                 const data = JSON.parse(message);
                 
+                if (channel === 'TRADFI_STATE') {
+                    if (global.io) {
+                        global.io.emit('tradfi_state_update', data);
+                    }
+                }
+
                 if (channel === 'SYSTEM_HEARTBEAT') {
                     if (data.agent && global.agentHeartbeats[data.agent] !== undefined) {
                         global.agentHeartbeats[data.agent] = Date.now();
@@ -139,6 +145,29 @@ async function initSwarmRedis() {
                 
                 if (channel === 'MARKET_PULSE' || data.source === 'riskManager') {
                     global.agentHeartbeats.riskManager = Date.now();
+                }
+
+                // ━━ ETHERAI v10.0: OMNI-STATE UPDATE para HUD Giga-Scale ━━
+                if (channel === 'POSITION_OPEN') {
+                    if (global.io) {
+                        global.io.emit('omni_state_update', {
+                            type: 'TRADE_OPEN',
+                            ...data,
+                            timestamp: Date.now()
+                        });
+                    }
+                    console.log(`[OMNI-BRIDGE] 📡 POSITION_OPEN → omni_state_update: ${data.symbol}`);
+                }
+
+                if (channel === 'POSITION_CLOSED' || channel === 'TRADE_COMPLETE') {
+                    if (global.io) {
+                        global.io.emit('omni_state_update', {
+                            type: 'TRADE_CLOSE',
+                            ...data,
+                            timestamp: Date.now()
+                        });
+                    }
+                    console.log(`[OMNI-BRIDGE] 📡 ${channel} → omni_state_update: ${data.symbol} | PnL: ${data.pnl}`);
                 }
             } catch (err) {
                 console.error('[REDIS-BRIDGE] Error parseando mensaje redis:', err.message);
@@ -749,6 +778,7 @@ import { memorySentinel } from './src/core/memorySentinel.js';
 import { emailCitadel } from './src/core/emailCitadel.js';
 import webhookRoutes from './src/routes/webhooks.js';
 import xaiRoutes from './src/routes/xai.js';
+import journalRoutes from './src/routes/journal.js';
 import { default as reportsRoutes, captureRejectedTarget } from './api/reports.js';
 import { initDatabase as initSentinelDb } from './src/models/sentinelDb.js';
 import cortexEngine from './src/services/cortexEngine.js';
@@ -772,6 +802,7 @@ app.use('/api/webhooks', webhookRoutes);
 app.use('/api/xai', xaiRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/omni-radar', omniRadarRoutes);
+app.use('/api/journal', journalRoutes);
 
 // ==========================================
 // HEALTH CHECK ENDPOINT - IRON SHIELD
@@ -1532,10 +1563,11 @@ setInterval(() => {
     // Broadcast Neural Ledger Weights to HawkEye Frontend
     try {
         if (redis.status === 'ready') {
-            const neuralWeights = await redis.hgetall('system:neural:weights');
-            if (neuralWeights && Object.keys(neuralWeights).length > 0) {
-                io.emit('neural_weights_update', neuralWeights);
-            }
+            redis.hgetall('system:neural:weights').then(neuralWeights => {
+                if (neuralWeights && Object.keys(neuralWeights).length > 0) {
+                    io.emit('neural_weights_update', neuralWeights);
+                }
+            }).catch(() => {});
         }
     } catch (err) {
         // Silent catch for neural weights

@@ -131,6 +131,7 @@ const navItems = [
   { id: 'planeacion_diaria', path: '/planeacion-diaria', label: '📅 Planeación Diaria', icon: Calendar, requiresAdmin: true },
   { id: 'cortex_xai', path: '/cortex-xai', label: '🧠 Cortex XAI', icon: Cpu, requiresAdmin: true },
   { id: 'omni_matrix', path: '/omni-matrix', label: '⬡ Omni-Matrix', icon: Layers, requiresAdmin: true },
+  { id: 'combat_hud', path: '/combat-hud', label: '⚔️ Combat HUD', icon: Crosshair, requiresAdmin: true },
 ];
 
 interface NexusLayoutProps {

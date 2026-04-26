@@ -91,7 +91,7 @@ module.exports = {
         EXECUTOR_MODE: 'PAPER',
         REDIS_PREFIX: 'executor:paper',
         VAULT_CAPITAL: 5000,
-        MAX_CONCURRENT_TRADES: 50,
+        MAX_CONCURRENT_TRADES: 5,
         POSITION_SIZE_USD: 100,
         MAX_LEVERAGE: 2,
         LIVE_TRADING_ENABLED: 'false'
@@ -102,7 +102,7 @@ module.exports = {
       merge_logs: true
     },
     {
-      name: 'EtherAI-Executor-LIVE',
+      name: 'EtherAI-Executor-SHADOW-LIVE',
       script: './src/agents/executorAgent.js',
       cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
       max_memory_restart: '200M',
@@ -111,16 +111,16 @@ module.exports = {
       exp_backoff_restart_delay: 100,
       env: {
         NODE_ENV: 'production',
-        EXECUTOR_MODE: 'LIVE',
-        REDIS_PREFIX: 'executor:live',
-        VAULT_CAPITAL: 1500,
-        MAX_CONCURRENT_TRADES: 15,
+        EXECUTOR_MODE: 'LIVE_SIMULATED',
+        REDIS_PREFIX: 'executor:live_simulated',
+        VAULT_CAPITAL: 10000,
+        MAX_CONCURRENT_TRADES: 5,
         POSITION_SIZE_USD: 100,
         MAX_LEVERAGE: 2,
         LIVE_TRADING_ENABLED: 'false'
       },
-      error_file: '/tmp/etherai-executor-live-error.log',
-      out_file: '/tmp/etherai-executor-live-out.log',
+      error_file: '/tmp/etherai-executor-shadow-live-error.log',
+      out_file: '/tmp/etherai-executor-shadow-live-out.log',
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       merge_logs: true
     },

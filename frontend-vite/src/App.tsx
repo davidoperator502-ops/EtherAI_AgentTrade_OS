@@ -7,6 +7,7 @@ import NexusLayout from "./components/nexus/NexusLayout.tsx";
 import { PhantomCursorProvider } from "./components/nexus/PhantomCursor.tsx";
 import { StreamHUDView } from "./components/nexus/StreamHUDView.tsx";
 import { UnifiedWarRoomView } from "./components/nexus/UnifiedWarRoomView.tsx";
+import { CombatHudView } from "./components/hud/index.ts";
 import QuantumRadarView from "./components/nexus/QuantumRadarView.tsx";
 import OmniVolatilityRadarView from "./components/nexus/OmniVolatilityRadarView.tsx";
 import PhalanxDashboard from "./components/nexus/PhalanxDashboard.tsx";
@@ -110,8 +111,7 @@ const App = () => (
       <Sonner />
       <BrowserRouter>
         <Routes>
-          <Route path="/*" element={<AppLayout />} />
-          <Route path="/stream-hud" element={<StreamHUDView />} />
+          <Route path="/combat-hud" element={<CombatHudView />} />
           <Route path="/warroom" element={<UnifiedWarRoomView />} />
           <Route path="/radar" element={<QuantumRadarView />} />
           <Route path="/omni-radar" element={<OmniVolatilityRadarView />} />
@@ -127,6 +127,7 @@ const App = () => (
           <Route path="/soberania" element={<SoberaniaStatus />} />
           <Route path="/cortex-xai" element={<CortexXAIView />} />
           <Route path="/replay" element={<TaskReplayView />} />
+          <Route path="/*" element={<AppLayout />} />
         </Routes>
       </BrowserRouter>
     </TooltipProvider>

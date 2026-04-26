@@ -109,8 +109,8 @@ const MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE) || 10;
 
 // 📊 CONFIGURACIÓN BASE
 const TITANIUM_CONFIG = {
-  // Capital Semilla
-  INITIAL_CAPITAL: 100,          // $100 USD - inversión original
+  // Capital Semilla: $10,000 para SHADOW-LIVE, $100 para LIVE
+  INITIAL_CAPITAL: parseFloat(process.env.VAULT_CAPITAL || (process.env.EXECUTOR_MODE === 'LIVE' ? '100' : '10000')),
   LOCK_INCREMENT: 20,          // $20 ganados = +1 lock
   
   // High-Water Mark
@@ -413,10 +413,10 @@ export {
   stairLockCore
 };
 
-// ═══════════════════════════════════════════════════════════════════════════
 // 🧠 SMART FEE CALCULATOR v8.2 (INLINE - sin dependencias externas)
 // ═══════════════════════════════════════════════════════════════════════════
 const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+const IS_SIMULATED = EXECUTOR_MODE === 'PAPER' || EXECUTOR_MODE === 'LIVE_SIMULATED';
 
 // Fee tiers
 const FEE_RATES = {
@@ -437,9 +437,9 @@ function getSmartFee(symbol, isMaker = false) {
   return isMaker ? FEE_RATES.FUTURES_MAKER : (isFutures ? FEE_RATES.FUTURES_TAKER : FEE_RATES.SPOT_TAKER);
 }
 
-// Función para calcular comisión con smart fees (legacy para compatibilidad)
+// Función para calcular comisión con smart fees
 function calculateSmartFee(positionSizeUSD, symbol, isMaker = false) {
-  if (EXECUTOR_MODE !== 'PAPER') return 0;
+  if (!IS_SIMULATED) return 0;
   const feeRate = getSmartFee(symbol, isMaker);
   return positionSizeUSD * feeRate;
 }
@@ -1451,13 +1451,47 @@ async function processSignalDetected(message) {
       log(`🧠 [NEURAL-FILTER v10.0] ${symbol} | Composite: ${compositeScore.toFixed(3)} | Oracle: ${oracleMultiplier.toFixed(2)} (${regime}) | WFA: ${wfaMultiplier.toFixed(2)} | Tox: ${toxMultiplier.toFixed(2)} | Sent: ${sentimentMultiplier.toFixed(2)} | Whale: ${whaleMultiplier.toFixed(2)}`);
       log(`🧠 [NEURAL-WEIGHTS] oracle:${weights.oracle} wfa:${weights.wfa} flow:${weights.orderflow} sent:${weights.sentiment} whale:${weights.whale} analyst:${weights.analyst}`);
       
-      // ═══ COMPOSITE VETO GATE (Calibrated: -20% aggressivity boost) ═══
-      const NEURAL_THRESHOLD = 0.20; // Reduced from 0.25 for +20% aggressivity (accept trades with neutral oracle/sentiment)
-      if (compositeScore < NEURAL_THRESHOLD) {
-        log(`🚫 [NEURAL-VETO] Composite Score ${compositeScore.toFixed(3)} < ${NEURAL_THRESHOLD} | ${symbol} BLOCKED by Neural Consensus`);
-        await redis.incr('metrics:neural_veto_count');
+      // ═══ COMPOSITE VETO GATE v10.1: CONTRATO EXACTO ━━
+      // IF confidence_score >= 75 AND regime IN ['LOW_VOL_RANGE', 'TRENDING'] AND signals_SMC >= 2 THEN execute()
+      const CONFIDENCE_THRESHOLD = 75;
+      const ALLOWED_REGIMES = ['LOW_VOL_RANGE', 'TRENDING', 'TRENDING_UP', 'TRENDING_DOWN'];
+      const MIN_CONFLUENCE_SIGNALS = 2;
+
+      // Verificar confidence score
+      const compositeScoreNormalized = compositeScore * 100; // Convertir a escala 0-100
+      const confidence_score = parseFloat(signal.hotScore || signal.confidence || compositeScoreNormalized);
+
+      // Contar señales SMC (OB, FVG, Liquidity Sweep, etc.)
+      let signals_SMC = 0;
+      if (signal.orderBlockScore && signal.orderBlockScore > 20) signals_SMC++;
+      if (signal.fvgDetected || (signal.fvgScore && signal.fvgScore > 20)) signals_SMC++;
+      if (signal.liquiditySweep || (signal.liqScore && signal.liqScore > 20)) signals_SMC++;
+      if (signal.bullishOrderBlock || signal.bearishOrderBlock) signals_SMC++;
+      // Falls: si hotScore alto, contar como señal SMC
+      if (confidence_score >= 80) signals_SMC++;
+
+      const regimePermitido = ALLOWED_REGIMES.some(r => regime.includes(r)) || regime === 'NEUTRAL';
+
+      // CONTRATO EXACTO: Aplicar lógica especificada
+      if (confidence_score < CONFIDENCE_THRESHOLD) {
+        log(`🚫 [GATE] Confidence ${confidence_score.toFixed(0)}% < ${CONFIDENCE_THRESHOLD}% | ${symbol} BLOQUEADO`);
+        await redis.incr('metrics:confidence_veto_count');
         return;
       }
+
+      if (!regimePermitido) {
+        log(`🚫 [GATE] Regime '${regime}' no en ${ALLOWED_REGIMES.join(', ')} | ${symbol} BLOQUEADO`);
+        await redis.incr('metrics:regime_veto_count');
+        return;
+      }
+
+      if (signals_SMC < MIN_CONFLUENCE_SIGNALS) {
+        log(`🚫 [GATE] confluence_signals=${signals_SMC} < ${MIN_CONFLUENCE_SIGNALS} | ${symbol} BLOQUEADO`);
+        await redis.incr('metrics:confluence_veto_count');
+        return;
+      }
+
+      log(`✅ [GATE PASS] ${symbol} | confidence: ${confidence_score.toFixed(0)}% | regime: ${regime} | confluence: ${signals_SMC} señales`);
       
       // ═══ Hard regime conflict check (backward compatible) ═══
       if (isLong && regime.includes('CRASH')) {

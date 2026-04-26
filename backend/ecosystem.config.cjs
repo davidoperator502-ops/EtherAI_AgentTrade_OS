@@ -15,7 +15,12 @@ module.exports = {
       listen_timeout: 10000,
       autorestart: true,
       exp_backoff_restart_delay: 1000,
-      env: { NODE_ENV: 'production', PORT: 3001 }
+      env: { 
+        NODE_ENV: 'production', 
+        PORT: 3001,
+        SUPABASE_URL: 'https://agagjyeedkacydgyctwf.supabase.co',
+        SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFnYWdqeWVlZGthY3lkZ3ljdHdmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3OTc0OTEsImV4cCI6MjA5MDM3MzQ5MX0.rYWau0S7UmGf3KOyuo1wiA684yyBc4PAVKE4oaJW73Y'
+      }
     },
 
     // ═══════════════════════════════════════════════════════════════════
@@ -69,7 +74,7 @@ module.exports = {
         NODE_ENV: 'production',
         EXECUTOR_MODE: 'PAPER',
         REDIS_PREFIX: 'executor:paper',
-        VAULT_CAPITAL: 5000,
+        VAULT_CAPITAL: 10000,
         MAX_CONCURRENT_TRADES: 50,
         POSITION_SIZE_USD: 100,
         MAX_LEVERAGE: 2,

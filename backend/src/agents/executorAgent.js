@@ -1,5 +1,6 @@
 import multiExchangeEngine from '../engine/multiExchangeEngine.js';
 import propFirmEngine from '../engine/propFirmEngine.js';
+import tradeJournalService from '../services/tradeJournalService.js';
 import Redis from 'ioredis';
 import { 
   calculateTitaniumPositionSize, 
@@ -16,33 +17,28 @@ import {
 const log = (msg, d = '') => console.log(`[${new Date().toISOString()}] [EXECUTOR:${EXECUTOR_MODE}] ${msg}`, d || '');
 
 const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+const IS_LIVE_SIMULATED = EXECUTOR_MODE === 'LIVE_SIMULATED';
 const PROP_FIRM_ENABLED = process.env.PROP_FIRM_ENABLED === 'true';
-const REDIS_PREFIX = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+const REDIS_PREFIX = (EXECUTOR_MODE === 'LIVE' || IS_LIVE_SIMULATED) ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
 const OPEN_TRADES_SET = `${REDIS_PREFIX}:open_trades`;
 
 // ━━ OMNI-RECOVERY V7.2: BLINDAJE GLOBAL ━━
 process.on('unhandledRejection', (reason, promise) => {
   log(`🚨 [FATAL] Unhandled Rejection:`, reason);
-  // No matamos el proceso, dejamos que el health check intente sanar si es conexión
 });
 
 process.on('uncaughtException', (err) => {
   log(`🚨 [FATAL] Uncaught Exception:`, err.message);
   if (!err.message.includes('closed') && !err.message.includes('ECONNRESET')) {
-    // Si no es un error de conexión conocido, mejor salir para que PM2 reinicie
-    // pero intentando un shutdown limpio.
     gracefulShutdown('UNCAUGHT_EXCEPTION');
   }
 });
 
-// ━━ Omni-Volatility Asimétrica v7.0 ━━
-// PAPER: 50 trades (Aspiradora Masiva) | LIVE: 15 trades (Francotirador Élite)
-// BERSERKER: x10 con 3 órdenes límite si volumen institucional alto
 const MAX_CONCURRENT_TRADES = parseInt(
   process.env.MAX_CONCURRENT_TRADES 
-  || (EXECUTOR_MODE === 'LIVE' ? 5 : 5)  // 5 trades max for both modes
+  || (EXECUTOR_MODE === 'LIVE' || IS_LIVE_SIMULATED ? 5 : 5)
 );
-const POSITION_SIZE_USD = parseFloat(process.env.POSITION_SIZE_USD || '20');  // $20 per trade for $100 capital / 5 max
+const POSITION_SIZE_USD = parseFloat(process.env.POSITION_SIZE_USD || '20');
 const STALE_TRADE_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 const MAX_LEVERAGE = parseInt(process.env.MAX_LEVERAGE || '2');
 
@@ -55,6 +51,19 @@ async function executeWithRetry(symbol, direction, qty, price, type, isLive, max
   let attempt = 0;
   let delay = 1000; // 1s
   
+  // ━━ SHADOW LIVE: Bloqueo de ejecución real ━━
+  if (IS_LIVE_SIMULATED && isLive) {
+    log(`👻 [SHADOW LIVE] Simulando ejecución de orden: ${symbol} ${direction} ${qty} @ ${price}`);
+    return {
+      orderId: `sim-live-${Date.now()}`,
+      status: 'FILLED',
+      filled: true,
+      price: price,
+      type: type,
+      timestamp: Date.now()
+    };
+  }
+
   while (attempt <= maxRetries) {
     try {
       // ━━ PROP FIRM INJECTION ━━
@@ -203,38 +212,37 @@ async function checkInstitutionalVolume(symbol) {
   return false;
 }
 
-// ━━ FRICCIÓN DEL MUNDO REAL - PAPER ONLY ━━
-// Simula comisiones Binance VIP 0 (0.1% entrada + 0.1% salida = 0.2% total)
-const TAKER_FEE_PCT = 0.001; // 0.1% por lado (0.2% total)
-const SLIPPAGE_ATR_MULTIPLIER = 0.02; // 2% del ATR como slippage
+// ━━ FRICCIÓN DEL MUNDO REAL ━━
+// PAPER: Binance (0.1%) | LIVE_SIMULATED: Bybit (0.055%)
+const TAKER_FEE_PAPER = 0.001; 
+const TAKER_FEE_BYBIT = 0.00055;
+const SLIPPAGE_ATR_MULTIPLIER = 0.02;
 
 // Función: Slippage dinámico basado en ATR
 async function calculateSlippagePrice(symbol, currentPrice, direction, atrValue) {
-  // Solo aplicar slippage en modo PAPER
-  if (EXECUTOR_MODE !== 'PAPER') return currentPrice;
+  // No aplicar slippage en LIVE real (el mercado lo da natural)
+  if (EXECUTOR_MODE === 'LIVE') return currentPrice;
   
   const atr = parseFloat(atrValue) || 0;
   const slippage = atr * SLIPPAGE_ATR_MULTIPLIER;
   
-  // Peor caso: para LONG, sumamos slippage (precio worse)
-  // para SHORT, restamos slippage (precio worse)
   const slippagePrice = direction === 'buy' || direction === 'LONG'
     ? currentPrice + slippage
     : currentPrice - slippage;
   
-  log(`📉 [SLIPPAGE] ${symbol}: ${direction} | Price: ${currentPrice} -> ${slippagePrice.toFixed(6)} | ATR: ${atr} | Slip: ${slippage.toFixed(6)}`);
+  log(`📉 [SLIPPAGE] ${symbol}: ${direction} | Price: ${currentPrice} -> ${slippagePrice.toFixed(6)} | Mode: ${EXECUTOR_MODE}`);
   
   return slippagePrice;
 }
 
-// Función: Calcular comisiones (0.2% total)
+// Función: Calcular comisiones
 function calculateFees(positionSizeUSD) {
-  // Solo en modo PAPER
-  if (EXECUTOR_MODE !== 'PAPER') return 0;
+  if (EXECUTOR_MODE === 'LIVE') return 0; // El exchange ya las descuenta del balance real
   
-  // Comisión: 0.1% entrada + 0.1% salida = 0.2%
-  const totalFee = positionSizeUSD * (TAKER_FEE_PCT * 2);
-  log(`💰 [FEES] Comisión simulada: $${totalFee.toFixed(4)} (0.2% total)`);
+  const feeRate = IS_LIVE_SIMULATED ? TAKER_FEE_BYBIT : TAKER_FEE_PAPER;
+  const totalFee = positionSizeUSD * (feeRate * 2); // Entrada + Salida
+  
+  log(`💰 [FEES] Comisión simulada (${IS_LIVE_SIMULATED ? 'Bybit' : 'Binance'}): $${totalFee.toFixed(4)}`);
   return totalFee;
 }
 
@@ -249,7 +257,7 @@ class ExecutorAgent {
   }
 
   async init() {
-    const VAULT_CAPITAL = process.env.VAULT_CAPITAL || (EXECUTOR_MODE === 'LIVE' ? '100' : '100');  // $100 for both PAPER and LIVE
+    const VAULT_CAPITAL = process.env.VAULT_CAPITAL || (EXECUTOR_MODE === 'LIVE' ? '100' : '10000');  // $10,000 for SHADOW-LIVE, $100 for LIVE
     log(`╔═══════════════════════════════════════════════════════════════════╗`);
     log(`║  🧠 OMNI-VOLATILITY ASIMÉTRICA v7.2 - ${EXECUTOR_MODE.padEnd(20)}║`);
     log(`║  💰 Capital: $${VAULT_CAPITAL} USD${' '.repeat(Math.max(0, 25 - String(VAULT_CAPITAL).length))}║`);
@@ -299,6 +307,240 @@ class ExecutorAgent {
 
     setInterval(() => this.cleanupStaleTrades(), 3600000);
     log(`🧹 Cleanup de trades zombies iniciado (cada 1h)`);
+
+    // ━━ OMNI-EXIT V3.0: INSTITUTIONAL GRADE EXIT ENGINE (cada 30s) ━━
+    // 3 Directives: Redis Pipeline | Fee-Adjusted Trailing | Smart Reversal
+    const OMNI_EXIT_FEE_TOTAL = 0.0011;        // 0.055% entry + 0.055% exit (Bybit round-trip)
+    const OMNI_EXIT_TRAILING_DIST = 1.5;       // ATR multiplier for trailing distance
+    const OMNI_EXIT_ACTIVATION_ATR = 1.0;      // ATR multiplier for trailing activation
+    const OMNI_EXIT_TRAILING_SL_TTL = 86400;   // 24h TTL for persisted trailing SL
+
+    setInterval(async () => {
+      try {
+        const trades = await this.redisCmd.smembers(OPEN_TRADES_SET);
+        if (!trades || trades.length === 0) return;
+        const now = Date.now();
+
+        // ───── PHASE A: Parse trades & collect keys ─────
+        const parsedTrades = [];
+        const orderKeys = [];
+        const trailingSLKeys = [];
+        const symbolSet = new Set();
+
+        for (const tradeStr of trades) {
+          try {
+            const trade = JSON.parse(tradeStr);
+            if (trade.executorMode !== EXECUTOR_MODE) continue;
+            parsedTrades.push({ raw: tradeStr, ...trade });
+            orderKeys.push(`${REDIS_PREFIX}:order:${trade.tradeId}`);
+            trailingSLKeys.push(`${REDIS_PREFIX}:trailing_sl:${trade.tradeId}`);
+            if (trade.symbol) symbolSet.add(trade.symbol.replace('/', ''));
+          } catch (e) { /* malformed trade entry, skip */ }
+        }
+
+        if (parsedTrades.length === 0) return;
+
+        // ───── PHASE B: BATCH Redis fetch (single mget round-trip) ─────
+        const uniqueSymbols = [...symbolSet];
+        const marketKeys = [];
+        for (const sym of uniqueSymbols) {
+          marketKeys.push(`current_price:${sym}`);
+          marketKeys.push(`atr:${sym}`);
+          marketKeys.push(`cognitive:regime:${sym}`);
+          marketKeys.push(`apex:orderblock:${sym}`);
+        }
+        // 4 keys per symbol + N order keys + N trailing SL keys = single mget
+        const allKeys = [...marketKeys, ...orderKeys, ...trailingSLKeys];
+        const allValues = await this.redisCmd.mget(...allKeys);
+
+        // ───── PHASE B.1: Build lookup maps from batch results ─────
+        const marketOffset = 0;
+        const priceMap = new Map();   // symbol → currentPrice
+        const atrMap = new Map();     // symbol → ATR
+        const regimeMap = new Map();  // symbol → regime string
+        const obMap = new Map();      // symbol → orderBlock object
+
+        for (let i = 0; i < uniqueSymbols.length; i++) {
+          const base = marketOffset + (i * 4);
+          const sym = uniqueSymbols[i];
+          if (allValues[base])     priceMap.set(sym, parseFloat(allValues[base]));
+          if (allValues[base + 1]) atrMap.set(sym, parseFloat(allValues[base + 1]));
+          if (allValues[base + 2]) regimeMap.set(sym, allValues[base + 2]);
+          if (allValues[base + 3]) {
+            try { obMap.set(sym, JSON.parse(allValues[base + 3])); } catch (_) {}
+          }
+        }
+
+        const orderOffset = marketKeys.length;
+        const trailOffset = orderOffset + orderKeys.length;
+
+        // ───── Pipeline for batched trailing SL writes ─────
+        const trailingSLPipeline = this.redisCmd.pipeline();
+        let trailingSLWrites = 0;
+
+        // ───── PHASE C: Iterate trades with ZERO Redis calls ─────
+        for (let idx = 0; idx < parsedTrades.length; idx++) {
+          try {
+            const trade = parsedTrades[idx];
+            const orderRaw = allValues[orderOffset + idx];
+            if (!orderRaw) continue;
+
+            const order = JSON.parse(orderRaw);
+            const symbol = order.symbol;
+            const symbolNorm = symbol.replace('/', '');
+
+            // Get current price (fallback to signal_entry via separate get only if missing)
+            let currentPrice = priceMap.get(symbolNorm);
+            if (!currentPrice) {
+              const fallback = await this.redisCmd.get(`signal_entry:${symbol}`);
+              if (fallback) currentPrice = parseFloat(fallback);
+            }
+            if (!currentPrice || isNaN(currentPrice)) continue;
+
+            const entryPrice = parseFloat(order.entryPrice);
+            const side = order.side || order.direction;
+            const stopLoss = parseFloat(order.stopLoss);
+            const takeProfit = parseFloat(order.takeProfit);
+
+            // Load persisted trailing SL (from batch) or fall back to original SL
+            const persistedSL = allValues[trailOffset + idx];
+            let currentSL = persistedSL ? parseFloat(persistedSL) : stopLoss;
+            let trailingSLUpdated = false;
+            const trailingSLKey = `${REDIS_PREFIX}:trailing_sl:${trade.tradeId}`;
+
+            let closeReason = null;
+            let shouldClose = false;
+
+            // ━━━ DIRECTIVE 2: FEE-ADJUSTED TRAILING RATCHET ━━━
+            const atr = atrMap.get(symbolNorm) || 0;
+
+            if (atr > 0 && entryPrice > 0) {
+              const feeOffset = entryPrice * OMNI_EXIT_FEE_TOTAL;
+              const trailingDistance = atr * OMNI_EXIT_TRAILING_DIST;
+
+              if (side === 'buy' || side === 'LONG') {
+                // LONG: Trailing SL ratchets UP
+                const activationPrice = entryPrice + (atr * OMNI_EXIT_ACTIVATION_ATR);
+                if (currentPrice > activationPrice) {
+                  let newSL = currentPrice - trailingDistance;
+                  // Breakeven floor: never below entry + fees
+                  if (newSL < entryPrice + feeOffset) newSL = entryPrice + feeOffset;
+                  // Ratchet: SL only moves UP
+                  if (newSL > currentSL) {
+                    currentSL = newSL;
+                    trailingSLUpdated = true;
+                  }
+                }
+              } else {
+                // SHORT: Trailing SL ratchets DOWN
+                const activationPrice = entryPrice - (atr * OMNI_EXIT_ACTIVATION_ATR);
+                if (currentPrice < activationPrice) {
+                  let newSL = currentPrice + trailingDistance;
+                  // Breakeven ceiling: never above entry - fees
+                  if (newSL > entryPrice - feeOffset) newSL = entryPrice - feeOffset;
+                  // Ratchet: SL only moves DOWN (or initializes from 0)
+                  if (newSL < currentSL || currentSL <= 0) {
+                    currentSL = newSL;
+                    trailingSLUpdated = true;
+                  }
+                }
+              }
+
+              // Batch-persist updated trailing SL
+              if (trailingSLUpdated) {
+                trailingSLPipeline.set(trailingSLKey, currentSL.toString(), 'EX', OMNI_EXIT_TRAILING_SL_TTL);
+                trailingSLWrites++;
+                log(`📐 [OMNI-EXIT] TRAIL ${symbol} | ${side} | SL: ${stopLoss.toFixed(4)} → ${currentSL.toFixed(4)} | Price: ${currentPrice.toFixed(4)} | ATR: ${atr.toFixed(4)}`);
+              }
+            }
+
+            // ━━━ DIRECTIVE 3: SMART REVERSAL (CAPITAL PROTECTION) ━━━
+            const regime = regimeMap.get(symbolNorm);
+            const orderBlock = obMap.get(symbolNorm);
+
+            if (!shouldClose) {
+              if (side === 'buy' || side === 'LONG') {
+                const bearishOB = orderBlock && orderBlock.direction === 'sell';
+                if (regime === 'FLASH_CRASH' || regime === 'BEAR' || bearishOB) {
+                  closeReason = 'SMART_REVERSAL';
+                  shouldClose = true;
+                  log(`🔄 [OMNI-EXIT] SMART_REVERSAL ${symbol} LONG | Regime: ${regime || 'N/A'} | BearishOB: ${!!bearishOB}`);
+                }
+              } else {
+                const bullishOB = orderBlock && orderBlock.direction === 'buy';
+                if (regime === 'BULL' || regime === 'BREAKOUT' || bullishOB) {
+                  closeReason = 'SMART_REVERSAL';
+                  shouldClose = true;
+                  log(`🔄 [OMNI-EXIT] SMART_REVERSAL ${symbol} SHORT | Regime: ${regime || 'N/A'} | BullishOB: ${!!bullishOB}`);
+                }
+              }
+            }
+
+            // ━━━ ORIGINAL: TP/SL CHECK (now using trailing SL) ━━━
+            if (!shouldClose) {
+              if (side === 'buy' || side === 'LONG') {
+                if (takeProfit > 0 && currentPrice >= takeProfit) {
+                  closeReason = 'TAKE_PROFIT';
+                  shouldClose = true;
+                } else if (currentSL > 0 && currentPrice <= currentSL) {
+                  closeReason = 'STOP_LOSS';
+                  shouldClose = true;
+                }
+              } else { // SELL/SHORT
+                if (takeProfit > 0 && currentPrice <= takeProfit) {
+                  closeReason = 'TAKE_PROFIT';
+                  shouldClose = true;
+                } else if (currentSL > 0 && currentPrice >= currentSL) {
+                  closeReason = 'STOP_LOSS';
+                  shouldClose = true;
+                }
+              }
+            }
+
+            // ━━━ TIMEOUT CHECK ━━━
+            const age = now - (trade.openedAt || 0);
+            if (!shouldClose && age > STALE_TRADE_THRESHOLD_MS) {
+              closeReason = 'TIMEOUT';
+              shouldClose = true;
+            }
+
+            // ━━━ EXECUTE CLOSE ━━━
+            if (shouldClose) {
+              log(`🎯 [OMNI-EXIT] ${symbol} | ${closeReason} | Entry: ${entryPrice} | Current: ${currentPrice} | TP: ${takeProfit} | SL: ${currentSL.toFixed(4)} (orig: ${stopLoss})`);
+
+              // Calcular PnL
+              let pnl = 0;
+              if (side === 'buy' || side === 'LONG') {
+                pnl = (currentPrice - entryPrice) * (order.positionSizeUSD / entryPrice);
+              } else {
+                pnl = (entryPrice - currentPrice) * (order.positionSizeUSD / entryPrice);
+              }
+              pnl -= (order.entryFee || 0);
+
+              // Publicar cierre
+              await this.redisPub.publish('CLOSE_POSITION', JSON.stringify({
+                tradeId: trade.tradeId,
+                symbol,
+                reason: closeReason,
+                exitPrice: currentPrice,
+                pnl,
+                direction: side
+              }));
+            }
+          } catch (e) {
+            // Individual trade error — continue processing others
+          }
+        }
+
+        // ───── Execute batched trailing SL writes ─────
+        if (trailingSLWrites > 0) {
+          await trailingSLPipeline.exec();
+        }
+      } catch (e) {
+        log(`⚠️ [OMNI-EXIT] Error: ${e.message}`);
+      }
+    }, 30000);
+    log(`👁️ Omni-Exit V3.0 activo (cada 30s) | Trailing + Smart Reversal + Pipeline`);
 
     // ━━ v7.2: OMNI-RECOVERY AUTO-HEALING ━━
     setInterval(async () => {
@@ -384,6 +626,8 @@ class ExecutorAgent {
       try {
         await this.redisCmd.srem(OPEN_TRADES_SET, JSON.stringify({ tradeId, symbol }));
         await this.redisCmd.del(orderKey);
+        // ━━ OMNI-EXIT V3.0: Cleanup persisted trailing SL ━━
+        await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${tradeId}`);
       } finally {
         activeTradeWrites--;
       }
@@ -397,6 +641,22 @@ class ExecutorAgent {
         closedAt: Date.now(),
         executorMode: EXECUTOR_MODE
       }));
+      
+      // ━━ TRADE JOURNAL: Actualizar trade al cerrar ━━
+      try {
+        await tradeJournalService.updateTrade(tradeId, {
+          status: 'CLOSED',
+          closeReason: reason,
+          exitPrice: parseFloat(exitPrice),
+          pnl: pnlAmount,
+          pnlUSD: pnlAmount,
+          closeTime: Date.now(),
+          exitFee: EXECUTOR_MODE === 'PAPER' ? calculateFees(parseFloat(orderData?.positionSizeUSD) || 100) / 2 : 0
+        });
+        log(`📓 [JOURNAL] Trade cerrado en journal: ${pnlAmount >= 0 ? '+' : ''}$${pnlAmount.toFixed(2)}`);
+      } catch (e) {
+        log(`⚠️ [JOURNAL] Error actualizando cierre: ${e.message}`);
+      }
       
       // 🧠 NEURAL BRIDGE bridge
       await this.redisPub.publish('TRADE_COMPLETE', JSON.stringify({
@@ -600,6 +860,36 @@ class ExecutorAgent {
         await this.addOpenTrade(tradeId, symbol);
       } finally {
         activeTradeWrites--;
+      }
+      
+      // ━━ TRADE JOURNAL: Registrar operación ━━
+      try {
+        await tradeJournalService.logTrade({
+          tradeId,
+          symbol,
+          side: direction,
+          quantity: dynamicQuantity,
+          entryPrice: result.price || entryPrice,
+          stopLoss: useStopLoss,
+          takeProfit: takeProfit,
+          positionSizeUSD: berserkerPositionSize,
+          marginUsed,
+          leverage: effectiveLeverage,
+          entryFee: entryFeeApplied,
+          atr: atr || null,
+          executorMode: EXECUTOR_MODE,
+          executionMode: executionModeType,
+          status: 'OPEN',
+          regime: data.regime || 'UNKNOWN',
+          sector: data.sector || 'UNKNOWN',
+          score: data.score || 0,
+          confidence: data.confidence || 0,
+          marketCondition: data.marketCondition || 'UNKNOWN',
+          sentiment: data.sentiment || 'NEUTRAL'
+        });
+        log(`📓 [JOURNAL] Trade registrado en journal`);
+      } catch (e) {
+        log(`⚠️ [JOURNAL] Error registrando trade: ${e.message}`);
       }
       
       await this.redisPub.publish('POSITION_OPEN', JSON.stringify({

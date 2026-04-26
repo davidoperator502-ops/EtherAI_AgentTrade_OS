@@ -598,19 +598,20 @@ const TacticalTooltip = React.memo(({ active, payload }: { active?: boolean; pay
 });
 
 const QuantAuditView: React.FC = () => {
-  const [activeTicker, setActiveTicker] = useState(() => {
-    const saved = localStorage.getItem('audit_activeTicker');
-    return saved || 'BTC';
-  });
-  const [timeWindow, setTimeWindow] = useState(() => {
-    const saved = localStorage.getItem('audit_timeWindow');
-    return saved ? parseInt(saved, 10) : 14;
-  });
-  const [selectedTrade, setSelectedTrade] = useState<Trade | null>(null);
-
-  const [report, setReport] = useState<DailyReport | null>(null);
+  const reportContainerRef = useRef<HTMLDivElement>(null);
+  const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  
+  // ━━ Zoom Nativo 150% para Desktop ━━
+  const [isDesktop, setIsDesktop] = useState(false);
+  
+  useEffect(() => {
+    const checkDesktop = () => setIsDesktop(window.innerWidth >= 1024);
+    checkDesktop();
+    window.addEventListener('resize', checkDesktop);
+    return () => window.removeEventListener('resize', checkDesktop);
+  }, []);
   const [expandedTradeId, setExpandedTradeId] = useState<string | null>(null);
   const [filterDirection, setFilterDirection] = useState<string>('ALL');
   const [filterExitType, setFilterExitType] = useState<string>('ALL');
@@ -1094,7 +1095,15 @@ const filteredTrades = useMemo(() => {
   }
 
   return (
-    <div className="absolute inset-0 bg-[#050505] text-neutral-200 overflow-hidden flex flex-col" ref={reportContainerRef}>
+    <div 
+      className="absolute inset-0 bg-[#050505] text-neutral-200 overflow-hidden flex flex-col"
+      ref={reportContainerRef}
+      style={isDesktop ? { 
+        transform: 'scale(1.5)', 
+        transformOrigin: 'top center',
+        marginBottom: '50vh'
+      } : undefined}
+    >
       {/* HEADER - CHRONOS STYLE */}
       <header className="px-6 py-4 border-b border-white/10 bg-[#0a0a0a]/80 shrink-0">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
