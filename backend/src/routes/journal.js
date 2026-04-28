@@ -31,6 +31,7 @@ router.get('/', async (req, res) => {
       symbol,
       side,
       status,
+      mode,
       days,
       startDate,
       endDate
@@ -44,6 +45,7 @@ router.get('/', async (req, res) => {
     if (symbol) options.symbol = symbol;
     if (side) options.side = side;
     if (status) options.status = status;
+    if (mode) options.mode = mode;
     if (days) options.days = parseInt(days);
     if (startDate) options.startDate = new Date(startDate).getTime();
     if (endDate) options.endDate = new Date(endDate).getTime();

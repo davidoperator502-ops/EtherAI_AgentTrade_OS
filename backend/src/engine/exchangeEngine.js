@@ -83,6 +83,18 @@ class ExchangeEngine {
         port: process.env.REDIS_PORT || 6379,
         lazyConnect: true
       });
+      
+      this.redis.on('error', (err) => {
+        if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+          console.log('⚠️ [SAFE] Redis EPIPE error atrapado (exchangeEngine):', err.message);
+        } else {
+          console.error('[EXCHANGE ENGINE] Redis error:', err.message);
+        }
+      });
+      this.redis.on('end', () => {
+        console.log('⚠️ [SAFE] Redis conexión cerrada (exchangeEngine). ioredis reintentará automáticamente');
+      });
+      
       await this.redis.connect();
       console.log('[EXCHANGE ENGINE] ✅ Redis conectado para precios');
     } catch (e) {

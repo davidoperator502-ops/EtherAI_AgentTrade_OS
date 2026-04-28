@@ -68,6 +68,17 @@ async function init() {
         lazyConnect: true
     });
 
+    redis.on('error', (err) => {
+      if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+        log('⚠️ [SAFE] Redis EPIPE error atrapado:', err.message);
+      } else {
+        log('[RISK] Redis error:', err.message);
+      }
+    });
+    redis.on('end', () => {
+      log('⚠️ [SAFE] Redis conexión cerrada. ioredis reintentará automáticamente');
+    });
+
     await redis.connect();
     log('✅ Conectado a Redis');
 

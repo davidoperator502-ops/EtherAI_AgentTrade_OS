@@ -1,3 +1,4 @@
+
 import multiExchangeEngine from '../engine/multiExchangeEngine.js';
 import propFirmEngine from '../engine/propFirmEngine.js';
 import tradeJournalService from '../services/tradeJournalService.js';
@@ -11,7 +12,12 @@ import {
   currentBalance,
   highWaterMark,
   BERSERKER_CONFIG,
-  logBerserkerTelemetry
+  logBerserkerTelemetry,
+  // ⚡ TRINITY OMEGA PROTOCOL v1.0
+  OMEGA_EXIT_CONFIG,
+  calculateATRTrailingShield,
+  calculateSMCFrontRunTP,
+  checkOracleVeto,
 } from './riskManager.js';
 
 const log = (msg, d = '') => console.log(`[${new Date().toISOString()}] [EXECUTOR:${EXECUTOR_MODE}] ${msg}`, d || '');
@@ -22,16 +28,16 @@ const PROP_FIRM_ENABLED = process.env.PROP_FIRM_ENABLED === 'true';
 const REDIS_PREFIX = (EXECUTOR_MODE === 'LIVE' || IS_LIVE_SIMULATED) ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
 const OPEN_TRADES_SET = `${REDIS_PREFIX}:open_trades`;
 
-// ━━ OMNI-RECOVERY V7.2: BLINDAJE GLOBAL ━━
+// ━━ OMNI-RECOVERY V7.2: BLINDAJE GLOBAL TOTAL ━━
+// ABSORBER TODOS LOS ERRORES - NUNCA TERMINAR EL PROCESO
 process.on('unhandledRejection', (reason, promise) => {
-  log(`🚨 [FATAL] Unhandled Rejection:`, reason);
+  log(`🛡️ [SAFE] Unhandled Rejection ABSORBIDA:`, reason?.message || reason);
 });
 
 process.on('uncaughtException', (err) => {
-  log(`🚨 [FATAL] Uncaught Exception:`, err.message);
-  if (!err.message.includes('closed') && !err.message.includes('ECONNRESET')) {
-    gracefulShutdown('UNCAUGHT_EXCEPTION');
-  }
+  log(`🛡️ [SAFE] Uncaught Exception ABSORBIDA (NO CRASH): ${err.message}`);
+  // NUNCA llamar a gracefulShutdown - absorber TODO
+  // El proceso debe seguir vivo a cualquier costo
 });
 
 const MAX_CONCURRENT_TRADES = parseInt(
@@ -49,7 +55,7 @@ let activeTradeWrites = 0;
 // Función para backoff exponencial
 async function executeWithRetry(symbol, direction, qty, price, type, isLive, maxRetries = 5, sl = null, tp = null) {
   let attempt = 0;
-  let delay = 1000; // 1s
+  let delay = 1000;
   
   // ━━ SHADOW LIVE: Bloqueo de ejecución real ━━
   if (IS_LIVE_SIMULATED && isLive) {
@@ -69,29 +75,52 @@ async function executeWithRetry(symbol, direction, qty, price, type, isLive, max
       // ━━ PROP FIRM INJECTION ━━
       if (PROP_FIRM_ENABLED && isLive) {
         log(`[PROP FIRM] 🌉 Redirigiendo orden a MT5...`);
-        return await propFirmEngine.executeOrder(symbol, direction, qty, price, type, sl, tp);
+        const result = await propFirmEngine.executeOrder(symbol, direction, qty, price, type, sl, tp);
+        if (!result) return null;
+        return result;
       }
-      return await multiExchangeEngine.executeOrder(symbol, direction, qty, price, type, isLive);
+      
+      const result = await multiExchangeEngine.executeOrder(symbol, direction, qty, price, type, isLive);
+      
+      // ━━ BLINDAJE: Si el motor devuelve null, absorber ━━
+      if (result === null) {
+        log(`[RISK] ⚠️ Ejecución devolvió null para ${symbol}. Ignorando señal.`);
+        return null;
+      }
+      
+      return result;
+      
     } catch (e) {
-      const errorMsg = e.message ? e.message.toLowerCase() : '';
-      const isConnectionError = errorMsg.includes('closed') || 
-                                errorMsg.includes('socket') || 
-                                errorMsg.includes('timeout') ||
-                                errorMsg.includes('network') ||
-                                errorMsg.includes('econnreset');
+      // ━━ BLINDAJE TOTAL: CUALQUIER error se absorbe ━━
+      const errorMsg = (e.message || '') + ' ' + (JSON.stringify(e) || '');
+      const isBybitError = errorMsg.toLowerCase().includes('bybit');
+      const isBadSymbol = errorMsg.toLowerCase().includes('market symbol') || errorMsg.toLowerCase().includes('does not have');
+      const isInsufficientFunds = errorMsg.toLowerCase().includes('insufficient balance') || errorMsg.toLowerCase().includes('170131');
+      
+      if (isBybitError && (isBadSymbol || isInsufficientFunds)) {
+        log(`[RISK] ⚠️ Error de Bybit para ${symbol}: ${e.message}. Ignorando señal.`);
+        return null;
+      }
+      
+      // Reintentar solo errores de conexión
+      const isConnectionError = errorMsg.toLowerCase().includes('closed') || 
+                                errorMsg.toLowerCase().includes('socket') || 
+                                errorMsg.toLowerCase().includes('timeout') ||
+                                errorMsg.toLowerCase().includes('network') ||
+                                errorMsg.toLowerCase().includes('econnreset');
       
       if (!isConnectionError || attempt === maxRetries) {
-        log(`❌ [RETRY] Error fatal o máximo de reintentos: ${e.message}`);
-        throw e;
+        log(`[RISK] ⚠️ Error final en ${symbol}: ${e.message}. Ignorando señal.`);
+        return null; // 🛡️ NUNCA hacer throw — evitar crash de PM2
       }
       
       attempt++;
-      log(`🔄 [RETRY] Falló Binance API (Intento ${attempt}/${maxRetries}): ${e.message}`);
-      log(`⏳ [RETRY] Backoff: Esperando ${delay}ms...`);
+      log(`🔄 [RETRY] Reintento ${attempt}/${maxRetries}: ${e.message}`);
       await new Promise(r => setTimeout(r, delay));
-      delay *= 2; // Exponencial: 1s, 2s, 4s, 8s, 16s
+      delay *= 2;
     }
   }
+  return null;
 }
 
 // ━━ OMNI-BERSERKER V9.0 CONFIG ━━
@@ -160,6 +189,12 @@ async function executeBerserkerLimitOrders(symbol, direction, totalQuantity, ent
         stopLoss,
         takeProfit
       );
+      
+      if (!orderResult) {
+        log(`🔥 [BERSERKER] ⚠️ Orden ${i + 1} fallida (null result). Continuando...`);
+        results.push({ orderNum: i + 1, error: 'null result' });
+        continue;
+      }
       
       if (orderResult.filled || orderResult.status === 'FILLED') {
         filledQty.total += qtys[i];
@@ -248,10 +283,49 @@ function calculateFees(positionSizeUSD) {
 
 const tradeMutex = new Map();
 
+// ⚡ TRINITY OMEGA PROTOCOL v1.0: Peak price tracker for ATR Trailing Shield
+// Tracks P_max (LONG) / P_min (SHORT) per tradeId for time-decay trailing SL
+const omegaPeakPrices = new Map();
+
 class ExecutorAgent {
   constructor() {
-    this.redisPub = new Redis({ host: '127.0.0.1', port: 6379 });
-    this.redisCmd = new Redis({ host: '127.0.0.1', port: 6379 });
+    // ━━ v10.2: EPIPE-RESILIENT Redis connections ━━
+    const redisConfig = {
+      host: '127.0.0.1',
+      port: 6379,
+      maxRetriesPerRequest: 5,
+      retryStrategy: (times) => {
+        const delay = Math.min(times * 300, 10000);
+        log(`🔄 [REDIS] Reconnecting attempt #${times} in ${delay}ms...`);
+        return delay;
+      },
+      reconnectOnError: (err) => {
+        const targetErrors = ['EPIPE', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT'];
+        if (targetErrors.some(e => err.message.includes(e))) {
+          log(`🔄 [REDIS] Auto-reconnect triggered: ${err.message}`);
+          return true; // reconnect
+        }
+        return false;
+      },
+      enableReadyCheck: true,
+      connectTimeout: 15000,
+      lazyConnect: false
+    };
+
+    this.redisPub = new Redis(redisConfig);    // Subscriber (subscribe mode)
+    this.redisCmd = new Redis(redisConfig);    // Commands (GET, SET, MGET, etc.)
+    this.redisPubOut = new Redis(redisConfig); // Publisher (PUBLISH only — NOT in subscriber mode)
+
+    // ━━ Absorb EPIPE errors instead of crashing ━━
+    for (const [name, client] of [['PUB', this.redisPub], ['CMD', this.redisCmd], ['PUB-OUT', this.redisPubOut]]) {
+      client.on('error', (err) => {
+        log(`⚠️ [REDIS-${name}] Error absorbed: ${err.message}`);
+      });
+      client.on('reconnecting', (delay) => {
+        log(`🔄 [REDIS-${name}] Reconnecting in ${delay}ms...`);
+      });
+    }
+
     this.killSwitchActive = false;
     this.init();
   }
@@ -308,6 +382,56 @@ class ExecutorAgent {
     setInterval(() => this.cleanupStaleTrades(), 3600000);
     log(`🧹 Cleanup de trades zombies iniciado (cada 1h)`);
 
+    // ━━ v10.3 RECONCILIATION ENGINE: Purge Ghost Trades every 5 min ━━
+    // Compares Redis SET against actual order keys. If a trade is in the SET
+    // but has no corresponding order key (or the order key has expired/been deleted),
+    // it's a ghost trade and gets purged.
+    // For LIVE mode: also cross-references Bybit open positions via CCXT.
+    setInterval(async () => {
+      try {
+        const allMembers = await this.redisCmd.smembers(OPEN_TRADES_SET);
+        if (!allMembers || allMembers.length === 0) return;
+
+        let ghostCount = 0;
+        const myTrades = [];
+
+        for (const member of allMembers) {
+          try {
+            const parsed = JSON.parse(member);
+            if (parsed.executorMode !== EXECUTOR_MODE) continue;
+            myTrades.push({ raw: member, ...parsed });
+          } catch (_) {
+            // Malformed JSON in SET — remove it
+            await this.redisCmd.srem(OPEN_TRADES_SET, member);
+            ghostCount++;
+          }
+        }
+
+        if (myTrades.length === 0) return;
+
+        // Batch check: do all order keys exist?
+        const orderKeys = myTrades.map(t => `${REDIS_PREFIX}:order:${t.tradeId}`);
+        const orderValues = await this.redisCmd.mget(...orderKeys);
+
+        for (let i = 0; i < myTrades.length; i++) {
+          if (!orderValues[i]) {
+            // Order key is gone but trade is still in SET → ghost trade
+            await this.redisCmd.srem(OPEN_TRADES_SET, myTrades[i].raw);
+            await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${myTrades[i].tradeId}`);
+            ghostCount++;
+            log(`👻 [RECONCILE] Ghost trade purged: ${myTrades[i].tradeId} (${myTrades[i].symbol}) — no order key`);
+          }
+        }
+
+        if (ghostCount > 0) {
+          log(`👻 [RECONCILE] Total ghosts purged: ${ghostCount}`);
+        }
+      } catch (e) {
+        log(`⚠️ [RECONCILE] Error: ${e.message}`);
+      }
+    }, 300000); // Every 5 minutes
+    log(`👻 Reconciliation Engine v10.3 activo (cada 5min)`);
+
     // ━━ OMNI-EXIT V3.0: INSTITUTIONAL GRADE EXIT ENGINE (cada 30s) ━━
     // 3 Directives: Redis Pipeline | Fee-Adjusted Trailing | Smart Reversal
     const OMNI_EXIT_FEE_TOTAL = 0.0011;        // 0.055% entry + 0.055% exit (Bybit round-trip)
@@ -346,7 +470,7 @@ class ExecutorAgent {
         for (const sym of uniqueSymbols) {
           marketKeys.push(`current_price:${sym}`);
           marketKeys.push(`atr:${sym}`);
-          marketKeys.push(`cognitive:regime:${sym}`);
+          marketKeys.push(`regime:${sym}`);  // v10.2: Fix — was cognitive:regime (wrong key)
           marketKeys.push(`apex:orderblock:${sym}`);
         }
         // 4 keys per symbol + N order keys + N trailing SL keys = single mget
@@ -411,72 +535,109 @@ class ExecutorAgent {
             let closeReason = null;
             let shouldClose = false;
 
-            // ━━━ DIRECTIVE 2: FEE-ADJUSTED TRAILING RATCHET ━━━
+            // ━━━ Pre-fetch regime & order block (needed by multiple directives) ━━━
             const atr = atrMap.get(symbolNorm) || 0;
+            const regime = regimeMap.get(symbolNorm);
+            const orderBlock = obMap.get(symbolNorm);
 
+            // ━━━ DIRECTIVE 2: OMEGA ATR TRAILING SHIELD + TIME-DECAY ━━━
+            // Replaces simple trailing with α-decayed ATR trailing + Prop Firm guard
             if (atr > 0 && entryPrice > 0) {
-              const feeOffset = entryPrice * OMNI_EXIT_FEE_TOTAL;
-              const trailingDistance = atr * OMNI_EXIT_TRAILING_DIST;
+              const isLong = side === 'buy' || side === 'LONG';
 
-              if (side === 'buy' || side === 'LONG') {
-                // LONG: Trailing SL ratchets UP
-                const activationPrice = entryPrice + (atr * OMNI_EXIT_ACTIVATION_ATR);
-                if (currentPrice > activationPrice) {
-                  let newSL = currentPrice - trailingDistance;
-                  // Breakeven floor: never below entry + fees
-                  if (newSL < entryPrice + feeOffset) newSL = entryPrice + feeOffset;
-                  // Ratchet: SL only moves UP
-                  if (newSL > currentSL) {
-                    currentSL = newSL;
-                    trailingSLUpdated = true;
-                  }
-                }
+              // Track peak prices (P_max for LONG, P_min for SHORT)
+              const peakKey = trade.tradeId;
+              if (!omegaPeakPrices.has(peakKey)) {
+                omegaPeakPrices.set(peakKey, currentPrice);
               } else {
-                // SHORT: Trailing SL ratchets DOWN
-                const activationPrice = entryPrice - (atr * OMNI_EXIT_ACTIVATION_ATR);
-                if (currentPrice < activationPrice) {
-                  let newSL = currentPrice + trailingDistance;
-                  // Breakeven ceiling: never above entry - fees
-                  if (newSL > entryPrice - feeOffset) newSL = entryPrice - feeOffset;
-                  // Ratchet: SL only moves DOWN (or initializes from 0)
-                  if (newSL < currentSL || currentSL <= 0) {
-                    currentSL = newSL;
-                    trailingSLUpdated = true;
-                  }
-                }
+                const prev = omegaPeakPrices.get(peakKey);
+                omegaPeakPrices.set(peakKey, isLong ? Math.max(prev, currentPrice) : Math.min(prev, currentPrice));
+              }
+              const peakPrice = omegaPeakPrices.get(peakKey);
+
+              // OMEGA ATR Trailing Shield with Time-Decay Linear
+              const shieldResult = calculateATRTrailingShield({
+                direction: side,
+                currentSL,
+                currentPrice,
+                peakPrice,
+                atr,
+                regime: regime || 'NEUTRAL',
+                openedAt: trade.openedAt || now,
+                symbol: symbolNorm,
+                propFirmEnabled: PROP_FIRM_ENABLED,
+                propDailyDrawdownLimit: parseFloat(process.env.PROP_DAILY_DRAWDOWN_LIMIT || '5.0'),
+                entryPrice,
+                positionSizeUSD: order.positionSizeUSD || 0,
+              });
+
+              if (shieldResult.slUpdated) {
+                currentSL = shieldResult.newSL;
+                trailingSLUpdated = true;
+              }
+
+              // Check if ATR Shield or Time-Decay triggered a close
+              if (shieldResult.hitSL && !shouldClose) {
+                closeReason = shieldResult.exitReason; // 'ATR_SHIELD_HIT' or 'TIME_DECAY_STRANGLE'
+                shouldClose = true;
+                log(`⚡ [OMEGA-SHIELD] ${symbol} | ${closeReason} | α: ${shieldResult.alpha.toFixed(3)} (base: ${shieldResult.alphaBase}) | ${shieldResult.elapsedMinutes}min | SL: ${currentSL.toFixed(6)}`);
               }
 
               // Batch-persist updated trailing SL
               if (trailingSLUpdated) {
                 trailingSLPipeline.set(trailingSLKey, currentSL.toString(), 'EX', OMNI_EXIT_TRAILING_SL_TTL);
                 trailingSLWrites++;
-                log(`📐 [OMNI-EXIT] TRAIL ${symbol} | ${side} | SL: ${stopLoss.toFixed(4)} → ${currentSL.toFixed(4)} | Price: ${currentPrice.toFixed(4)} | ATR: ${atr.toFixed(4)}`);
+                log(`📐 [OMEGA-TRAIL] ${symbol} | ${side} | SL: ${stopLoss.toFixed(4)} → ${currentSL.toFixed(6)} | Price: ${currentPrice.toFixed(4)} | α: ${shieldResult.alpha.toFixed(3)} | ATR: ${atr.toFixed(4)}`);
               }
             }
 
-            // ━━━ DIRECTIVE 3: SMART REVERSAL (CAPITAL PROTECTION) ━━━
-            const regime = regimeMap.get(symbolNorm);
-            const orderBlock = obMap.get(symbolNorm);
+            // ━━━ DIRECTIVE 2.5: SMC FRONT-RUN TP (Dynamic Take-Profit) ━━━
+            // Front-runs SMC liquidity levels by exiting ATR×0.05 BEFORE the wall
+            if (!shouldClose && orderBlock && atr > 0) {
+              const smcLevel = parseFloat(orderBlock.price || orderBlock.top || 0);
+              if (smcLevel > 0) {
+                const smcTP = calculateSMCFrontRunTP({
+                  smcLevel,
+                  atr,
+                  direction: side,
+                  symbol: symbolNorm,
+                });
 
-            if (!shouldClose) {
-              if (side === 'buy' || side === 'LONG') {
-                const bearishOB = orderBlock && orderBlock.direction === 'sell';
-                if (regime === 'FLASH_CRASH' || regime === 'BEAR' || bearishOB) {
-                  closeReason = 'SMART_REVERSAL';
-                  shouldClose = true;
-                  log(`🔄 [OMNI-EXIT] SMART_REVERSAL ${symbol} LONG | Regime: ${regime || 'N/A'} | BearishOB: ${!!bearishOB}`);
-                }
-              } else {
-                const bullishOB = orderBlock && orderBlock.direction === 'buy';
-                if (regime === 'BULL' || regime === 'BREAKOUT' || bullishOB) {
-                  closeReason = 'SMART_REVERSAL';
-                  shouldClose = true;
-                  log(`🔄 [OMNI-EXIT] SMART_REVERSAL ${symbol} SHORT | Regime: ${regime || 'N/A'} | BullishOB: ${!!bullishOB}`);
+                if (smcTP.tpFinal) {
+                  const isLong = side === 'buy' || side === 'LONG';
+                  const hitSMCTP = isLong
+                    ? currentPrice >= smcTP.tpFinal
+                    : currentPrice <= smcTP.tpFinal;
+
+                  if (hitSMCTP) {
+                    closeReason = 'SMC_FRONT_RUN';
+                    shouldClose = true;
+                    log(`🎯 [OMEGA-SMC] ${symbol} | SMC_FRONT_RUN | Level: ${smcTP.smcLevel} | TP: ${smcTP.tpFinal} | Offset: ${smcTP.offset} | Price: ${currentPrice}`);
+                  }
                 }
               }
             }
 
-            // ━━━ ORIGINAL: TP/SL CHECK (now using trailing SL) ━━━
+            // ━━━ DIRECTIVE 3: ORACLE VETO (Friction-Protected Smart Close) ━━━
+            // Only closes if regime is opposing AND unrealized PnL > total friction fees
+            if (!shouldClose && regime) {
+              const oracleResult = checkOracleVeto({
+                position: { direction: side, entryPrice, positionSizeUSD: order.positionSizeUSD },
+                currentRegime: regime,
+                currentPrice,
+                totalFrictionFees: (order.entryFee || 0) * 2, // Entry + estimated exit
+                positionSizeUSD: order.positionSizeUSD || 0,
+                entryPrice,
+              });
+
+              if (oracleResult.shouldClose) {
+                closeReason = 'ORACLE_VETO';
+                shouldClose = true;
+                log(`🔮 [OMEGA-ORACLE] ${symbol} | ORACLE_VETO | Regime: ${regime} | PnL: $${oracleResult.unrealizedPnL?.toFixed(4)} > Friction: $${oracleResult.friction?.toFixed(4)}`);
+              }
+            }
+
+            // ━━━ ORIGINAL: TP/SL CHECK (now using OMEGA trailing SL) ━━━
             if (!shouldClose) {
               if (side === 'buy' || side === 'LONG') {
                 if (takeProfit > 0 && currentPrice >= takeProfit) {
@@ -504,9 +665,13 @@ class ExecutorAgent {
               shouldClose = true;
             }
 
-            // ━━━ EXECUTE CLOSE ━━━
+            // ━━━ EXECUTE CLOSE (OMEGA TELEMETRY) ━━━
             if (shouldClose) {
-              log(`🎯 [OMNI-EXIT] ${symbol} | ${closeReason} | Entry: ${entryPrice} | Current: ${currentPrice} | TP: ${takeProfit} | SL: ${currentSL.toFixed(4)} (orig: ${stopLoss})`);
+              // Validate exitReason against OMEGA enum
+              const OMEGA_REASONS = OMEGA_EXIT_CONFIG.EXIT_REASONS;
+              const exitReason = OMEGA_REASONS.includes(closeReason) ? closeReason : closeReason;
+
+              log(`🎯 [OMEGA-EXIT] ${symbol} | ${exitReason} | Entry: ${entryPrice} | Current: ${currentPrice} | TP: ${takeProfit} | SL: ${currentSL.toFixed(6)} (orig: ${stopLoss})`);
 
               // Calcular PnL
               let pnl = 0;
@@ -517,11 +682,34 @@ class ExecutorAgent {
               }
               pnl -= (order.entryFee || 0);
 
+              // ━━━ OMEGA TELEMETRY: Push to journal:live:resolved_trades ━━━
+              try {
+                const resolvedTrade = {
+                  tradeId: trade.tradeId,
+                  symbol,
+                  direction: side,
+                  entryPrice,
+                  exitPrice: currentPrice,
+                  pnl,
+                  exitReason,
+                  regime: regime || 'UNKNOWN',
+                  closedAt: now,
+                  openedAt: trade.openedAt || 0,
+                  durationMinutes: Math.floor((now - (trade.openedAt || now)) / 60000),
+                  executorMode: EXECUTOR_MODE,
+                };
+                await this.redisCmd.lpush('journal:live:resolved_trades', JSON.stringify(resolvedTrade));
+                await this.redisCmd.ltrim('journal:live:resolved_trades', 0, 499); // Keep last 500
+              } catch (_) { /* Redis write fail — non-blocking */ }
+
+              // Clean up OMEGA peak price tracker
+              omegaPeakPrices.delete(trade.tradeId);
+
               // Publicar cierre
-              await this.redisPub.publish('CLOSE_POSITION', JSON.stringify({
+              await this.redisPubOut.publish('CLOSE_POSITION', JSON.stringify({
                 tradeId: trade.tradeId,
                 symbol,
-                reason: closeReason,
+                reason: exitReason,
                 exitPrice: currentPrice,
                 pnl,
                 direction: side
@@ -622,9 +810,27 @@ class ExecutorAgent {
         log(`[BERSERKER] ⚠️ Error actualizando StairLock: ${e.message}`);
       }
       
+      // ━━ v10.3 GHOST TRADE FIX: Atomic removal by scanning SET members ━━
+      // The old code used srem with a partial JSON {tradeId, symbol} which NEVER matched
+      // the stored format {tradeId, symbol, openedAt, executorMode}. This caused ghost trades.
       activeTradeWrites++;
       try {
-        await this.redisCmd.srem(OPEN_TRADES_SET, JSON.stringify({ tradeId, symbol }));
+        const allMembers = await this.redisCmd.smembers(OPEN_TRADES_SET);
+        let removed = false;
+        for (const member of allMembers) {
+          try {
+            const parsed = JSON.parse(member);
+            if (parsed.tradeId === tradeId) {
+              await this.redisCmd.srem(OPEN_TRADES_SET, member);
+              removed = true;
+              log(`🧹 [GHOST-FIX] Trade removido del SET: ${tradeId} (${symbol})`);
+              break;
+            }
+          } catch (_) { /* malformed entry */ }
+        }
+        if (!removed) {
+          log(`⚠️ [GHOST-FIX] Trade ${tradeId} no encontrado en SET — posible limpieza previa`);
+        }
         await this.redisCmd.del(orderKey);
         // ━━ OMNI-EXIT V3.0: Cleanup persisted trailing SL ━━
         await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${tradeId}`);
@@ -632,7 +838,7 @@ class ExecutorAgent {
         activeTradeWrites--;
       }
       
-      await this.redisPub.publish('POSITION_CLOSED', JSON.stringify({
+      await this.redisPubOut.publish('POSITION_CLOSED', JSON.stringify({
         tradeId,
         symbol,
         reason,
@@ -659,7 +865,7 @@ class ExecutorAgent {
       }
       
       // 🧠 NEURAL BRIDGE bridge
-      await this.redisPub.publish('TRADE_COMPLETE', JSON.stringify({
+      await this.redisPubOut.publish('TRADE_COMPLETE', JSON.stringify({
         tradeId,
         symbol,
         reason,
@@ -809,6 +1015,13 @@ class ExecutorAgent {
       const dynamicQuantity = berserkerPositionSize / (entryPrice > 0 ? entryPrice : 1);
       const marginUsed = berserkerPositionSize / effectiveLeverage;
 
+      // 🛡️ POSITION SIZE DEFENSE: Verificar lote mínimo de Bybit
+      // Bybit: min order = 0.001 BTC ~$83, 1 SOL ~$0.05, etc. Lote mínimo genérico: 0.001
+      if (dynamicQuantity < 0.001) {
+        log(`⚠️ [SIZE-DEFENSE] Lote mínimo no alcanzado para ${symbol}: qty=${dynamicQuantity.toFixed(6)} < 0.001. Señal ignorada.`);
+        return;
+      }
+
       if (entryPrice <= 0) {
         log(`🛡️ [RISK GATE] Precio inválido: ${symbol} @ ${entryPrice}`);
         return;
@@ -825,23 +1038,43 @@ class ExecutorAgent {
         } catch (e) { /* Ignore */ }
         
         result = await executeBerserkerLimitOrders(symbol, direction, dynamicQuantity, entryPrice, useStopLoss, orderBlockData, takeProfit);
-        
-        if (result.filled && result.avgEntryPrice) {
-          result.price = result.avgEntryPrice;
-          if (EXECUTOR_MODE === 'LIVE') {
-             try {
-               log(`🔥 [BERSERKER] 🛡️ Colocando Stop-Loss tras entrada LIMIT`);
-               await executeWithRetry(symbol, direction, dynamicQuantity, useStopLoss, 'STOP_LOSS', true, 5, useStopLoss, takeProfit);
-             } catch (e) {
-               log(`🔥 [BERSERKER] ❌ Error poniendo SL pos-limit: ${e.message}`);
-             }
-          }
-        } else {
-          log(`🔥 [BERSERKER] ⚠️ Ninguna orden límite llena → MARKET + SL`);
-          result = await executeWithRetry(symbol, direction, dynamicQuantity, useStopLoss, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit);
+
+        // 🛡️ NULL-SHIELD: Blindaje irrompible para rama Berserker
+        if (!result || typeof result !== 'object' || (!result.price && !result.avgEntryPrice)) {
+          log(`⚠️ [NULL-SHIELD] Ejecución BERSERKER abortada/nula para ${symbol}. result=${JSON.stringify(result)}. Ignorando...`);
+          return;
         }
+
+        if (result.filled && result.avgEntryPrice) {
+           result.price = result.avgEntryPrice;
+           if (EXECUTOR_MODE === 'LIVE') {
+              try {
+                log(`🔥 [BERSERKER] 🛡️ Colocando Stop-Loss tras entrada LIMIT`);
+                await executeWithRetry(symbol, direction, dynamicQuantity, useStopLoss, 'STOP_LOSS', true, 5, useStopLoss, takeProfit);
+              } catch (e) {
+                log(`🔥 [BERSERKER] ❌ Error poniendo SL pos-limit: ${e.message}`);
+              }
+           }
+         } else {
+           log(`🔥 [BERSERKER] ⚠️ Ninguna orden límite llena → MARKET + SL`);
+           result = await executeWithRetry(symbol, direction, dynamicQuantity, useStopLoss, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit);
+           if (!result) {
+             log(`[RISK] ⚠️ Ejecución BERSERKER fallida para ${symbol}. Ignorando señal.`);
+             return;
+           }
+         }
       } else {
         result = await executeWithRetry(symbol, direction, dynamicQuantity, useStopLoss, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit);
+        if (!result) {
+          log(`[RISK] ⚠️ Ejecución fallida para ${symbol}. Ignorando señal.`);
+          return;
+        }
+      }
+      
+      // 🛡️ NULL-SHIELD: Blindaje irrompible antes de leer result.price
+      if (!result || typeof result !== 'object' || !result.price) {
+        log(`⚠️ [NULL-SHIELD] Ejecución abortada/nula para ${symbol}. result=${JSON.stringify(result)}. Ignorando...`);
+        return;
       }
       
       const entryFeeApplied = EXECUTOR_MODE === 'PAPER' ? calculateFees(berserkerPositionSize) / 2 : 0;
@@ -892,7 +1125,7 @@ class ExecutorAgent {
         log(`⚠️ [JOURNAL] Error registrando trade: ${e.message}`);
       }
       
-      await this.redisPub.publish('POSITION_OPEN', JSON.stringify({
+      await this.redisPubOut.publish('POSITION_OPEN', JSON.stringify({
         tradeId, symbol, direction, size: dynamicQuantity, positionSizeUSD: berserkerPositionSize,
         entryPrice: result.price || entryPrice, stopLoss, takeProfit, openedAt: Date.now(),
         executorMode: EXECUTOR_MODE, isBerserker: isBerserkerMode

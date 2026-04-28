@@ -42,6 +42,17 @@ async function fetchWeights() {
             retryStrategy: (times) => Math.min(times * 100, 2000),
             enableReadyCheck: true
         });
+        
+        redis.on('error', (err) => {
+          if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+            console.log('⚠️ [SAFE] Redis EPIPE error atrapado (cognitiveAdapter):', err.message);
+          } else {
+            console.error('[COGNITIVE] Redis error:', err.message);
+          }
+        });
+        redis.on('end', () => {
+          console.log('⚠️ [SAFE] Redis conexión cerrada (cognitiveAdapter). ioredis reintentará automáticamente');
+        });
     }
     
     if (now - lastFetch < CACHE_TTL) {

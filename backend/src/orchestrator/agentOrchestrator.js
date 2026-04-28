@@ -40,11 +40,33 @@ class AgentOrchestrator extends EventEmitter {
       maxRetriesPerRequest: 3
     });
 
+    this.publisher.on('error', (err) => {
+      if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+        console.log('⚠️ [SAFE] Redis EPIPE error atrapado (publisher):', err.message);
+      } else {
+        console.error('[AgentOrchestrator] Publisher error:', err.message);
+      }
+    });
+    this.publisher.on('end', () => {
+      console.log('⚠️ [SAFE] Redis publisher cerrado. ioredis reintentará automáticamente');
+    });
+
     this.subscriber = new Redis({
       host: process.env.REDIS_HOST || '127.0.0.1',
       port: parseInt(process.env.REDIS_PORT) || 6379,
       lazyConnect: true,
       maxRetriesPerRequest: 3
+    });
+
+    this.subscriber.on('error', (err) => {
+      if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+        console.log('⚠️ [SAFE] Redis EPIPE error atrapado (subscriber):', err.message);
+      } else {
+        console.error('[AgentOrchestrator] Subscriber error:', err.message);
+      }
+    });
+    this.subscriber.on('end', () => {
+      console.log('⚠️ [SAFE] Redis subscriber cerrado. ioredis reintentará automáticamente');
     });
 
     try {

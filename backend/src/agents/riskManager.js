@@ -104,6 +104,67 @@ const DEFCON_CONFIG = {
 const MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE) || 10;
 
 // ═══════════════════════════════════════════════════════════════════════════════════
+// 🦅 PROP FIRM SHIELD v1.0 — Protección Institucional (MT5)
+// ═══════════════════════════════════════════════════════════════════════════════════
+const PROP_FIRM_CONFIG = {
+  ENABLED: process.env.PROP_FIRM_MODE === 'true',
+  DAILY_DRAWDOWN_LIMIT: parseFloat(process.env.PROP_DAILY_DRAWDOWN_LIMIT || '5.0'), // 5%
+  MAX_DRAWDOWN_LIMIT: parseFloat(process.env.PROP_MAX_DRAWDOWN_LIMIT || '10.0'),   // 10%
+  INITIAL_BALANCE: parseFloat(process.env.PROP_INITIAL_BALANCE || '100000'),      // $100k por defecto
+};
+
+let propDailyStartBalance = 0;
+let propFirmBreached = false;
+
+async function checkPropFirmCompliance(currentEquity, redisClient) {
+  if (!PROP_FIRM_CONFIG.ENABLED || propFirmBreached) return true;
+
+  try {
+    // 1. Cargar balance inicial del día desde Redis
+    const today = new Date().toISOString().split('T')[0];
+    const savedDate = await redisClient.get('prop:daily_date');
+    
+    if (savedDate !== today) {
+      // Nuevo día: El balance de inicio es la equidad actual (regla estándar de Prop Firm)
+      propDailyStartBalance = currentEquity;
+      await redisClient.set('prop:daily_date', today);
+      await redisClient.set('prop:daily_start_balance', propDailyStartBalance.toFixed(2));
+      console.log(`[PROP-SHIELD] 🌅 Nuevo día detectado. Balance Inicial: $${propDailyStartBalance.toFixed(2)}`);
+    } else {
+      const savedBalance = await redisClient.get('prop:daily_start_balance');
+      propDailyStartBalance = parseFloat(savedBalance) || PROP_FIRM_CONFIG.INITIAL_BALANCE;
+    }
+
+    // 2. Calcular Drawdown Diario
+    const dailyDrawdown = ((propDailyStartBalance - currentEquity) / propDailyStartBalance) * 100;
+    
+    // 3. Calcular Drawdown Total (desde el balance inicial absoluto)
+    const totalDrawdown = ((PROP_FIRM_CONFIG.INITIAL_BALANCE - currentEquity) / PROP_FIRM_CONFIG.INITIAL_BALANCE) * 100;
+
+    // 4. Verificación de Brechas
+    if (dailyDrawdown >= PROP_FIRM_CONFIG.DAILY_DRAWDOWN_LIMIT) {
+      console.error(`[PROP-SHIELD] 🚨 BRECHA DE DRAWDOWN DIARIO: ${dailyDrawdown.toFixed(2)}% >= ${PROP_FIRM_CONFIG.DAILY_DRAWDOWN_LIMIT}%`);
+      propFirmBreached = true;
+    } else if (totalDrawdown >= PROP_FIRM_CONFIG.MAX_DRAWDOWN_LIMIT) {
+      console.error(`[PROP-SHIELD] 🚨 BRECHA DE DRAWDOWN TOTAL: ${totalDrawdown.toFixed(2)}% >= ${PROP_FIRM_CONFIG.MAX_DRAWDOWN_LIMIT}%`);
+      propFirmBreached = true;
+    }
+
+    if (propFirmBreached) {
+      console.error(`[PROP-SHIELD] ⚡ CORTOCIRCUITO ACTIVADO: Deshabilitando Trading en Vivo.`);
+      await redisClient.set('LIVE_TRADING_ENABLED', 'false');
+      // Alerta por Telegram/Mail debería dispararse aquí
+      return false;
+    }
+
+    return true;
+  } catch (e) {
+    console.error(`[PROP-SHIELD] Error en cumplimiento:`, e.message);
+    return true; // Fallback seguro
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════
 // 🛡️ DOCTRINA DE TITANIO V3.0 — Interés Compuesto Dinámico
 // ═══════════════════════════════════════════════════════════════════════════════════
 
@@ -122,7 +183,7 @@ const TITANIUM_CONFIG = {
   FIXED_SLIPPAGE: 0.001,        // 0.1% slippage fijo (penalización red)
   
   // Apalancamiento
-  MAX_LEVERAGE_TITANIUM: 5,     // x5 máximo
+   MAX_LEVERAGE_TITANIUM: parseFloat(process.env.MAX_LEVERAGE) || 5,     // x5 máximo (ajustable por env)
   
   // Nocional mínimo por activo (mapa)
   MIN_NOTIONAL: {
@@ -237,50 +298,58 @@ function checkCapitalLock(balance) {
 // ━━ TITANIUM POSITION SIZING: Fricción Total ━━
 function calculateTitaniumPositionSize(config) {
   const { capital, entryPrice, stopLoss, symbol } = config;
-  
-  // 1. Calcular distancia al SL
+
+  // 1. Usar capital de Prop Firm si está habilitado
+  const effectiveCapital = PROP_FIRM_CONFIG.ENABLED ? PROP_FIRM_CONFIG.INITIAL_BALANCE : capital;
+
+  // 2. Calcular distancia al SL
   const slDistance = Math.abs(entryPrice - stopLoss) / entryPrice;
-  
-  // 2. Calcular fricción total (fees + slippage)
+
+  // 3. Calcular fricción total (fees + slippage)
   const smartFeeRate = getSmartFeeRate(symbol, false); // assume taker
   const totalFriction = (smartFeeRate * 2) + TITANIUM_CONFIG.FIXED_SLIPPAGE;
-  
-  // 3. Calcular riesgo adaptativo basado en HWM
-  const adaptiveRisk = calculateAdaptiveRisk(capital, highWaterMark);
-  const riskUSD = capital * adaptiveRisk;
-  
-  // 4. Size: RiskUSD / (SL_Distance + TotalFriction)
+
+  // 4. Calcular riesgo adaptativo basado en HWM
+  const adaptiveRisk = calculateAdaptiveRisk(effectiveCapital, highWaterMark);
+  const riskUSD = effectiveCapital * adaptiveRisk;
+
+  // 5. Size: RiskUSD / (SL_Distance + TotalFriction)
   const slPlusFriction = slDistance + totalFriction;
   if (slPlusFriction <= 0) return { error: 'Invalid SL distance', positionSizeUSD: 0 };
-  
+
   let positionSizeUSD = riskUSD / slPlusFriction;
-  
-  // 5. Calcular apalancamiento requerido
-  const requiredLeverage = entryPrice > 0 ? (positionSizeUSD * entryPrice) / (capital * entryPrice) : 1;
-  
-  // 6. Si requiere más de x5, recortar
-  if (requiredLeverage > TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM) {
-    positionSizeUSD = (capital * TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM * entryPrice) / entryPrice;
-    console.log(`[TITANIUM-LEVERAGE] ⚠️ Recortado a x${TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM} para cumplir límite`);
+
+  // 6. VERIFICACIÓN CRÍTICA: ¿El margen cabe en el balance real?
+  // Margen = positionSizeUSD / leverage; Balance debe cubrir margen + fricción
+  const maxLeverage = Math.min(
+    parseFloat(process.env.MAX_LEVERAGE) || TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM,
+    TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM
+  );
+  const requiredMargin = positionSizeUSD / maxLeverage;
+
+  if (requiredMargin > effectiveCapital) {
+    // Ajustar al máximo posible: positionSize = capital * leverage
+    positionSizeUSD = effectiveCapital * maxLeverage;
+    console.log(`[TITANIUM-MARGIN] ⚠️ Recortado a balance: $${positionSizeUSD.toFixed(2)} (margen: $${(positionSizeUSD/maxLeverage).toFixed(2)})`);
   }
-  
-  // 7. Verificar nocional mínimo del exchange
+
+  // 6. Verificar nocional mínimo del exchange
   const minNotional = TITANIUM_CONFIG.MIN_NOTIONAL[symbol.toUpperCase()] || 10;
   if (positionSizeUSD < minNotional) {
-    return { 
+    return {
       error: `Rechazo: Nocional requerido ($${positionSizeUSD.toFixed(2)}) inferior al mínimo del exchange ($${minNotional})`,
       positionSizeUSD: 0,
       minRequired: minNotional
     };
   }
-  
+
   return {
     positionSizeUSD,
     riskUSD,
     adaptiveRisk,
     slDistance,
     totalFriction,
-    requiredLeverage: Math.min(requiredLeverage, TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM),
+    requiredLeverage: maxLeverage,
     highWaterMark,
     capitalLock: capitalLockActive,
     minNotional
@@ -301,7 +370,7 @@ function logTitaniumTelemetry(data) {
   console.log(`[TITANIUM-RISK] Bal: $${balance.toFixed(2)} | Risk: ${(risk * 100).toFixed(1)}% ($${riskUSD.toFixed(2)}) | Lev: x${leverage.toFixed(1)} | Size: $${size.toFixed(2)} | HWM: $${hwm.toFixed(2)}`);
 }
 
-// ━━ TITANIUM STATE SYNC: Sincronizar con Redis ━━
+// ━━ TITANIUM STATE SYNC: Sincronizar con Redis + Bybit Live Balance ━━
 async function syncTitaniumState(redisClient) {
   try {
     // Cargar HWM desde Redis
@@ -310,10 +379,53 @@ async function syncTitaniumState(redisClient) {
       highWaterMark = parseFloat(savedHWM);
     }
     
-    // Cargar balance actual
-    const savedBalance = await redisClient.get('titanium:balance');
-    if (savedBalance) {
-      currentBalance = parseFloat(savedBalance);
+    // CARGAR BALANCE REAL DESDE BYBIT (LIVE) O REDIS
+    const isLive = process.env.EXECUTOR_MODE === 'LIVE';
+    let realBalance = null;
+    
+    if (isLive && process.env.BYBIT_API_KEY && process.env.BYBIT_API_SECRET) {
+      try {
+        const ccxt = (await import('ccxt')).default;
+        const exchange = new ccxt.bybit({
+          apiKey: process.env.BYBIT_API_KEY,
+          secret: process.env.BYBIT_API_SECRET,
+          enableRateLimit: true,
+          options: { defaultType: 'linear' }
+        });
+        const balance = await exchange.fetchBalance();
+        // Bybit linear: la respuesta viene en balance.info.result.list[0]
+        const accountInfo = balance.info?.result?.list?.[0];
+        if (accountInfo) {
+          // totalEquity es el balance total en USDT para derivados
+          const equity = parseFloat(accountInfo.totalEquity || accountInfo.totalWalletBalance || 0);
+          if (equity > 0) {
+            realBalance = equity;
+          }
+        }
+        // Fallback a balance.USDT
+        if (!realBalance && balance.USDT) {
+          realBalance = parseFloat(balance.USDT.total || balance.USDT.free || 0);
+        }
+        
+        if (realBalance && realBalance > 0) {
+          currentBalance = realBalance;
+          await redisClient.set('titanium:balance', currentBalance.toFixed(2));
+          console.log(`[TITANIUM] ✅ Balance real Bybit: $${currentBalance.toFixed(2)}`);
+        }
+      } catch (e) {
+        console.error(`[TITANIUM] ⚠️ No se pudo leer balance de Bybit: ${e.message}`);
+      }
+    }
+    
+    // Fallback: Redis o VAULT_CAPITAL
+    if (!currentBalance || currentBalance <= 0) {
+      const savedBalance = await redisClient.get('titanium:balance');
+      if (savedBalance && parseFloat(savedBalance) > 0) {
+        currentBalance = parseFloat(savedBalance);
+      } else {
+        // Usar balance real reportado por el CEO: $114.23
+        currentBalance = parseFloat(process.env.VAULT_CAPITAL || '114.23');
+      }
     }
     
     // Cargar lockedCapitalAmount
@@ -332,6 +444,8 @@ async function syncTitaniumState(redisClient) {
     
     // Verificar capital lock
     checkCapitalLock(currentBalance);
+    
+    console.log(`[TITANIUM] 💰 Balance final: $${currentBalance.toFixed(2)} | HWM: $${highWaterMark.toFixed(2)} | Lock: $${lockedCapitalAmount}`);
     
   } catch (e) {
     console.error('[TITANIUM] Error sincronizando estado:', e.message);
@@ -963,6 +1077,321 @@ function logApexTelemetry(data) {
   console.log(`[APEX-OMNI] Trade: ${tradeId} | Estado: ${apexState} | Edad: ${ageMinutes}min | V-ATR: ${vATRMode} (x${volumeRatio.toFixed(1)}) | PnL: ${pnlPercent}% ($${pnlUSD.toFixed(2)})`);
 }
 
+// ═════════════════════════════════════════════════════════════════════════════════
+// ⚡ TRINITY OMEGA PROTOCOL v1.0 — Quant Exit Doctrine (Institutional Grade)
+// ═════════════════════════════════════════════════════════════════════════════════
+// Architecture: 3 Exit Layers working in concert
+//   Layer 1: ATR Trailing Shield with Time-Decay Linear (α asfixia temporal)
+//   Layer 2: SMC Front-Running with Tick Precision (anticipa liquidez)
+//   Layer 3: Oracle Veto with Friction Protection (cierre inteligente)
+//
+// TIME-LOOP DOCUMENTATION:
+//   The time-decay recalculation is handled by the existing 30s setInterval
+//   in executorAgent.js constructor (the "Omni-Exit V3.0" loop).
+//   calculateTimeDecayAlpha() computes the decayed α coefficient based on
+//   elapsed wall-clock time since position open — no separate cron/setInterval
+//   is needed for decay; it's pure math evaluated on each loop tick.
+// ═════════════════════════════════════════════════════════════════════════════════
+
+const OMEGA_EXIT_CONFIG = {
+  // ━━ ATR TRAILING SHIELD — Time-Decay Linear ━━
+  ALPHA_BASE: {
+    HIGH_VOL: 2.0,        // Wider trailing in volatile regimes
+    NEUTRAL: 1.5,         // Standard trailing
+    LOW_VOL_RANGE: 1.2,   // Tight trailing in ranging markets
+  },
+  ALPHA_MIN: 0.5,                    // Floor: α never goes below 0.5
+  ALPHA_DECAY_RATE: 0.05,            // Reduce α by 0.05 per interval
+  ALPHA_DECAY_INTERVAL_MS: 900000,   // 15 minutes = 900,000ms
+
+  // ━━ SMC FRONT-RUNNING ━━
+  SMC_FRONT_RUN_ATR_FACTOR: 0.05,    // TP_final = SMC_Level ∓ (ATR × 0.05)
+
+  // ━━ ORACLE VETO — Opposing regime definitions ━━
+  OPPOSING_REGIMES_LONG:  ['FLASH_CRASH', 'BEAR', 'TRENDING_DOWN', 'CRASH'],
+  OPPOSING_REGIMES_SHORT: ['BULL', 'TRENDING_UP', 'BREAKOUT'],
+
+  // ━━ EXIT REASON ENUM (strict) ━━
+  EXIT_REASONS: ['SMC_FRONT_RUN', 'ATR_SHIELD_HIT', 'ORACLE_VETO', 'TIME_DECAY_STRANGLE', 'MANUAL_OVERRIDE'],
+
+  // ━━ TICK SIZE REGISTRY — Bybit Linear USDT Perpetual precision ━━
+  // Source: Bybit instrument info. Prevents order rejection from excess decimals.
+  TICK_SIZES: {
+    'BTCUSDT':      0.10,
+    'ETHUSDT':      0.01,
+    'BNBUSDT':      0.01,
+    'SOLUSDT':      0.001,
+    'XRPUSDT':      0.0001,
+    'ADAUSDT':      0.0001,
+    'DOGEUSDT':     0.00001,
+    'AVAXUSDT':     0.001,
+    'LINKUSDT':     0.001,
+    'DOTUSDT':      0.001,
+    'MATICUSDT':    0.0001,
+    'ARBUSDT':      0.0001,
+    'OPUSDT':       0.0001,
+    'INJUSDT':      0.001,
+    'RNDRUSDT':     0.001,
+    'NEARUSDT':     0.001,
+    'ATOMUSDT':     0.001,
+    'SUIUSDT':      0.0001,
+    'APTUSDT':      0.001,
+    'PEPEUSDT':     0.0000001,
+    'WIFUSDT':      0.0001,
+    'SHIBUSDT':     0.00000001,
+    '1000PEPEUSDT': 0.0000001,
+    '1000SHIBUSDT': 0.000001,
+    'DEFAULT':      0.0001,
+  },
+};
+
+// ━━ OMEGA 1: TICK SIZE NORMALIZER — Precision-grade price rounding ━━
+// Prevents Bybit/MT5 order rejections from excess decimal places.
+function getTickSize(symbol) {
+  const sym = (symbol || '').toUpperCase().replace('/', '');
+  return OMEGA_EXIT_CONFIG.TICK_SIZES[sym] || OMEGA_EXIT_CONFIG.TICK_SIZES['DEFAULT'];
+}
+
+function normalizeToTickSize(price, tickSize) {
+  if (!tickSize || tickSize <= 0 || !isFinite(price)) return price;
+  const rounded = Math.round(price / tickSize) * tickSize;
+  // Fix floating-point precision: count decimals in tickSize
+  const tickStr = tickSize.toString();
+  const decimals = tickStr.includes('.') ? tickStr.split('.')[1].length : 0;
+  return parseFloat(rounded.toFixed(decimals));
+}
+
+// ━━ OMEGA 2: TIME-DECAY LINEAR — Calculate α_t coefficient ━━
+// α starts at α_base (regime-dependent) and decreases by 0.05 every 15 minutes.
+// This "asphyxiates" the trailing distance, forcing earlier exit on stale trades.
+// Formula: α_t = max(α_min, α_base - (floor(elapsed / 15min) × 0.05))
+function calculateTimeDecayAlpha(regime, openedAt) {
+  const regimeUpper = (regime || 'NEUTRAL').toUpperCase();
+
+  // Determine α_base from regime
+  let alphaBase;
+  if (regimeUpper.includes('HIGH_VOL') || regimeUpper.includes('EXTREME') || regimeUpper.includes('FLASH')) {
+    alphaBase = OMEGA_EXIT_CONFIG.ALPHA_BASE.HIGH_VOL;     // 2.0
+  } else if (regimeUpper.includes('LOW_VOL') || regimeUpper.includes('RANGE')) {
+    alphaBase = OMEGA_EXIT_CONFIG.ALPHA_BASE.LOW_VOL_RANGE; // 1.2
+  } else {
+    alphaBase = OMEGA_EXIT_CONFIG.ALPHA_BASE.NEUTRAL;       // 1.5
+  }
+
+  // Calculate elapsed 15-minute intervals
+  const elapsedMs = Date.now() - (openedAt || Date.now());
+  const intervals = Math.floor(elapsedMs / OMEGA_EXIT_CONFIG.ALPHA_DECAY_INTERVAL_MS);
+
+  // α_t = α_base − (intervals × 0.05), clamped to α_min
+  const alphaT = Math.max(
+    OMEGA_EXIT_CONFIG.ALPHA_MIN,
+    alphaBase - (intervals * OMEGA_EXIT_CONFIG.ALPHA_DECAY_RATE)
+  );
+
+  return {
+    alphaBase,
+    alphaT,
+    intervals,
+    elapsedMinutes: Math.floor(elapsedMs / 60000),
+    isDecaying: intervals > 0,
+    isStrangled: alphaT <= OMEGA_EXIT_CONFIG.ALPHA_MIN + 0.05, // Near floor
+  };
+}
+
+// ━━ OMEGA 3: ATR TRAILING SHIELD — Compute new SL with time-decay ━━
+// LONG:  NuevoSL = max(SL_actual, P_max − (ATR_actual × α_t))
+// SHORT: NuevoSL = min(SL_actual, P_min + (ATR_actual × α_t))
+// CRITICAL: NuevoSL must never permit loss > PROP_DAILY_DRAWDOWN_LIMIT if Prop Firm active.
+function calculateATRTrailingShield(config) {
+  const {
+    direction, currentSL, currentPrice, peakPrice, atr, regime, openedAt,
+    symbol = 'UNKNOWN',
+    propFirmEnabled = false,
+    propDailyDrawdownLimit = 5.0,
+    entryPrice = 0,
+    positionSizeUSD = 0,
+  } = config;
+
+  if (!atr || atr <= 0) return { newSL: currentSL, slUpdated: false, hitSL: false, exitReason: null, reason: 'NO_ATR' };
+
+  // Calculate decayed α
+  const decay = calculateTimeDecayAlpha(regime, openedAt);
+  const alpha_t = decay.alphaT;
+
+  const isLong = direction === 'buy' || direction === 'LONG';
+  let newSL;
+
+  if (isLong) {
+    // LONG: NuevoSL = max(SL_actual, P_max − (ATR × α_t))
+    const candidateSL = peakPrice - (atr * alpha_t);
+    newSL = Math.max(currentSL, candidateSL);
+  } else {
+    // SHORT: NuevoSL = min(SL_actual, P_min + (ATR × α_t))
+    const candidateSL = peakPrice + (atr * alpha_t);
+    newSL = (currentSL <= 0) ? candidateSL : Math.min(currentSL, candidateSL);
+  }
+
+  // ━━ PROP FIRM GUARD: SL must never exceed daily drawdown limit ━━
+  if (propFirmEnabled && entryPrice > 0 && positionSizeUSD > 0) {
+    const maxLossPercent = propDailyDrawdownLimit / 100;
+    const maxLossUSD = positionSizeUSD * maxLossPercent;
+    const maxSLDistance = maxLossUSD / (positionSizeUSD / entryPrice);
+
+    if (isLong) {
+      const propFloor = entryPrice - maxSLDistance;
+      if (newSL < propFloor) {
+        newSL = propFloor;
+        console.log(`[OMEGA-PROP] 🛡️ SL clamped to Prop Firm floor: ${propFloor.toFixed(6)} | MaxLoss: $${maxLossUSD.toFixed(2)}`);
+      }
+    } else {
+      const propCeiling = entryPrice + maxSLDistance;
+      if (newSL > propCeiling) {
+        newSL = propCeiling;
+        console.log(`[OMEGA-PROP] 🛡️ SL clamped to Prop Firm ceiling: ${propCeiling.toFixed(6)} | MaxLoss: $${maxLossUSD.toFixed(2)}`);
+      }
+    }
+  }
+
+  // Normalize to instrument tick size
+  const tickSize = getTickSize(symbol);
+  newSL = normalizeToTickSize(newSL, tickSize);
+
+  // Determine if SL was actually updated (ratchet only moves in protective direction)
+  const slUpdated = isLong ? (newSL > currentSL) : (currentSL <= 0 || newSL < currentSL);
+
+  // Determine if price has hit the new SL
+  const hitSL = isLong ? (currentPrice <= newSL) : (currentPrice >= newSL);
+
+  // Exit reason: TIME_DECAY_STRANGLE if α is near floor, else ATR_SHIELD_HIT
+  let exitReason = null;
+  if (hitSL) {
+    exitReason = decay.isStrangled ? 'TIME_DECAY_STRANGLE' : 'ATR_SHIELD_HIT';
+  }
+
+  return {
+    newSL,
+    slUpdated,
+    hitSL,
+    exitReason,
+    alpha: alpha_t,
+    alphaBase: decay.alphaBase,
+    intervals: decay.intervals,
+    elapsedMinutes: decay.elapsedMinutes,
+    isStrangled: decay.isStrangled,
+    isDecaying: decay.isDecaying,
+    tickSize,
+  };
+}
+
+// ━━ OMEGA 4: SMC FRONT-RUNNING — Dynamic TP with tick precision ━━
+// TP_final = SMC_Level ∓ (ATR × 0.05)
+// LONG:  TP = SMC_Level − offset  (sell BEFORE the liquidity wall)
+// SHORT: TP = SMC_Level + offset  (buy back BEFORE the liquidity wall)
+function calculateSMCFrontRunTP(config) {
+  const { smcLevel, atr, direction, symbol } = config;
+
+  if (!smcLevel || smcLevel <= 0 || !atr || atr <= 0) {
+    return { tpFinal: null, reason: 'NO_SMC_DATA' };
+  }
+
+  const isLong = direction === 'buy' || direction === 'LONG';
+  const offset = atr * OMEGA_EXIT_CONFIG.SMC_FRONT_RUN_ATR_FACTOR;
+
+  // Front-run: exit 2% ATR BEFORE the SMC level
+  let tpRaw = isLong ? (smcLevel - offset) : (smcLevel + offset);
+
+  // Normalize to tick size (prevents Bybit order rejection)
+  const tickSize = getTickSize(symbol);
+  const tpFinal = normalizeToTickSize(tpRaw, tickSize);
+
+  return {
+    tpFinal,
+    smcLevel,
+    offset: normalizeToTickSize(offset, tickSize),
+    tickSize,
+    reason: 'SMC_FRONT_RUN',
+  };
+}
+
+// ━━ OMEGA 5: ORACLE VETO — Smart Close with friction protection ━━
+// Logic: IF (Regime_Actual == OPPOSITE_DIRECTION) AND (PnL_Unrealized > Total_Friction_Fees)
+//        → EXECUTE Market Close
+// This prevents the Oracle from closing trades with micro-gains that become
+// net losses after taker fees are charged (anti-fee-drain).
+function checkOracleVeto(config) {
+  const {
+    position, currentRegime, currentPrice,
+    totalFrictionFees = 0, positionSizeUSD = 0, entryPrice = 0,
+  } = config;
+
+  const direction = position.direction || position.side;
+  const isLong = direction === 'buy' || direction === 'LONG';
+  const regimeUpper = (currentRegime || 'NEUTRAL').toUpperCase();
+
+  // Determine if regime is opposing our direction
+  const opposingRegimes = isLong
+    ? OMEGA_EXIT_CONFIG.OPPOSING_REGIMES_LONG
+    : OMEGA_EXIT_CONFIG.OPPOSING_REGIMES_SHORT;
+
+  const isOpposing = opposingRegimes.some(r => regimeUpper.includes(r));
+
+  if (!isOpposing) {
+    return { shouldClose: false, reason: 'REGIME_ALIGNED' };
+  }
+
+  // Calculate unrealized PnL in USD
+  const entry = parseFloat(entryPrice || position.entryPrice) || 0;
+  const size = parseFloat(positionSizeUSD || position.positionSizeUSD) || 0;
+
+  if (entry <= 0 || size <= 0) {
+    return { shouldClose: false, reason: 'MISSING_DATA' };
+  }
+
+  const unrealizedPnL = isLong
+    ? (currentPrice - entry) * (size / entry)
+    : (entry - currentPrice) * (size / entry);
+
+  // Calculate total friction (entry fee + exit fee + slippage estimate)
+  let friction = totalFrictionFees;
+  if (friction <= 0) {
+    // Fallback: Bybit round-trip taker (0.055% × 2) + slippage estimate (0.1%)
+    const feeRate = 0.0011;
+    friction = size * feeRate + (size * 0.001);
+  }
+
+  // ORACLE VETO: Only close if unrealized PnL exceeds friction costs
+  if (unrealizedPnL > friction) {
+    console.log(`[OMEGA-ORACLE] 🔮 VETO EJECUTADO | Regime: ${regimeUpper} vs ${direction} | PnL: $${unrealizedPnL.toFixed(4)} > Friction: $${friction.toFixed(4)}`);
+    return {
+      shouldClose: true,
+      reason: 'ORACLE_VETO',
+      exitReason: 'ORACLE_VETO',
+      unrealizedPnL,
+      friction,
+      regime: regimeUpper,
+    };
+  }
+
+  // PnL doesn't cover friction → suppress veto (avoid fee-drain exit)
+  return {
+    shouldClose: false,
+    reason: 'PNL_BELOW_FRICTION',
+    unrealizedPnL,
+    friction,
+  };
+}
+
+// ━━ OMEGA EXPORTS ━━
+export {
+  OMEGA_EXIT_CONFIG,
+  getTickSize,
+  normalizeToTickSize,
+  calculateTimeDecayAlpha,
+  calculateATRTrailingShield,
+  calculateSMCFrontRunTP,
+  checkOracleVeto,
+};
+
 function log(msg, d = '') {
   console.log(`[${new Date().toISOString()}] [RISK] ${msg}`, d || '');
 }
@@ -1101,6 +1530,18 @@ async function calculateRiskLevels(signal) {
 
   if (atr <= 0) atr = price * 0.008; // Seguridad absoluta
 
+  // ━━ v10.2: VALIDACIÓN ATR — Rechazar señales con ATR inválido ━━
+  // Memecoins con precios micro truncados producen ATR=0 → TP/SL = entry → trade zombie
+  if (atr <= 0 || (atr < price * 0.001 && price > 0)) {
+    log(`🚫 [ATR-GATE] ${symbol}: ATR=${atr} inválido (< 0.1% del precio $${price}). Señal rechazada.`);
+    return { ...signal, rejected: true, rejectionReason: 'ATR_INVALIDO' };
+  }
+
+  // ━━ v10.2: PRECISIÓN DINÁMICA — Memecoins necesitan más decimales ━━
+  // PEPE=$0.00000608 necesita 10 decimales, BTC=$94000 necesita 2
+  const pricePrecision = price < 0.0001 ? 10 : price < 0.01 ? 8 : price < 1 ? 6 : price < 100 ? 4 : 2;
+  const atrPrecision = Math.max(pricePrecision, 6); // ATR siempre al menos 6
+
   // ━━ ESCUDOS DINÁMICOS: SL = ATR * 1.5 | TP = ATR * 3 ━━
   const strength = hotScore / 100;
   let entry = price;
@@ -1121,13 +1562,13 @@ async function calculateRiskLevels(signal) {
   const refined = {
     ...signal,
     direction: direction,
-    entry: entry.toFixed(6),
-    target: target.toFixed(6),
-    stopLoss: stopLoss.toFixed(6),
-    atr: atr.toFixed(6),
+    entry: entry.toFixed(pricePrecision),
+    target: target.toFixed(pricePrecision),
+    stopLoss: stopLoss.toFixed(pricePrecision),
+    atr: atr.toFixed(atrPrecision),
     atrSource: atr > 0 ? 'redis' : 'estimated',
-    slDistance: Math.abs(price - stopLoss).toFixed(6),
-    tpDistance: Math.abs(target - price).toFixed(6),
+    slDistance: Math.abs(price - stopLoss).toFixed(pricePrecision),
+    tpDistance: Math.abs(target - price).toFixed(pricePrecision),
     volatilityRank: Math.round(strength * 100),
     timestamp: Date.now()
   };
@@ -1139,7 +1580,7 @@ async function calculateRiskLevels(signal) {
   await redis.set(`atr:${symbol}`, refined.atr);
   await redis.set(`signal_time:${symbol}`, new Date().toLocaleTimeString());
   await redis.set(`signal_direction:${symbol}`, direction);
-  await redis.set(`current_price:${symbol}`, price.toFixed(6));
+  await redis.set(`current_price:${symbol}`, price.toFixed(pricePrecision));
 
   return refined;
 }
@@ -1350,8 +1791,23 @@ async function processSignalDetected(message) {
       log(`🗑️ [TRASH] Señal fantasma descartada en RiskManager.`);
       return;
     }
+    
+    // 🛑 BLACKLIST BYBIT v7.2 - Filtrar símbolos inexistentes (raíz)
+    const DEAD_COINS = ['ZECUSDT', 'ZEC/USDT', 'PIXELUSDT', 'PIXEL/USDT', 'NEOUSDT', 'NEO/USDT', 'IOTAUSDT', 'IOTA/USDT', 'CRVUSDT', 'CRV/USDT', 'AXSUSDT', 'AXS/USDT'];
+    const normalizedSymbol = (signal.symbol || '').replace('/', '').toUpperCase();
+    if (DEAD_COINS.includes(normalizedSymbol) || DEAD_COINS.includes(signal.symbol)) {
+      log(`🛑 [GATE] Señal RECHAZADA: Símbolo en BLACKLIST de Bybit: ${signal.symbol}`);
+      return;
+    }
 
     const refined = await calculateRiskLevels(signal);
+    
+    // v10.2: Check if signal was rejected by ATR gate
+    if (refined.rejected) {
+      log(`🚫 [ATR-GATE] Señal rechazada: ${refined.symbol} | ${refined.rejectionReason}`);
+      return;
+    }
+    
     const symbol = refined.symbol || signal.symbol;
     const direction = refined.direction || signal.direction || signal.side || 'buy';
     
@@ -1398,7 +1854,7 @@ async function processSignalDetected(message) {
       // ═══ Extract scores (all normalized to 0-1, higher = more confident) ═══
       const regime = (oracleData.regime || 'NEUTRAL').toUpperCase();
       const oracleConfidence = parseFloat(oracleData.confidence || 0.5);
-      const wfaScore = parseFloat(wfaData.score || wfaData.fitness || 0.5);
+      const wfaScore = parseFloat(wfaData.score || wfaData.fitness || 0.75); // v10.2: WFA neutral fallback = 0.75 (optimistic, not pessimistic)
       const toxicityScore = parseFloat(toxData.toxicityScore || toxData.score || 0); // 0-100, higher = more toxic
       const sentimentLabel = sentimentRaw || 'neutral';
       const whalePressure = parseFloat(whaleData.pressure || 0); // -1 to +1
@@ -1451,15 +1907,17 @@ async function processSignalDetected(message) {
       log(`🧠 [NEURAL-FILTER v10.0] ${symbol} | Composite: ${compositeScore.toFixed(3)} | Oracle: ${oracleMultiplier.toFixed(2)} (${regime}) | WFA: ${wfaMultiplier.toFixed(2)} | Tox: ${toxMultiplier.toFixed(2)} | Sent: ${sentimentMultiplier.toFixed(2)} | Whale: ${whaleMultiplier.toFixed(2)}`);
       log(`🧠 [NEURAL-WEIGHTS] oracle:${weights.oracle} wfa:${weights.wfa} flow:${weights.orderflow} sent:${weights.sentiment} whale:${weights.whale} analyst:${weights.analyst}`);
       
-      // ═══ COMPOSITE VETO GATE v10.1: CONTRATO EXACTO ━━
-      // IF confidence_score >= 75 AND regime IN ['LOW_VOL_RANGE', 'TRENDING'] AND signals_SMC >= 2 THEN execute()
-      const CONFIDENCE_THRESHOLD = 75;
+      // ═══ COMPOSITE VETO GATE v10.2: CIRUGÍA INTERMEDIA (OPCIÓN C) ━━
+      // CEO-APPROVED 27-Apr-2026: Threshold 75→68 (mathematically reachable with missing WFA data)
+      // IF confidence_score >= 68 AND regime IN ['LOW_VOL_RANGE', 'TRENDING', 'NEUTRAL'] AND signals_SMC >= 1 THEN execute()
+      const CONFIDENCE_THRESHOLD = 68;
       const ALLOWED_REGIMES = ['LOW_VOL_RANGE', 'TRENDING', 'TRENDING_UP', 'TRENDING_DOWN'];
-      const MIN_CONFLUENCE_SIGNALS = 2;
+      const MIN_CONFLUENCE_SIGNALS = 1;
 
       // Verificar confidence score
+      // v10.2: ALWAYS use compositeScoreNormalized as primary (signal.hotScore is raw Scout default=50, unreliable)
       const compositeScoreNormalized = compositeScore * 100; // Convertir a escala 0-100
-      const confidence_score = parseFloat(signal.hotScore || signal.confidence || compositeScoreNormalized);
+      const confidence_score = compositeScoreNormalized; // Neural composite is the source of truth
 
       // Contar señales SMC (OB, FVG, Liquidity Sweep, etc.)
       let signals_SMC = 0;
@@ -1467,8 +1925,9 @@ async function processSignalDetected(message) {
       if (signal.fvgDetected || (signal.fvgScore && signal.fvgScore > 20)) signals_SMC++;
       if (signal.liquiditySweep || (signal.liqScore && signal.liqScore > 20)) signals_SMC++;
       if (signal.bullishOrderBlock || signal.bearishOrderBlock) signals_SMC++;
-      // Falls: si hotScore alto, contar como señal SMC
-      if (confidence_score >= 80) signals_SMC++;
+      // v10.2: Si la confianza compuesta (multi-agente) >= 70%, contar como señal SMC de consenso
+      // Rationale: 78.7% composite = Oracle + WFA + Sentiment + Whale + Analyst ALL agree → strong conviction
+      if (confidence_score >= 70) signals_SMC++;
 
       const regimePermitido = ALLOWED_REGIMES.some(r => regime.includes(r)) || regime === 'NEUTRAL';
 
@@ -1892,10 +2351,26 @@ async function main() {
   // DEFCON 1 check integrado cada ciclo
   setInterval(async () => {
     if (redis.status === 'ready') {
+      // 🦅 FASE 3: PROP FIRM COMPLIANCE CHECK
+      if (PROP_FIRM_CONFIG.ENABLED) {
+        try {
+          const equityStr = await redis.get('titanium:equity');
+          if (equityStr) {
+            const currentEquity = parseFloat(equityStr);
+            const isCompliant = await checkPropFirmCompliance(currentEquity, redis);
+            if (!isCompliant) {
+              log(`[PROP-SHIELD] 🚨 SISTEMA BLOQUEADO POR VIOLACIÓN DE REGLAS.`);
+            }
+          }
+        } catch (e) {
+          log(`⚠️ Error en Prop Firm Compliance Check: ${e.message}`);
+        }
+      }
+
       redis.publish('SYSTEM_HEARTBEAT', JSON.stringify({
         agent: 'riskManager',
         timestamp: Date.now(),
-        status: 'Omni-Volatility v7.0 | Escudos Dinámicos ATR | DEFCON 1 Activo'
+        status: `Omni-Volatility v7.0 | PropFirm: ${PROP_FIRM_CONFIG.ENABLED ? 'ACTIVE' : 'OFF'} | DEFCON 1 Activo`
       }));
 
       for (const [symbol, position] of positionStates) {

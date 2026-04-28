@@ -23,6 +23,17 @@ if (existsSync(envPath)) {
 
 const redis = new Redis({ host: '127.0.0.1', port: 6379 });
 
+redis.on('error', (err) => {
+  if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+    console.log('⚠️ [SAFE] Redis EPIPE error atrapado (alertAgent):', err.message);
+  } else {
+    console.error('[ALERTS] Redis error:', err.message);
+  }
+});
+redis.on('end', () => {
+  console.log('⚠️ [SAFE] Redis conexión cerrada (alertAgent). ioredis reintentará automáticamente');
+});
+
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '';
 const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL || '';

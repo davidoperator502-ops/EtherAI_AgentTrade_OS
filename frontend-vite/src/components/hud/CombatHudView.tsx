@@ -85,11 +85,12 @@ export default function CombatHudView() {
   const [connected, setConnected] = useState(false);
   const [time, setTime] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'CRYPTO' | 'WALL_STREET' | 'PERFORMANCE'>('CRYPTO');
+  const [mode, setMode] = useState('PAPER');
 
   // CRYPTO STATE
   const [positions, setPositions] = useState<LivePosition[]>([]);
   const [radar, setRadar] = useState<RadarAsset[]>([]);
-  const [stats, setStats] = useState({ balance: 0, realizedPnl: 0, equity: 0 });
+  const [stats, setStats] = useState({ balance: 0, realizedPnl: 0, equity: 0, winRate: 0 });
 
   // TRADFI STATE
   const [tradfiPositions, setTradfiPositions] = useState<LivePosition[]>([]);
@@ -105,14 +106,16 @@ export default function CombatHudView() {
     newSocket.on('disconnect', () => setConnected(false));
 
     // CRYPTO HANDLERS
-    newSocket.on('omni_state_update', (data: OmniState) => {
+    newSocket.on('omni_state_update', (data: any) => {
       if (data) {
+        if (data.mode) setMode(data.mode);
         setPositions(data.positions || []);
-        const totalUnrealized = (data.positions || []).reduce((acc, p) => acc + (p.unrealizedPnl || 0), 0);
+        const totalUnrealized = (data.positions || []).reduce((acc: number, p: any) => acc + (p.unrealizedPnl || 0), 0);
         setStats({ 
           balance: data.balance, 
           realizedPnl: data.realizedPnl,
-          equity: data.balance + totalUnrealized 
+          equity: data.equity || (data.balance + totalUnrealized),
+          winRate: data.winRate || 0
         });
       }
     });
@@ -164,6 +167,12 @@ export default function CombatHudView() {
               ETHERAI <span className={activeTab === 'CRYPTO' ? 'text-cyan-400' : 'text-amber-400'}>QUANTUM</span>
               <span className="text-2xl md:text-4xl font-mono opacity-20 ml-8 italic">v10.0</span>
             </h1>
+            
+            <div className="flex items-center gap-6 mt-4">
+              <span className={`px-8 py-2 rounded-full font-black text-2xl border transition-all duration-500 ${mode === 'LIVE' ? 'bg-red-500/20 border-red-500/50 text-red-500 animate-pulse shadow-[0_0_50px_rgba(239,68,68,0.4)]' : 'bg-white/10 border-white/20 text-white/40'}`}>
+                {mode === 'LIVE' ? '🔴 LIVE-FIRE' : `○ ${mode}`}
+              </span>
+            </div>
 
             {/* TABS SELECTOR - FORZADO */}
             <div className="flex items-center gap-6 mt-12 bg-white/5 p-2 rounded-full w-fit border border-white/10 backdrop-blur-xl">
@@ -317,7 +326,7 @@ export default function CombatHudView() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
             <Card title="CRYPTO ALPHA">
                <div className="flex flex-col items-center justify-center py-20">
-                  <span className="text-[10rem] font-black text-cyan-400">68%</span>
+                  <span className="text-[10rem] font-black text-cyan-400">{Math.round(stats.winRate)}%</span>
                   <span className="text-2xl font-mono opacity-30 tracking-[0.5em]">WIN RATE</span>
                </div>
             </Card>
@@ -336,8 +345,8 @@ export default function CombatHudView() {
       <div className="fixed bottom-0 left-0 right-0 bg-black/95 backdrop-blur-3xl border-t-4 border-white/[0.2] p-8 md:p-12 z-50">
         <div className="w-full flex flex-col xl:flex-row items-center justify-between gap-12">
           <div className="flex flex-col">
-            <span className={`font-black text-3xl md:text-5xl animate-pulse tracking-[0.2em] ${activeTab === 'CRYPTO' ? 'text-emerald-400' : 'text-amber-400'}`}>
-              {activeTab} MODE ACTIVE
+            <span className={`font-black text-3xl md:text-5xl animate-pulse tracking-[0.2em] ${mode === 'LIVE' ? 'text-red-500' : (activeTab === 'CRYPTO' ? 'text-emerald-400' : 'text-amber-400')}`}>
+              {mode === 'LIVE' ? 'LIVE-FIRE' : activeTab} MODE ACTIVE
             </span>
             <span className="text-white/30 text-lg md:text-2xl font-mono font-bold uppercase tracking-widest">Doctrine: Quimera_V10_PRO</span>
           </div>

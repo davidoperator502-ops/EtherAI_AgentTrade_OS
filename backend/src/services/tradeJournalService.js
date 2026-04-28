@@ -65,7 +65,7 @@ class TradeJournalService {
    * Registra un nuevo trade
    */
   async logTrade(tradeData) {
-    const tradeId = tradeData.id || `trade_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const tradeId = tradeData.id || tradeData.tradeId || `trade_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     
     const journalEntry = {
       id: tradeId,
@@ -156,6 +156,15 @@ class TradeJournalService {
       // Actualizar en Redis
       await this.redis.setex(key, JOURNAL_TTL, JSON.stringify(updatedTrade));
 
+      // ━━ ETHERAI v10.0: Maintain a list of resolved trades for HUD sync ━━
+      try {
+        const resolvedListKey = `${REDIS_PREFIX}:resolved_trades`;
+        await this.redis.lpush(resolvedListKey, JSON.stringify(updatedTrade));
+        await this.redis.ltrim(resolvedListKey, 0, 99); // Mantener solo los últimos 100
+      } catch (e) {
+        console.error('[JOURNAL] ⚠️ Error actualizando lista de resueltos:', e.message);
+      }
+
       // Actualizar en Supabase - solo si está disponible
       if (supabase) {
         try {
@@ -208,11 +217,13 @@ class TradeJournalService {
   async getTrades(filters = {}) {
     const { limit = 50, offset = 0, status, symbol, mode } = filters;
     
+    const queryStatus = status ? status.toUpperCase() : null;
+
     // Intentar Supabase primero
     if (supabase) {
       let query = supabase.from('trade_journal').select('*');
       
-      if (status) query = query.eq('status', status);
+      if (queryStatus) query = query.eq('status', queryStatus);
       if (symbol) query = query.eq('symbol', symbol);
       if (mode) query = query.eq('mode', mode);
       
@@ -224,29 +235,35 @@ class TradeJournalService {
     }
 
     // Fallback: Scan Redis
-    const Pattern = `${REDIS_PREFIX}:trade:*`;
+    const targetMode = mode || process.env.EXECUTOR_MODE || 'PAPER';
+    const dynamicPrefix = (targetMode.toUpperCase() === 'LIVE' || targetMode.toUpperCase() === 'LIVE_SIMULATED') ? 'journal:live' : 'journal:paper';
+    const Pattern = `${dynamicPrefix}:trade:*`;
     const trades = [];
+    console.log(`[JOURNAL] 🔍 Buscando en Redis con patrón: ${Pattern} | status: ${queryStatus} | mode: ${mode}`);
     
     try {
       let cursor = '0';
+      let scannedKeys = 0;
       do {
         const [newCursor, keys] = await this.redis.scan(cursor, 'MATCH', Pattern, 'COUNT', 100);
         cursor = newCursor;
+        scannedKeys += keys.length;
         
         for (const key of keys) {
           const data = await this.redis.get(key);
           if (data) {
             const trade = JSON.parse(data);
             if (
-              (!status || trade.status === status) &&
-              (!symbol || trade.symbol === symbol) &&
-              (!mode || trade.mode === mode)
+              (!queryStatus || (trade.status && trade.status.toUpperCase() === queryStatus)) &&
+              (!symbol || (trade.symbol && trade.symbol.toUpperCase() === symbol.toUpperCase())) &&
+              (!mode || (trade.mode && trade.mode.toUpperCase() === mode.toUpperCase()))
             ) {
               trades.push(trade);
             }
           }
         }
       } while (cursor !== '0' && trades.length < limit + offset);
+      console.log(`[JOURNAL] 📊 Scan completado. Keys scaneadas: ${scannedKeys}. Trades encontrados que cumplen filtros: ${trades.length}`);
     } catch (e) {
       console.log('[JOURNAL] ⚠️ Redis scan error:', e.message);
     }

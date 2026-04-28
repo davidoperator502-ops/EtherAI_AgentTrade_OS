@@ -38,6 +38,17 @@ class SimpleOrchestrator extends EventEmitter {
       maxRetriesPerRequest: 3
     });
 
+    this.redis.on('error', (err) => {
+      if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+        console.log('⚠️ [SAFE] Redis EPIPE error atrapado (simpleOrchestrator):', err.message);
+      } else {
+        console.error('[SimpleOrchestrator] Redis error:', err.message);
+      }
+    });
+    this.redis.on('end', () => {
+      console.log('⚠️ [SAFE] Redis conexión cerrada (simpleOrchestrator). ioredis reintentará automáticamente');
+    });
+
     try {
       await this.redis.connect();
       console.log('✅ Redis conectado');

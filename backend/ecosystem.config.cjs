@@ -64,6 +64,7 @@ module.exports = {
       name: 'EtherAI-Executor-PAPER',
       script: './src/agents/executorAgent.js',
       cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      node_args: '--env-file=.env.local',
       max_memory_restart: '500M',
       max_restarts: 10,
       min_uptime: '10s',
@@ -88,6 +89,7 @@ module.exports = {
       name: 'EtherAI-Executor-LIVE',
       script: './src/agents/executorAgent.js',
       cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      node_args: '--env-file=.env.local',
       max_memory_restart: '200M',
       max_restarts: 10,
       min_uptime: '10s',
@@ -99,17 +101,15 @@ module.exports = {
         NODE_ENV: 'production',
         EXECUTOR_MODE: 'LIVE',
         REDIS_PREFIX: 'executor:live',
-        VAULT_CAPITAL: 100,
-        MAX_CONCURRENT_TRADES: 5,
+        VAULT_CAPITAL: 114,
+        MAX_CONCURRENT_TRADES: 15,
         POSITION_SIZE_USD: 20,
-        MAX_LEVERAGE: 10,
+        MAX_LEVERAGE: 2,
         LIVE_TRADING_ENABLED: 'true',
         LIVE_SHADOW_MODE: 'false',
-        USE_SMC: 'true',
-        BINANCE_TESTNET_KEY: 'X824jxS0liczC0TUsrrzRart0J9F9wTtZcU3MmJEGuOpcNpl5mDDiVzxnqu0B4bo',
-        BINANCE_TESTNET_SECRET: 'jE8ucm7fuJmhFOCvCelki6ybWBJ5EZ3fN2kmUMwrUvc5efe6MZxBHDkXcOA0mikZ'
-        // SHADOW MODE: alive via testnet.binance.vision (dinero virtual, libro real)
-        // Para fuego REAL: cambiar LIVE_SHADOW_MODE a 'false' y configurar API keys reales
+        USE_SMC: 'true'
+        // API keys loaded from .env.local via --env-file flag
+        // BYBIT_API_KEY, BYBIT_API_SECRET, OKX_API_KEY, OKX_API_SECRET, OKX_PASSWORD
       }
     },
     {

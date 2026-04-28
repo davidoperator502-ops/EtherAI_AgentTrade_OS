@@ -11,6 +11,8 @@ export class RobustWebSocket {
             this.onConnectionChange = options.onConnectionChange || (() => {});
             this.onError = options.onError || console.error;
             this.onReconnect = options.onReconnect || (() => {});
+            this.onOpen = options.onOpen || (() => {});
+            this.parser = options.parser || null;
             
             this.ws = null;
             this.reconnectAttempts = 0;
@@ -58,19 +60,20 @@ export class RobustWebSocket {
         setupEventHandlers() {
             this.ws.onopen = () => {
                 console.log(`[RobustWS] ✅ WebSocket conectado: ${this.url}`);
-                dispatchQuantLog('SUCCESS', `✅ [WS FORTRESS] Conectado a Binance. Escuchando: ${this.symbols.join(', ')}`);
+                dispatchQuantLog('SUCCESS', `✅ [WS FORTRESS] Conectado. Escuchando: ${this.symbols.join(', ')}`);
                 this.reconnectAttempts = 0;
                 this.currentDelay = this.baseDelay;
                 this.lastSuccessfulConnection = Date.now();
                 this.onConnectionChange(true);
+                this.onOpen(this.ws);
                 this.startHeartbeat();
                 this.reconnectCount = 0;
                 
-                if (global.io) global.io.emit('ws_status', { status: 'CONNECTED' });
+                if (global.io) global.io.emit('ws_status', { status: 'CONNECTED', url: this.url });
                 
-                binanceCircuitBreaker.recordSuccess();
-                const stats = binanceCircuitBreaker.getState();
-                console.log(`[RobustWS] 📊 Circuit Breaker: ${stats.state}`);
+                if (this.url.includes('binance')) {
+                    binanceCircuitBreaker.recordSuccess();
+                }
             };
     
             this.ws.on('ping', () => {
@@ -90,8 +93,17 @@ export class RobustWebSocket {
                 
                 try {
                     const data = JSON.parse(event.data);
-                    const payload = data.data || data;
                     
+                    if (this.parser) {
+                        const parsed = this.parser(data);
+                        if (parsed) {
+                            this.onPriceUpdate(parsed);
+                        }
+                        return;
+                    }
+
+                    // Default Binance parser
+                    const payload = data.data || data;
                     if (payload && payload.s && payload.c) {
                         this.onPriceUpdate({
                             symbol: payload.s,
@@ -122,11 +134,12 @@ export class RobustWebSocket {
             this.ws.onerror = (err) => {
                 this.errorCount++;
                 this.onError(err);
+                console.error(`[RobustWS] ❌ Error completo:`, JSON.stringify(err, Object.getOwnPropertyNames(err)));
                 console.error(`[RobustWS] ❌ Error: ${err.message || 'Unknown error'}`);
                 
-                binanceCircuitBreaker.recordFailure();
-                const stats = binanceCircuitBreaker.getState();
-                console.warn(`[RobustWS] 📊 Circuit Breaker: ${stats.state} (failures: ${stats.failures})`);
+                if (this.url.includes('binance')) {
+                    binanceCircuitBreaker.recordFailure();
+                }
             };
         }
     
@@ -146,7 +159,12 @@ export class RobustWebSocket {
     
                 // Assume the connection is dead until a pong proves otherwise
                 this.isAlive = false;
-                this.ws.ping();
+                
+                try {
+                    this.ws.ping();
+                } catch (e) {
+                    console.error('[RobustWS] Error enviando ping:', e.message);
+                }
             }, this.heartbeatInterval);
         }
     stopHeartbeat() {
@@ -218,8 +236,39 @@ export function createBinanceWebSocket(symbols, callbacks, isFutures = true) {
     return new RobustWebSocket({
         url,
         symbols: symbols.map(s => s.toLowerCase()),
-        heartbeatInterval: 15000, // Reduced from 30s to 15s for faster detection
+        heartbeatInterval: 15000,
         maxHeartbeatMiss: 2,
+        ...callbacks
+    });
+}
+
+export function createBybitWebSocket(symbols, callbacks) {
+    const url = 'wss://stream.bybit.com/v5/public/linear';
+    
+    return new RobustWebSocket({
+        url,
+        symbols: symbols.map(s => s.toUpperCase()),
+        onOpen: (ws) => {
+            const msg = {
+                op: 'subscribe',
+                args: symbols.map(s => `tickers.${s.toUpperCase()}`)
+            };
+            ws.send(JSON.stringify(msg));
+            console.log('[BybitWS] 🛰️ Subscripción enviada:', msg.args);
+        },
+        parser: (data) => {
+            if (data.topic && data.topic.startsWith('tickers.') && data.data) {
+                const ticker = data.data;
+                return {
+                    symbol: ticker.symbol,
+                    price: parseFloat(ticker.lastPrice),
+                    change24h: parseFloat(ticker.price24hPcnt) * 100, // Bybit format might vary, pcnt is usually 0.01 for 1%
+                    timestamp: data.ts || Date.now(),
+                    raw: data
+                };
+            }
+            return null;
+        },
         ...callbacks
     });
 }

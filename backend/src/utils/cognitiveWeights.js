@@ -33,6 +33,18 @@ async function connect() {
         enableReadyCheck: true,
         lazyConnect: true
     });
+    
+    redis.on('error', (err) => {
+      if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+        console.log('⚠️ [SAFE] Redis EPIPE error atrapado (cognitiveWeights):', err.message);
+      } else {
+        console.error('[WEIGHTS] Redis error:', err.message);
+      }
+    });
+    redis.on('end', () => {
+      console.log('⚠️ [SAFE] Redis conexión cerrada (cognitiveWeights). ioredis reintentará automáticamente');
+    });
+    
     await redis.connect();
     return redis;
 }

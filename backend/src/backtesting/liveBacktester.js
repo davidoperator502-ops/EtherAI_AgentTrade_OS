@@ -19,10 +19,32 @@ const redis = new Redis({
   lazyConnect: true
 });
 
+redis.on('error', (err) => {
+  if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+    console.log('⚠️ [SAFE] Redis EPIPE error atrapado (main):', err.message);
+  } else {
+    console.error('[BACKTEST] Redis error:', err.message);
+  }
+});
+redis.on('end', () => {
+  console.log('⚠️ [SAFE] Redis conexión cerrada (main). ioredis reintentará automáticamente');
+});
+
 const redisSub = new Redis({
   host: REDIS_HOST,
   port: REDIS_PORT,
   lazyConnect: true
+});
+
+redisSub.on('error', (err) => {
+  if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+    console.log('⚠️ [SAFE] Redis EPIPE error atrapado (sub):', err.message);
+  } else {
+    console.error('[BACKTEST] Redis Sub error:', err.message);
+  }
+});
+redisSub.on('end', () => {
+  console.log('⚠️ [SAFE] Redis Sub conexión cerrada. ioredis reintentará automáticamente');
 });
 
 const trades = [];

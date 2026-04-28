@@ -1,232 +1,246 @@
 /**
- * ETHERAI AGENTTRADE OS V10.0 - PROP FIRM ORCHESTRATOR (TRADFI)
- * Motor paralelo e independiente para Mercados Tradicionales.
+ * ETHERAI PROP FIRM ENGINE v1.1 (MT5 BRIDGE)
+ * ==========================================
+ * Conexión Headless a MetaTrader 5 mediante MetaApi.cloud
+ * Diseñado para Debian 13 (Linux)
  * 
- * 15 ACTIVOS DE ÉLITE: Forex, Índices, Commodities.
- * BÓVEDA AISLADA: $100.00 USD.
+ * @author EtherAI Lead Quant Architect
+ * @date 2026-04-27
  */
-import { EventEmitter } from 'events';
+
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+
+console.log('[DEBUG-PROP-FIRM] Loading with polyfills and createRequire v2');
+
+let MetaApi = null;
 import Redis from 'ioredis';
 
-// ━━ BLINDAJE NODE.JS PARA SDK NATIVO BROWSER ━━
-if (typeof window === 'undefined') {
-    global.window = {
-        setTimeout: setTimeout,
-        clearTimeout: clearTimeout,
-        WebSocket: null 
+class PropFirmEngine {
+  constructor() {
+    this.token = process.env.META_API_TOKEN;
+    this.accountId = process.env.META_API_ACCOUNT_ID;
+    this.api = null;
+    this.account = null;
+    this.connection = null;
+    this.initialized = false;
+    this.redis = null;
+    
+    console.log(`[PROP-FIRM] 🦅 Iniciando Motor de Fondeo (MT5 Bridge)...`);
+    // init() is called by executorAgent or manually, but we keep it here for backward compatibility
+    // However, we will ensure it doesn't crash if credentials are missing
+    this.init();
+  }
+
+  async init() {
+    if (!this.token || !this.accountId) {
+      console.log(`[PROP-FIRM] 🟡 Faltan credenciales (META_API_TOKEN / META_API_ACCOUNT_ID). Modo simulación activado.`);
+      return;
+    }
+
+    try {
+      // ━━ LAZY LOAD POLYFILLS & SDK ━━
+      if (!MetaApi) {
+        console.log('[DEBUG-PROP-FIRM] Loading MetaApi with headless polyfills...');
+        if (typeof global.window === 'undefined') global.window = global;
+        if (typeof global.navigator === 'undefined') global.navigator = { userAgent: 'node.js' };
+        if (typeof global.document === 'undefined') {
+          global.document = {
+            createElement: () => ({ setAttribute: () => {}, style: {} }),
+            getElementsByTagName: () => []
+          };
+        }
+        MetaApi = require('metaapi.cloud-sdk');
+      }
+
+      this.api = new MetaApi.default(this.token);
+      this.account = await this.api.metatraderAccountApi.getAccount(this.accountId);
+      
+      // Esperar a que la cuenta esté desplegada y conectada
+      if (this.account.state !== 'DEPLOYED') {
+        console.log(`[PROP-FIRM] 🔄 Desplegando cuenta en MetaApi...`);
+        await this.account.deploy();
+      }
+      await this.account.waitConnected();
+      
+      this.connection = this.account.getRPCConnection();
+      await this.connection.connect();
+      await this.connection.waitSynchronized();
+      
+      this.initialized = true;
+      console.log(`[PROP-FIRM] ✅ Conexión MT5 Establecida con Cuenta: ${this.accountId}`);
+      
+      this.initRedis();
+    } catch (err) {
+      console.error(`[PROP-FIRM] ❌ Error de conexión MetaApi:`, err.message);
+    }
+  }
+
+  async initRedis() {
+    try {
+      this.redis = new Redis({
+        host: process.env.REDIS_HOST || '127.0.0.1',
+        port: process.env.REDIS_PORT || 6379,
+        lazyConnect: true
+      });
+      
+      this.redis.on('error', (err) => {
+        if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+          console.log('⚠️ [SAFE] Redis EPIPE error atrapado (propFirmEngine):', err.message);
+        } else {
+          console.error('[PROP-FIRM] Redis error:', err.message);
+        }
+      });
+      this.redis.on('end', () => {
+        console.log('⚠️ [SAFE] Redis conexión cerrada (propFirmEngine). ioredis reintentará automáticamente');
+      });
+      
+      await this.redis.connect();
+    } catch (e) {
+      console.log(`[PROP-FIRM] ⚠️ Redis no disponible`);
+    }
+  }
+
+  /**
+   * Obtiene datos de la cuenta (Balance, Equity, Drawdown)
+   */
+  async getAccountData() {
+    if (!this.initialized) return { balance: 0, equity: 0, margin: 0 };
+    
+    try {
+      const accountInfo = await this.connection.getAccountInformation();
+      
+      // Publicar equidad en Redis para el RiskManager
+      if (this.redis) {
+        await this.redis.set('titanium:equity', accountInfo.equity.toFixed(2));
+        await this.redis.set('titanium:balance', accountInfo.balance.toFixed(2));
+      }
+
+      return {
+        balance: accountInfo.balance,
+        equity: accountInfo.equity,
+        margin: accountInfo.margin,
+        freeMargin: accountInfo.freeMargin,
+        leverage: accountInfo.leverage,
+        broker: accountInfo.broker
+      };
+    } catch (err) {
+      console.error(`[PROP-FIRM] ❌ Error getAccountInformation:`, err.message);
+      return null;
+    }
+  }
+
+  /**
+   * Traduce símbolos de Cripto/Forex a la nomenclatura del Broker
+   */
+  mapSymbol(symbol) {
+    const s = symbol.replace('/', '').toUpperCase();
+    const mapping = {
+      'BTCUSDT': 'BTCUSD',
+      'ETHUSDT': 'ETHUSD',
+      'XAUUSD': 'XAUUSD',
+      'GOLD': 'XAUUSD'
     };
+    
+    const suffix = process.env.PROP_SYMBOL_SUFFIX || '';
+    let mapped = mapping[s] || s;
+    
+    return mapped + suffix;
+  }
+
+  /**
+   * Ajusta la cantidad (qty) a lotes permitidos por el broker
+   */
+  async calculateMT5Lots(symbol, amount) {
+    try {
+      const mappedSymbol = this.mapSymbol(symbol);
+      const specification = await this.connection.getSymbolSpecification(mappedSymbol);
+      
+      let lots = parseFloat(amount);
+      
+      // Si es Oro (XAUUSD) y el Executor mandó Qty basada en 1:1, pero MT5 usa 1 lote = 100 onzas
+      if (mappedSymbol.includes('XAU') && specification.contractSize === 100 && lots > 10) {
+        lots = lots / 100; // Ajuste de contrato masivo
+      }
+
+      // Ajustar a límites del broker
+      lots = Math.max(specification.minVolume, Math.min(specification.maxVolume, lots));
+      
+      // Redondear al step permitido (ej: 0.01)
+      const step = specification.volumeStep || 0.01;
+      lots = Math.floor(lots / step) * step;
+      
+      return parseFloat(lots.toFixed(2));
+    } catch (err) {
+      console.error(`[PROP-FIRM] ❌ Error calculando lotaje:`, err.message);
+      return 0.01; 
+    }
+  }
+
+  /**
+   * Ejecuta orden en MT5 (Mismo contrato que MultiExchangeEngine)
+   */
+  async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null) {
+    if (!this.initialized) {
+      const mockPrice = price || 2300;
+      console.log(`[PROP-FIRM] 🟢 MODO SIMULACIÓN: ${side} ${symbol} ${amount} @ ${mockPrice}`);
+      return { 
+        orderId: 'SIM-' + Date.now(), 
+        status: 'FILLED',
+        filled: true,
+        price: mockPrice,
+        timestamp: Date.now()
+      };
+    }
+
+    try {
+      const mappedSymbol = this.mapSymbol(symbol);
+      const action = side.toUpperCase() === 'BUY' ? 'BUY' : 'SELL';
+      
+      // 1. Calcular Lotes
+      const lots = await this.calculateMT5Lots(symbol, amount);
+      
+      console.log(`[PROP-FIRM] 🚀 Enviando ${action} ${lots} lotes en ${mappedSymbol} (Type: ${orderType})`);
+
+      let result;
+      if (orderType === 'LIMIT' && price) {
+        result = await this.connection.createLimitOrder(mappedSymbol, action, lots, parseFloat(price), stopLoss, takeProfit);
+      } else {
+        // MARKET por defecto
+        result = await this.connection.createMarketOrder(mappedSymbol, action, lots, stopLoss, takeProfit);
+      }
+
+      console.log(`[PROP-FIRM] ✅ Orden Ejecutada Ticket: ${result.orderId}`);
+      
+      return {
+        orderId: result.orderId,
+        symbol: symbol,
+        side: side.toLowerCase(),
+        amount: lots,
+        price: price || 0, // MetaApi result suele tener el precio de llenado
+        status: 'FILLED',
+        filled: true,
+        timestamp: Date.now()
+      };
+    } catch (err) {
+      console.error(`[PROP-FIRM] ❌ Error ejecutando orden MT5:`, err.message);
+      throw err;
+    }
+  }
+
+  /**
+   * Cierra una posición por Ticket ID
+   */
+  async closePosition(positionId) {
+    if (!this.initialized) return { status: 'closed' };
+    try {
+      const result = await this.connection.closePosition(positionId);
+      return result;
+    } catch (err) {
+      console.error(`[PROP-FIRM] ❌ Error cerrando posición ${positionId}:`, err.message);
+      throw err;
+    }
+  }
 }
 
-let MetaApi;
-try {
-    const MetaApiPkg = await import('metaapi.cloud-sdk');
-    MetaApi = MetaApiPkg.default || MetaApiPkg;
-} catch (e) {
-    // Silencio táctico: operaremos en MOCK mode si no hay SDK
-}
-
-class PropFirmEngine extends EventEmitter {
-    constructor() {
-        super();
-        this.apiToken = process.env.META_API_TOKEN;
-        this.accountId = process.env.MT5_ACCOUNT_ID;
-        this.api = null;
-        this.connection = null;
-        this.initialized = false;
-
-        // Redis para comunicación inter-proceso (PM2)
-        this.redis = new Redis({
-            host: process.env.REDIS_HOST || '127.0.0.1',
-            port: process.env.REDIS_PORT || 6379,
-            retryStrategy: (times) => Math.min(times * 100, 2000)
-        });
-
-        // ━━ BÓVEDA AISLADA TRADFI ━━
-        this.state = {
-            bank: { balance: 100.00, equity: 100.00 },
-            positions: [],
-            history: [],
-            currentPrices: {},
-            totalRealizedPnL: 0,
-            lastUpdate: Date.now()
-        };
-
-        // ━━ 15 ACTIVOS DE ÉLITE ━━
-        this.assets = [
-            'EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', // FOREX
-            'US100', 'US500', 'US30', 'GER40', 'UK100',       // INDICES
-            'XAUUSD', 'XAGUSD', 'WTI', 'BRENT', 'NATGAS'      // COMMODITIES
-        ];
-
-        // Inicializar precios base
-        this.assets.forEach(asset => {
-            this.state.currentPrices[asset] = this.getBasePrice(asset);
-        });
-
-        this.startEngine();
-    }
-
-    getBasePrice(asset) {
-        const prices = {
-            'EURUSD': 1.0850, 'GBPUSD': 1.2640, 'USDJPY': 151.20, 'AUDUSD': 0.6540, 'USDCAD': 1.3580,
-            'US100': 18200.50, 'US500': 5200.20, 'US30': 39100.80, 'GER40': 18400.10, 'UK100': 7950.40,
-            'XAUUSD': 2350.50, 'XAGUSD': 28.20, 'WTI': 85.40, 'BRENT': 89.60, 'NATGAS': 1.75
-        };
-        return prices[asset] || 100.00;
-    }
-
-    async init() {
-        if (!this.apiToken || !this.accountId) {
-            console.log(`[TRADFI ENGINE] ⚠️ MT5 Credentials missing. Mode: SIMULATED.`);
-            return;
-        }
-
-        try {
-            this.api = new MetaApi(this.apiToken);
-            const account = await this.api.metatraderAccountApi.getAccount(this.accountId);
-            await account.waitConnected();
-            this.connection = account.getRPCConnection();
-            this.initialized = true;
-            console.log(`[TRADFI ENGINE] ✅ MT5 Live Link Active.`);
-        } catch (error) {
-            console.error(`[TRADFI ENGINE] ❌ MT5 Connection Error:`, error.message);
-        }
-    }
-
-    startEngine() {
-        // Ciclo de alta frecuencia (Simulación de precios y SMC)
-        setInterval(() => {
-            this.tick();
-        }, 1000);
-
-        // Ciclo de emisión de estado (Paralelo a Crypto)
-        setInterval(() => {
-            this.emitState();
-        }, 100);
-    }
-
-    tick() {
-        // Simular movimiento de precios (Random Walk con bias ligero)
-        this.assets.forEach(asset => {
-            const current = this.state.currentPrices[asset];
-            const volatility = asset.includes('USD') ? 0.0002 : 0.001; // Forex menos volátil que índices
-            const change = current * volatility * (Math.random() - 0.495); // Bias ligeramente alcista
-            this.state.currentPrices[asset] = parseFloat((current + change).toFixed(5));
-        });
-
-        // Actualizar PnL de posiciones abiertas
-        this.state.positions.forEach(pos => {
-            const currentPrice = this.state.currentPrices[pos.symbol];
-            const isLong = pos.side.toUpperCase() === 'BUY' || pos.side.toUpperCase() === 'LONG';
-            const diff = isLong ? (currentPrice - pos.entryPrice) : (pos.entryPrice - currentPrice);
-            pos.unrealizedPnl = (diff * pos.size) / (pos.entryPrice || 1) * 100; // PnL %
-            pos.currentPrice = currentPrice;
-        });
-
-        // Simular SMC: Abrir trade aleatorio si no hay posiciones (para demo)
-        if (this.state.positions.length < 3 && Math.random() > 0.98) {
-            this.openSmartTrade();
-        }
-
-        // Simular Cierres (TP/SL)
-        this.state.positions.forEach((pos, index) => {
-            if (pos.unrealizedPnl > 2.0 || pos.unrealizedPnl < -1.0) {
-                this.closeTrade(index, pos.unrealizedPnl > 0 ? 'TAKE_PROFIT' : 'STOP_LOSS');
-            }
-        });
-
-        this.state.bank.equity = this.state.bank.balance + this.state.positions.reduce((acc, p) => acc + (p.unrealizedPnl / 100 * 10), 0); // Simplificación de margen
-    }
-
-    openSmartTrade() {
-        const symbol = this.assets[Math.floor(Math.random() * this.assets.length)];
-        const side = Math.random() > 0.5 ? 'BUY' : 'SELL';
-        const price = this.state.currentPrices[symbol];
-        
-        const newPos = {
-            id: `TF-${Date.now()}`,
-            symbol,
-            side,
-            entryPrice: price,
-            currentPrice: price,
-            size: 0.1, // Lotes mini
-            unrealizedPnl: 0,
-            timestamp: Date.now()
-        };
-
-        this.state.positions.push(newPos);
-    }
-
-    closeTrade(index, reason) {
-        const pos = this.state.positions[index];
-        const pnlUSD = (pos.unrealizedPnl / 100) * 10; // Simulación de $10 de margen
-        
-        this.state.bank.balance += pnlUSD;
-        this.state.totalRealizedPnL += pnlUSD;
-        
-        this.state.history.push({
-            ...pos,
-            exitPrice: this.state.currentPrices[pos.symbol],
-            realizedPnl: pos.unrealizedPnl,
-            reason,
-            closedAt: Date.now()
-        });
-
-        if (this.state.history.length > 20) this.state.history.shift();
-        this.state.positions.splice(index, 1);
-    }
-
-    emitState() {
-        const payload = {
-            ...this.state,
-            timestamp: Date.now()
-        };
-        this.emit('state_update', payload);
-        
-        // Publicar a Redis para retransmisión
-        this.redis.publish('TRADFI_STATE', JSON.stringify(payload)).catch(() => {});
-
-        if (global.io) {
-            global.io.emit('tradfi_state_update', payload);
-        }
-    }
-
-    async executeOrder(symbol, side, cryptoSize, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null) {
-        if (this.initialized && this.connection) {
-            return this.executeRealMT5(symbol, side, cryptoSize, price, orderType, stopLoss, takeProfit);
-        }
-        
-        return {
-            id: `TF-MOCK-${Date.now()}`,
-            symbol,
-            side,
-            amount: cryptoSize,
-            price: price || this.state.currentPrices[symbol],
-            status: 'open',
-            timestamp: Date.now()
-        };
-    }
-
-    async executeRealMT5(symbol, side, cryptoSize, price, orderType, stopLoss, takeProfit) {
-        try {
-            const lotSize = parseFloat(cryptoSize).toFixed(2);
-            let result;
-            if (orderType === 'MARKET') {
-                result = await this.connection.createMarketOrder(symbol, lotSize, stopLoss, takeProfit);
-            } else {
-                result = await this.connection.createLimitOrder(symbol, lotSize, price, stopLoss, takeProfit);
-            }
-            return { id: result.orderId, symbol, side, status: 'closed', timestamp: Date.now() };
-        } catch (e) {
-            console.error(`[TRADFI] MT5 Exec Error:`, e.message);
-            throw e;
-        }
-    }
-}
-
-const engine = new PropFirmEngine();
-if (process.env.META_API_TOKEN && process.env.MT5_ACCOUNT_ID) {
-    engine.init().catch(err => console.error('[TRADFI] Autostart error:', err.message));
-}
-
-export default engine;
+export default new PropFirmEngine();

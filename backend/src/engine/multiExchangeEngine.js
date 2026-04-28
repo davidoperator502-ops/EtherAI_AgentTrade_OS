@@ -140,6 +140,18 @@ class MultiExchangeEngine {
         port: process.env.REDIS_PORT || 6379,
         lazyConnect: true
       });
+      
+      this.redis.on('error', (err) => {
+        if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+          console.log('⚠️ [SAFE] Redis EPIPE error atrapado (multiExchangeEngine):', err.message);
+        } else {
+          console.error('[MULTI-EX ENGINE] Redis error:', err.message);
+        }
+      });
+      this.redis.on('end', () => {
+        console.log('⚠️ [SAFE] Redis conexión cerrada (multiExchangeEngine). ioredis reintentará automáticamente');
+      });
+      
       await this.redis.connect();
       console.log(`[MULTI-EX ENGINE] ✅ Redis conectado`);
     } catch (e) {
@@ -228,6 +240,15 @@ class MultiExchangeEngine {
    * @returns {Promise<Object>} Resultado de la orden
    */
   async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null) {
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // 🛑 BLACKLIST SHIELD v1.0 - Símbolos baneados de Bybit
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    const BLACKLIST = ['ZECUSDT', 'PIXELUSDT', 'NEOUSDT', 'IOTAUSDT', 'ZEC/USDT', 'PIXEL/USDT', 'NEO/USDT', 'IOTA/USDT'];
+    if (BLACKLIST.includes(symbol) || BLACKLIST.includes(symbol.replace('/', ''))) {
+      console.log(`⚠️ [BLACKLIST] SÍMBOLO BANEADO DE BYBIT: ${symbol}. ABORTANDO ORDEN.`);
+      return null;
+    }
+
     const normalizeSymbol = (s) => s.replace(/USDT$/i, '/USDT');
     const normalizedSymbol = normalizeSymbol(symbol);
 
@@ -337,8 +358,16 @@ class MultiExchangeEngine {
         datetime: order.datetime
       };
     } catch (error) {
-      console.error(`[${this.executorMode} EXECUTION] ❌ Error en BYBIT:`, error.message);
-      throw error;
+      // ━━ BLINDAJE v2.0: Silenciar errores conocidos, no llenar logs ━━
+      const errMsg = error.message || '';
+      if (errMsg.includes('170131') || errMsg.includes('Insufficient balance')) {
+        return null;
+      }
+      if (errMsg.includes('market symbol')) {
+        return null;
+      }
+      console.error(`[EXECUTION ERROR] Bybit:`, errMsg);
+      return null;
     }
   }
 

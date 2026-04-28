@@ -75,7 +75,15 @@ export async function createRedisClient() {
     }
     
     redisClient.on('error', (err) => {
-        console.error('[REDIS] Error:', err.message);
+        if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+          console.log('⚠️ [SAFE] Redis EPIPE error atrapado (Standalone):', err.message);
+        } else {
+          console.error('[REDIS] Error:', err.message);
+        }
+    });
+    
+    redisClient.on('end', () => {
+        console.log('⚠️ [SAFE] Redis desconectado (Standalone). ioredis reintentará automáticamente');
     });
     
     try {
@@ -96,7 +104,29 @@ export async function createPubSub() {
         maxRetriesPerRequest: 1
     });
     
+    pubClient.on('error', (err) => {
+      if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+        console.log('⚠️ [SAFE] Redis EPIPE error atrapado (pubClient):', err.message);
+      } else {
+        console.error('[REDIS] PubClient error:', err.message);
+      }
+    });
+    pubClient.on('end', () => {
+      console.log('⚠️ [SAFE] Redis pubClient desconectado. ioredis reintentará automáticamente');
+    });
+    
     subClient = pubClient.duplicate();
+    
+    subClient.on('error', (err) => {
+      if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
+        console.log('⚠️ [SAFE] Redis EPIPE error atrapado (subClient):', err.message);
+      } else {
+        console.error('[REDIS] SubClient error:', err.message);
+      }
+    });
+    subClient.on('end', () => {
+      console.log('⚠️ [SAFE] Redis subClient desconectado. ioredis reintentará automáticamente');
+    });
     
     return { pub: pubClient, sub: subClient };
 }

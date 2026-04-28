@@ -49,10 +49,15 @@ const IC = { long: GRN + '▲ LONG' + R, short: RED + '▼ SHORT' + R, hold: '�
 async function fetchJSON(k, d) { try { const x = await redis.get(k); return x ? JSON.parse(x) : d; } catch { return d; } }
 process.on('uncaughtException', (e) => console.error('ERR:', e.message));
 
+// === GLOBAL MODE ===
+const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
+
 // === DATA FETCHERS ===
 async function getSniper() {
+    const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
+    const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
     const eta = etaCalc();
-    const t = await redis.smembers('executor:paper:open_trades');
+    const t = await redis.smembers(prefix + ':open_trades');
     if (!t || !t.length) return [{ a: '---', s: 'SCAN', d: C.gy('---'), e: '---', tp: '---', sl: '---', et: eta }];
     return t.slice(0, 5).map(x => {
         const j = JSON.parse(x);
@@ -63,7 +68,8 @@ async function getSniper() {
 }
 
 async function getAudit() {
-    const r = await redis.smembers('executor:paper:resolved_trades');
+    const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+    const r = await redis.smembers(prefix + ':resolved_trades');
     if (!r || !r.length) return [{ a: '---', res: 'SIN OPS', pnl: '---', st: IC.hold, win: '---' }];
     let w = 0;
     return r.slice(0, 10).map(x => {
@@ -95,57 +101,39 @@ function fmtPrice(p, dec) {
 
 async function getActivePositions() {
     try {
-        // ═══ STEP 1: Build enrichment map from executor:live:order:* and executor:paper:order:* ═══
-        const liveOrderKeys = await redis.keys('executor:live:order:*').catch(() => []) || [];
-        const paperOrderKeys = await redis.keys('executor:paper:order:*').catch(() => []) || [];
-        const allOrderKeys = [...liveOrderKeys, ...paperOrderKeys];
+        const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
 
-        // Map: tradeId -> full order data, and also timestamp -> full order data (for cross-matching)
+        // ═══ STEP 1: Build enrichment map from current mode's order:* ═══
+        const orderKeys = await redis.keys(prefix + ':order:*').catch(() => []) || [];
+
+        // Map: tradeId -> full order data
         const orderById = {};
-        const orderByTimestamp = {};
-        for (const key of allOrderKeys) {
+        for (const key of orderKeys) {
             try {
                 const raw = await redis.get(key).catch(() => null);
                 if (!raw) continue;
                 const order = JSON.parse(raw);
                 const tid = order.tradeId || key.split(':').pop();
                 orderById[tid] = order;
-                // Also index by the timestamp portion for cross-matching paper→live
-                const tsMatch = tid.match(/\d{13}/);
-                if (tsMatch) {
-                    if (!orderByTimestamp[tsMatch[0]]) orderByTimestamp[tsMatch[0]] = order;
-                }
             } catch {}
         }
 
         // ═══ STEP 2: Read Set entries (minimal: tradeId, symbol, openedAt) ═══
-        const paperTrades = await redis.smembers('executor:paper:open_trades').catch(() => []) || [];
-        const liveTrades = await redis.smembers('executor:live:open_trades').catch(() => []) || [];
+        const trades = await redis.smembers(prefix + ':open_trades').catch(() => []) || [];
 
         const seenTimestamps = new Set(); // Dedup by base timestamp (paper+live = same trade)
         const positions = [];
         const activeSymbols = new Set(); // Track for radar cross-reference
 
-        for (const tradeJson of [...paperTrades, ...liveTrades]) {
+        for (const tradeJson of trades) {
             try {
                 const stub = JSON.parse(tradeJson);
                 const tradeId = stub.tradeId || stub.id || '';
                 const symbol = stub.symbol || '---';
                 const openedAt = parseInt(stub.openedAt || stub.timestamp || 0, 10);
-                const mode = (stub.executorMode || 'PAPER').toUpperCase();
-
-                // Dedup: paper-1777003932235-xxx and live-1777003932235-yyy are the SAME trade
-                const tsMatch = tradeId.match(/(\d{13})/);
-                const baseTs = tsMatch ? tsMatch[1] : tradeId;
-                if (seenTimestamps.has(baseTs + symbol)) continue;
-                seenTimestamps.add(baseTs + symbol);
 
                 // ═══ STEP 3: Enrich stub with full order data ═══
-                let order = orderById[tradeId] || null;
-                // Cross-match: if paper trade, try to find live order with same timestamp
-                if (!order && tsMatch) {
-                    order = orderByTimestamp[tsMatch[1]] || null;
-                }
+                const order = orderById[tradeId] || null;
 
                 // Extract fields with surgical parseFloat (handles string numbers like "98.790120")
                 const entryPrice = parseFloat(order?.entryPrice || order?.rawEntryPrice || stub.entryPrice || 0);
@@ -488,8 +476,7 @@ async function getScore() {
 
 async function getStats() {
     try {
-        const mod = await redis.get('mode:current') || 'PAPER';
-        const prefix = mod === 'LIVE' ? 'executor:live' : 'executor:paper';
+        const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
         const cap = JSON.parse(await redis.get('capital:allocation')||'{}');
         const open = await redis.scard(prefix + ':open_trades');
         const res = await redis.smembers(prefix + ':resolved_trades');
@@ -503,7 +490,8 @@ async function getStats() {
 async function render() {
     process.stdout.write('\x1Bc\x1b[0;0H');
     const ts = new Date().toISOString().replace('T',' ').split('.')[0];
-    const mod = await redis.get('mode:current') || 'PAPER';
+    const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
+    const mod = await redis.get('mode:current') || EXECUTOR_MODE;
     const st = await getStats();
     const pnlC = st.pnl >= 0 ? C.gr : C.r;
     
@@ -512,8 +500,10 @@ async function render() {
     const bersLock = await redis.get('berserker:stairlock:core') || '100';
     const bersStatus = bersActive === 'true' ? C.gr('ON ') : C.r('OFF');
     const bersStatusStr = bersActive === 'true' ? 'ON' : 'OFF';
+
+    const modeIndicator = EXECUTOR_MODE === 'LIVE' ? (C.r('🔴 LIVE-FIRE')) : (C.gy('○ ') + EXECUTOR_MODE);
     
-    console.log(C.b(C.c('  ETHERAI QUANTUM v10.0 COMBAT HUD | ' + ts + ' | ' + (mod==='LIVE'?'●':'○') + ' ' + mod)));
+    console.log(C.b(C.c('  ETHERAI QUANTUM v10.0 COMBAT HUD | ' + ts + ' | ' + modeIndicator)));
     console.log(DIM + '─'.repeat(80) + R);
     
     // SNIPER
