@@ -1,13 +1,20 @@
 /**
- * ETHERAI MULTI-EXCHANGE ENGINE v10.0
- * ===================================
+ * ETHERAI MULTI-EXCHANGE ENGINE v10.9 — "SILVER BULLET"
+ * =====================================================
  * Arquitectura Híbrida: OKX (DATA) + BYBIT (EXECUTION)
  * 
  * BRAIN  → OKX   → fetchOHLCV, fetchTicker, fetchOrderBook
  * MUSCLE → BYBIT → createOrder, executeOrder
  * 
+ * v10.9 UPGRADE: Native Bybit V5 Trading Stop
+ * - Replaces CCXT conditional orders (createOrder + triggerPrice) with
+ *   privatePostV5PositionTradingStop endpoint.
+ * - Eliminates Error 110093 (Rising/Falling direction mismatch)
+ * - Eliminates Error 110009 (10 conditional order limit)
+ * - SL/TP are anchored directly to the position on Bybit servers.
+ * 
  * @author EtherAI Lead AI Architect
- * @date 2026-04-25
+ * @date 2026-04-29
  */
 
 import ccxt from 'ccxt';
@@ -97,7 +104,7 @@ class MultiExchangeEngine {
           apiKey: bybitApiKey,
           secret: bybitSecret,
           enableRateLimit: true,
-          options: CONFIG.muscle.options
+          options: { ...CONFIG.muscle.options, recvWindow: 10000 }
         });
         
         // Configurar apalancamiento por defecto (10x)
@@ -228,6 +235,58 @@ class MultiExchangeEngine {
   // MUSCLE METHODS (BYBIT - EXECUTION ONLY)
   // ═══════════════════════════════════════════════════════════════════════════
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // UTILITY METHODS
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Normalizes symbol to Bybit linear perpetual format (e.g., 'BTC/USDT:USDT')
+   * @param {string} s - Raw symbol
+   * @returns {string} Normalized symbol
+   */
+  _normalizeSymbol(s) {
+    let sym = String(s || '').trim().toUpperCase();
+    // Remove existing :USDT or similar suffix
+    sym = sym.replace(/:\w+$/, '');
+    // If already has / separator
+    if (sym.includes('/')) {
+      const parts = sym.split('/');
+      if (parts[1] === 'USDT') return `${sym}:USDT`;
+      return sym;
+    }
+    // Raw symbol without / (e.g., BTCUSDT)
+    if (sym.endsWith('USDT')) {
+      const base = sym.slice(0, -4);
+      return `${base}/USDT:USDT`;
+    }
+    return sym;
+  }
+
+  /**
+   * Normalizes trade side to CCXT-compatible 'buy'/'sell'.
+   * Converts 'LONG'→'buy', 'SHORT'→'sell' (case-insensitive).
+   * @param {string} side - Raw side ('buy','sell','LONG','SHORT','long','short')
+   * @returns {string} 'buy' or 'sell'
+   */
+  _normalizeSide(side) {
+    const s = String(side || '').toLowerCase();
+    if (s === 'long' || s === 'buy') return 'buy';
+    if (s === 'short' || s === 'sell') return 'sell';
+    console.warn(`⚠️ [MULTI-EX] Unknown side "${side}", defaulting to "buy"`);
+    return 'buy';
+  }
+
+  /**
+   * v10.9: Converts CCXT normalized symbol to raw Bybit V5 symbol format.
+   * e.g. 'SOL/USDT:USDT' → 'SOLUSDT', 'BTC/USDT' → 'BTCUSDT'
+   * Required for privatePostV5PositionTradingStop which uses raw Bybit symbols.
+   * @param {string} normalizedSymbol - CCXT-style symbol
+   * @returns {string} Raw Bybit symbol (e.g., 'SOLUSDT')
+   */
+  _toRawBybitSymbol(normalizedSymbol) {
+    return normalizedSymbol.replace('/', '').split(':')[0];
+  }
+
   /**
    * Ejecuta orden en BYBIT (MUSCLE)
    * @param {string} symbol - Símbolo
@@ -243,14 +302,20 @@ class MultiExchangeEngine {
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // 🛑 BLACKLIST SHIELD v1.0 - Símbolos baneados de Bybit
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    const BLACKLIST = ['ZECUSDT', 'PIXELUSDT', 'NEOUSDT', 'IOTAUSDT', 'ZEC/USDT', 'PIXEL/USDT', 'NEO/USDT', 'IOTA/USDT'];
-    if (BLACKLIST.includes(symbol) || BLACKLIST.includes(symbol.replace('/', ''))) {
+    // v10.9: Added PEPE/SHIB variants (nomenclature conflicts with Bybit 1000-prefix tokens)
+    const BLACKLIST = [
+      'ZECUSDT', 'PIXELUSDT', 'NEOUSDT', 'IOTAUSDT',
+      'ZEC/USDT', 'PIXEL/USDT', 'NEO/USDT', 'IOTA/USDT',
+      'PEPEUSDT', '1000PEPEUSDT', 'SHIBUSDT', '1000SHIBUSDT',
+      'PEPE/USDT', '1000PEPE/USDT', 'SHIB/USDT', '1000SHIB/USDT'
+    ];
+    const rawCheck = symbol.replace('/', '').replace(':USDT', '');
+    if (BLACKLIST.includes(symbol) || BLACKLIST.includes(rawCheck)) {
       console.log(`⚠️ [BLACKLIST] SÍMBOLO BANEADO DE BYBIT: ${symbol}. ABORTANDO ORDEN.`);
       return null;
     }
 
-    const normalizeSymbol = (s) => s.replace(/USDT$/i, '/USDT');
-    const normalizedSymbol = normalizeSymbol(symbol);
+    const normalizedSymbol = this._normalizeSymbol(symbol);
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // MODO PAPER: Simulación
@@ -294,50 +359,126 @@ class MultiExchangeEngine {
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
     try {
-      console.log(`[${this.executorMode} EXECUTION] 🚀 Orden en BYBIT: ${side} ${amount} ${normalizedSymbol}`);
+      // 🛡️ PRECISION GUARD v1.0 + LEVERAGE SETTER
+      if (!this.muscle.markets || Object.keys(this.muscle.markets).length === 0) {
+        console.log(`[MULTI-EX ENGINE] 📚 Cargando mercados de BYBIT para precisión...`);
+        await this.muscle.loadMarkets();
+      }
+
+      // Set leverage dynamically (required by Bybit before order)
+      const leverage = parseInt(process.env.MAX_LEVERAGE || '10');
+      try {
+        await this.muscle.setLeverage(leverage, normalizedSymbol);
+      } catch (leErr) {
+        // Some symbols may not support setLeverage via CCXT — ignore non-critical errors
+        if (!leErr.message.includes('not support') && !leErr.message.includes('not_modified')) {
+          console.warn(`⚠️ [LEVERAGE] Could not set ${leverage}x for ${normalizedSymbol}: ${leErr.message}`);
+        }
+      }
+
+      // ━━ v10.4 FIX: Normalize side to CCXT-compatible 'buy'/'sell' ━━
+      // Converts 'LONG'→'buy', 'SHORT'→'sell' — prevents invalid side errors on Bybit
+      const orderSide = this._normalizeSide(side);
+      console.log(`[${this.executorMode} EXECUTION] 🔄 Side normalized: "${side}" → "${orderSide}" | Symbol: ${normalizedSymbol}`);
+      
+      // 🎯 Ajustar precisión de cantidad (Qty)
+      let orderAmount;
+      try {
+        // CCXT amountToPrecision devuelve un string formateado según el exchange
+        const precisionAmount = this.muscle.amountToPrecision(normalizedSymbol, amount);
+        orderAmount = parseFloat(precisionAmount);
+      } catch (e) {
+        console.warn(`⚠️ [PRECISION] Error calculando precisión para ${normalizedSymbol}: ${e.message}`);
+        orderAmount = parseFloat(amount);
+      }
+
+      console.log(`[${this.executorMode} EXECUTION] 🚀 Orden en BYBIT: ${side} ${orderAmount} ${normalizedSymbol}`);
       
       let order;
-      const orderSide = side.toLowerCase();
-      const orderAmount = parseFloat(amount);
 
       if (orderType === 'MARKET') {
         order = await this.muscle.createMarketOrder(normalizedSymbol, orderSide, orderAmount);
         
       } else if (orderType === 'LIMIT' && price) {
-        order = await this.muscle.createLimitOrder(normalizedSymbol, orderSide, orderAmount, parseFloat(price));
+        // 🎯 Ajustar precisión de precio si es necesario
+        let orderPrice;
+        try {
+          orderPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, price));
+        } catch (e) {
+          orderPrice = parseFloat(price);
+        }
+        order = await this.muscle.createLimitOrder(normalizedSymbol, orderSide, orderAmount, orderPrice);
         
       } else if (orderType === 'STOP_LOSS' && stopLoss) {
-        // PROTOCOLO: Entrada MARKET + Stop-Loss
-        const stopPrice = parseFloat(stopLoss);
+        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        // v10.9 "SILVER BULLET": NATIVE BYBIT V5 TRADING STOP
+        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        // REPLACES: Sequential createOrder() calls with triggerPrice/triggerDirection
+        // USES:     privatePostV5PositionTradingStop — anchors SL/TP to position
+        // KILLS:    Error 110093 (Rising/Falling mismatch) — Bybit calculates direction
+        // KILLS:    Error 110009 (10 conditional order limit) — Trading Stops don't count
+        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         
-        console.log(`[${this.executorMode} EXECUTION] 🎯 Paso 1: Entrada MARKET ${orderSide} ${orderAmount} ${normalizedSymbol}`);
-        const entryOrder = await this.muscle.createMarketOrder(normalizedSymbol, orderSide, orderAmount);
-        console.log(`[${this.executorMode} EXECUTION] ✅ Entrada llena: ${entryOrder.id}`);
-        
-        // Paso 2: Stop-Loss
-        const slSide = orderSide === 'buy' ? 'sell' : 'buy';
-        console.log(`[${this.executorMode} EXECUTION] 🛡️ Paso 2: Stop-Loss ${slSide} @ ${stopPrice}`);
-        
+        let stopPrice;
         try {
-          const slParams = {
-            stopPrice: stopPrice,
-            reduceOnly: true,
-            workingType: 'MARK_PRICE'
+          stopPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, stopLoss));
+        } catch (e) {
+          stopPrice = parseFloat(stopLoss);
+        }
+        
+        // ── STEP 1: MARKET ENTRY ──
+        console.log(`[${this.executorMode} EXECUTION] 🎯 [v10.9] Paso 1: Entrada MARKET ${orderSide} ${orderAmount} ${normalizedSymbol}`);
+        const entryOrder = await this.muscle.createMarketOrder(normalizedSymbol, orderSide, orderAmount);
+        console.log(`[${this.executorMode} EXECUTION] ✅ Entrada llena: ${entryOrder.id} @ ${entryOrder.average || entryOrder.price}`);
+        
+        // ── STEP 2: NATIVE TRADING STOP (SL + TP in one atomic call) ──
+        try {
+          const rawSymbol = this._toRawBybitSymbol(normalizedSymbol);
+          
+          // Build the Trading Stop payload
+          const tradingStopParams = {
+            category: 'linear',
+            symbol: rawSymbol,
+            stopLoss: stopPrice.toString(),
+            tpslMode: 'Full',        // Applies to the entire position
+            slOrderType: 'Market',    // Market execution for guaranteed fill
+            positionIdx: 0            // One-Way mode (standard). Use 1/2 for Hedge mode.
           };
           
-          const slOrder = await this.muscle.createOrder(
-            normalizedSymbol,
-            'STOP_MARKET',
-            slSide,
-            orderAmount,
-            null,
-            slParams
-          );
-          console.log(`[${this.executorMode} EXECUTION] ✅ Stop-Loss creado: ${slOrder.id} @ ${stopPrice}`);
+          // Add Take-Profit if provided
+          let tpPrice = null;
+          if (takeProfit && parseFloat(takeProfit) > 0) {
+            try {
+              tpPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, takeProfit));
+            } catch (e) {
+              tpPrice = parseFloat(takeProfit);
+            }
+            tradingStopParams.takeProfit = tpPrice.toString();
+            tradingStopParams.tpOrderType = 'Market';
+          }
+          
+          console.log(`[${this.executorMode} EXECUTION] 🛡️ [v10.9] Paso 2: Native Trading Stop → ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''}`);
+          
+          await this.muscle.privatePostV5PositionTradingStop(tradingStopParams);
+          
+          console.log(`[${this.executorMode} EXECUTION] 🛡️✅ [v10.9] SL/TP NATIVO anclado a posición ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''} | Mode: Full | NO cuenta como orden condicional`);
+          
           order = entryOrder;
-        } catch (slError) {
-          console.error(`[${this.executorMode} EXECUTION] ❌ CRÍTICO: Error en Stop-Loss: ${slError.message}`);
-          throw new Error(`Falla en Stop-Loss: ${slError.message}. Posición ID ${entryOrder.id} abierta sin protección.`);
+        } catch (tpslError) {
+          console.error(`[${this.executorMode} EXECUTION] ❌ CRÍTICO [v10.9]: Fallo al anclar SL/TP nativo: ${tpslError.message}`);
+          
+          // ━━ EMERGENCY ROLLBACK: If Trading Stop fails, close position immediately ━━
+          // Position without SL/TP is unprotected — must close to prevent capital loss.
+          console.error(`[${this.executorMode} EXECUTION] 🚨 ROLLBACK: Cerrando posición huérfana ${entryOrder.id} (${normalizedSymbol})...`);
+          try {
+            const rollbackSide = orderSide === 'buy' ? 'sell' : 'buy';
+            await this.muscle.createMarketOrder(normalizedSymbol, rollbackSide, orderAmount, undefined, { reduceOnly: true });
+            console.log(`[${this.executorMode} EXECUTION] ✅ ROLLBACK exitoso: Posición ${entryOrder.id} cerrada. Margen recuperado.`);
+          } catch (rollbackError) {
+            console.error(`[${this.executorMode} EXECUTION] 🔴 ROLLBACK FALLÓ: ${rollbackError.message}. Posición ${entryOrder.id} en ${normalizedSymbol} HUÉRFANA — REQUIERE CIERRE MANUAL.`);
+          }
+          
+          throw new Error(`[v10.9] Trading Stop API falló: ${tpslError.message}. Rollback ejecutado para ${entryOrder.id}.`);
         }
       } else {
         throw new Error(`Tipo de orden no soportado: ${orderType}`);
@@ -358,8 +499,22 @@ class MultiExchangeEngine {
         datetime: order.datetime
       };
     } catch (error) {
-      // ━━ BLINDAJE v2.0: Silenciar errores conocidos, no llenar logs ━━
+      // ━━ TELEMETRÍA v10.3: Logs mejorados con Symbol, Qty, Error ━━
       const errMsg = error.message || '';
+      const isBybitError = errMsg.toLowerCase().includes('bybit') || errMsg.toLowerCase().includes('170131');
+      const isInsufficientFunds = errMsg.toLowerCase().includes('insufficient balance') || errMsg.toLowerCase().includes('170131');
+      const isBadSymbol = errMsg.toLowerCase().includes('market symbol') || errMsg.toLowerCase().includes('does not have');
+      
+      // Log fatal con toda la información para auditoría (v10.4: include normalized values)
+      const dbgNormSym = this._normalizeSymbol(symbol);
+      const dbgNormSide = this._normalizeSide(side);
+      console.error(`[BYBIT ERROR - v10.4 TELEMETRY] Symbol: ${symbol} → ${dbgNormSym} | Side: ${side} → ${dbgNormSide} | Qty: ${amount} | Price: ${price || 'N/A'} | Type: ${orderType}`);
+      console.error(`[BYBIT ERROR - DETAILS] Message: ${errMsg.substring(0, 300)}`);
+      
+      if (isBybitError && (isBadSymbol || isInsufficientFunds)) {
+        console.log(`[BYBIT] ⚠️ Known error (insufficient funds or bad symbol) — returning null`);
+        return null;
+      }
       if (errMsg.includes('170131') || errMsg.includes('Insufficient balance')) {
         return null;
       }
@@ -368,6 +523,72 @@ class MultiExchangeEngine {
       }
       console.error(`[EXECUTION ERROR] Bybit:`, errMsg);
       return null;
+    }
+  }
+
+  /**
+   * Places Stop-Loss and Take-Profit orders on an existing open position
+   * Used after limit orders fill to protect the position
+   * @param {string} symbol - Symbol (e.g., 'AAVE/USDT:USDT')
+   * @param {string} entrySide - 'buy' or 'sell' (the direction of the position)
+   * @param {number} amount - Quantity to protect
+   * @param {number} stopLoss - Stop-loss price
+   * @param {number} takeProfit - Take-profit price (optional)
+   * @returns {Promise<Object>} Result with SL and TP order IDs
+   */
+  async placeProtectiveOrders(symbol, entrySide, amount, stopLoss, takeProfit = null) {
+    if (!this.muscle || this.executorMode !== 'LIVE') {
+      console.log(`[${this.executorMode} EXECUTION] 🛡️ [SIMULATED] Protective orders: SL @ ${stopLoss}` + (takeProfit ? ` | TP @ ${takeProfit}` : ''));
+      return { slOrderId: 'sim-sl', tpOrderId: 'sim-tp' };
+    }
+
+    const normalizedSymbol = this._normalizeSymbol(symbol);
+    const normalizedEntrySide = this._normalizeSide(entrySide);
+    console.log(`[${this.executorMode} EXECUTION] 🔄 [v10.9] Protective orders (Native Trading Stop): entrySide "${entrySide}" → "${normalizedEntrySide}"`);
+
+    try {
+      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+      // v10.9: Native Bybit V5 Trading Stop — replaces createOrder() SL/TP
+      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+      let stopPrice;
+      try {
+        stopPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, stopLoss));
+      } catch (e) {
+        stopPrice = parseFloat(stopLoss);
+      }
+
+      const rawSymbol = this._toRawBybitSymbol(normalizedSymbol);
+      
+      const tradingStopParams = {
+        category: 'linear',
+        symbol: rawSymbol,
+        stopLoss: stopPrice.toString(),
+        tpslMode: 'Full',
+        slOrderType: 'Market',
+        positionIdx: 0
+      };
+
+      let tpPrice = null;
+      if (takeProfit && parseFloat(takeProfit) > 0) {
+        try {
+          tpPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, takeProfit));
+        } catch (e) {
+          tpPrice = parseFloat(takeProfit);
+        }
+        tradingStopParams.takeProfit = tpPrice.toString();
+        tradingStopParams.tpOrderType = 'Market';
+      }
+
+      console.log(`[${this.executorMode} EXECUTION] 🛡️ [v10.9] Native Trading Stop → ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''}`);
+      
+      await this.muscle.privatePostV5PositionTradingStop(tradingStopParams);
+      
+      console.log(`[${this.executorMode} EXECUTION] 🛡️✅ [v10.9] SL/TP NATIVO anclado a posición ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''} | Mode: Full`);
+
+      return { slOrderId: `native-tpsl-${rawSymbol}`, tpOrderId: tpPrice ? `native-tpsl-${rawSymbol}` : null };
+    } catch (error) {
+      console.error(`[${this.executorMode} EXECUTION] ❌ [v10.9] Error en Native Trading Stop: ${error.message}`);
+      throw error;
     }
   }
 
