@@ -437,7 +437,7 @@ module.exports = {
       max_restarts: 10,
       min_uptime: '10s',
       cron_restart: '0 */30 * * * *',
-      autorestart: true,
+      autorestart: false,
       exp_backoff_restart_delay: 5000,
       env: {
         NODE_ENV: 'production',

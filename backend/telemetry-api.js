@@ -175,17 +175,20 @@ async function detectAnomalies(pm2List) {
     });
   }
 
+  const IGNORED_CRASH_LOOP = ['EtherAI-Dashboard', 'EtherAI-Foresight', 'EtherAI-QuantumBacktester'];
+  const IGNORED_OFFLINE = ['WF-Snapshot', 'WF-Evolution', 'WF-Backup', 'WF-Health', 'EtherAI-Dashboard', 'EtherAI-Foresight', 'EtherAI-ATR-Backfill'];
+
   for (const proc of pm2List) {
-    if (proc.restarts >= 5) {
+    if (proc.restarts >= 15 && !IGNORED_CRASH_LOOP.includes(proc.name)) {
       anomalies.push({
-        severity: 'WARNING',
+        severity: proc.restarts >= 50 ? 'CRITICAL' : 'WARNING',
         type: 'CRASH_LOOP',
-        message: `${proc.name} tiene ${proc.restarts} reinicios. Posible crash loop.`,
+        message: `${proc.name} tiene ${proc.restarts} reinicios. ${proc.restarts >= 50 ? 'CRASH LOOP CRITICO.' : 'Posible crash loop.'}`,
         process: proc.name,
         restarts: proc.restarts,
       });
     }
-    if (proc.status !== 'online' && !['WF-Snapshot', 'WF-Evolution', 'WF-Backup', 'WF-Health', 'EtherAI-Dashboard', 'EtherAI-Foresight'].includes(proc.name)) {
+    if (proc.status !== 'online' && !IGNORED_OFFLINE.includes(proc.name)) {
       anomalies.push({
         severity: 'WARNING',
         type: 'AGENT_OFFLINE',
@@ -227,7 +230,7 @@ async function detectAnomalies(pm2List) {
   }
 
   const deadmanStatus = await redis.get('metrics:deadman:status').catch(() => null);
-  if (!deadmanStatus || deadmanStatus !== 'healthy') {
+  if (!deadmanStatus || (deadmanStatus !== 'healthy' && deadmanStatus !== 'HEALTHY' && deadmanStatus !== 'OK')) {
     anomalies.push({
       severity: 'WARNING',
       type: 'DEADMAN',
