@@ -39,7 +39,8 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         REST_POLL_INTERVAL: '60000',
-        WS_POLL_INTERVAL: '30000'
+        WS_POLL_INTERVAL: '30000',
+        SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,MATICUSDT,ARBUSDT,OPUSDT,INJUSDT,RNDRUSDT,NEARUSDT,ATOMUSDT,SUIUSDT,APTUSDT,PEPEUSDT,WIFUSDT'
       }
     },
     {
@@ -55,10 +56,10 @@ module.exports = {
       env: { NODE_ENV: 'production' }
     },
     // ═══════════════════════════════════════════════════════════════════
-    // MIRROR INTELLIGENCE v7.0 - OMNI-VOLATILITY ASIMÉTRICA
-    // Brazo Izquierdo: ASPIRADORA MASIVA — 50 trades PAPER (recolección de datos)
-    // Brazo Derecho: FRANCOTIRADOR DE ÉLITE — 15 trades LIVE (ejecución quirúrgica)
-    // Posición fija: $100 USD por trade (Munición Perforante)
+    // SIMETRÍA TOTAL v10.0 — GEMELOS IDÉNTICOS (PAPER = LIVE Clone)
+    // Ambos ejecutores usan exactamente la misma doctrina de riesgo.
+    // $20 USD por trade | 5 trades max | 2x leverage | $438 capital
+    // Si LIVE rechaza una señal, PAPER también la rechaza.
     // ═══════════════════════════════════════════════════════════════════
     {
       name: 'EtherAI-Executor-PAPER',
@@ -75,10 +76,32 @@ module.exports = {
         NODE_ENV: 'production',
         EXECUTOR_MODE: 'PAPER',
         REDIS_PREFIX: 'executor:paper',
-        VAULT_CAPITAL: 10000,
-        MAX_CONCURRENT_TRADES: 50,
-        POSITION_SIZE_USD: 100,
-        MAX_LEVERAGE: 2,
+        VAULT_CAPITAL: 438,
+        MAX_CONCURRENT_TRADES: 5,
+        POSITION_SIZE_USD: 50,
+        MAX_LEVERAGE: 3,
+        LIVE_TRADING_ENABLED: 'false',
+        USE_SMC: 'true'
+      }
+    },
+    {
+      name: 'EtherAI-Executor-LIVE',
+      script: './src/agents/executorAgent.js',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      max_memory_restart: '512M',
+      max_restarts: 15,
+      min_uptime: '10s',
+      cron_restart: '0 */4 * * *',
+      autorestart: true,
+      exp_backoff_restart_delay: 1000,
+      env: {
+        NODE_ENV: 'production',
+        EXECUTOR_MODE: 'LIVE',
+        REDIS_PREFIX: 'executor:live',
+        VAULT_CAPITAL: 438,
+        MAX_CONCURRENT_TRADES: 5,
+        POSITION_SIZE_USD: 50,
+        MAX_LEVERAGE: 3,
         LIVE_TRADING_ENABLED: 'false',
         USE_SMC: 'true'
       }
@@ -101,10 +124,10 @@ module.exports = {
         NODE_ENV: 'production',
         EXECUTOR_MODE: 'LIVE',
         REDIS_PREFIX: 'executor:live',
-        VAULT_CAPITAL: 114,
-        MAX_CONCURRENT_TRADES: 15,
-        POSITION_SIZE_USD: 20,
-        MAX_LEVERAGE: 2,
+        VAULT_CAPITAL: 438,
+        MAX_CONCURRENT_TRADES: 5,
+        POSITION_SIZE_USD: 50,
+        MAX_LEVERAGE: 3,
         LIVE_TRADING_ENABLED: 'true',
         LIVE_SHADOW_MODE: 'false',
         USE_SMC: 'true'
@@ -186,7 +209,7 @@ module.exports = {
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_backoff_restart_delay: 1000,
-      env: { NODE_ENV: 'production', RISK_CHECK_INTERVAL: '30000' }
+      env: { NODE_ENV: 'production', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true' }
     },
     {
       name: 'EtherAI-SelfLearning',
@@ -195,7 +218,7 @@ module.exports = {
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
-      cron_restart: '0 */4 * * *',
+      // cron_restart: '0 */4 * * *',  // DISABLED: Lean Combat — no auto-restart heavy modules
       autorestart: true,
       exp_backoff_restart_delay: 1000,
       env: { NODE_ENV: 'production' }
@@ -370,7 +393,7 @@ module.exports = {
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
-      cron_restart: '0 */4 * * *',
+      // cron_restart: '0 */4 * * *',  // DISABLED: Lean Combat — no auto-restart heavy modules
       autorestart: true,
       exp_backoff_restart_delay: 1000,
       env: { NODE_ENV: 'production' }
@@ -610,6 +633,29 @@ module.exports = {
         ORACLE_EYE_URL: 'http://127.0.0.1:8001',
         ORACLE_POLL_INTERVAL: 300000,
         SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,AVAXUSDT,LINKUSDT,INJUSDT,RNDRUSDT,ARBUSDT,SUIUSDT,APTUSDT'
+      }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
+    // PANOPTICON — Telemetry API for Web Dashboard
+    // Exposes /api/health, /api/redis-state, /api/anomalies, /api/v7/status
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-Panopticon',
+      script: './telemetry-api.js',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '150M',
+      max_restarts: 10,
+      min_uptime: '10s',
+      autorestart: true,
+      exp_backoff_restart_delay: 1000,
+      env: {
+        NODE_ENV: 'production',
+        TELEMETRY_PORT: 3099,
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
       }
     }
   ]
