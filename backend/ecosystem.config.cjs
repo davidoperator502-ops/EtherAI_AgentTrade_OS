@@ -6,7 +6,7 @@ module.exports = {
     {
       name: 'EtherAI-Backend',
       script: './server.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '2G',
@@ -19,7 +19,28 @@ module.exports = {
         NODE_ENV: 'production', 
         PORT: 3001,
         SUPABASE_URL: 'https://agagjyeedkacydgyctwf.supabase.co',
-        SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFnYWdqeWVlZGthY3lkZ3ljdHdmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3OTc0OTEsImV4cCI6MjA5MDM3MzQ5MX0.rYWau0S7UmGf3KOyuo1wiA684yyBc4PAVKE4oaJW73Y'
+        SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFnYWdqeWVlZGthY3lkZ3ljdHdmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3OTc0OTEsImV4cCI6MjA5MDM3MzQ5MX0.rYWau0S7UmGf3KOyuo1wiA684yyBc4PAVKE4oaJW73Y',
+        // ═══ DOCTRINA MAESTRA — SINGLE SOURCE OF TRUTH ($50/3x/8 trades/73% confidence) ═══
+        POSITION_SIZE_USD: 50,
+        MAX_CONCURRENT_TRADES: 8,
+        PAPER_MAX_CONCURRENT_TRADES: 8,
+        LIVE_MAX_CONCURRENT_TRADES: 8,
+        MAX_LEVERAGE: 3,
+        LIVE_MAX_LEVERAGE: 3,
+        PAPER_MAX_LEVERAGE: 3,
+        STOP_LOSS_PCT: 0.015,
+        TAKE_PROFIT_PCT: 0.035,
+        CONFIDENCE_THRESHOLD: 73,
+        SHORT_BIAS: 0.70,
+        TRADE_FEE_TAKER: 0.00055,
+        TRADE_FEE_MAKER: 0.0002,
+        TRADE_SLIPPAGE: 0.0005,
+        RISK_PER_TRADE: 0.02,
+        VAULT_CAPITAL: 438.00,
+        PAPER_MIN_POSITION_SIZE: 50.00,
+        LIVE_MIN_POSITION_SIZE: 50.00,
+        LIVE_TRADING: 'true',
+        LIVE_TRADING_ENABLED: 'true'
       }
     },
 
@@ -29,7 +50,7 @@ module.exports = {
     {
       name: 'EtherAI-Scout',
       script: './src/agents/scoutAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '400M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -40,31 +61,33 @@ module.exports = {
         NODE_ENV: 'production',
         REST_POLL_INTERVAL: '60000',
         WS_POLL_INTERVAL: '30000',
-        SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,MATICUSDT,ARBUSDT,OPUSDT,INJUSDT,RNDRUSDT,NEARUSDT,ATOMUSDT,SUIUSDT,APTUSDT,PEPEUSDT,WIFUSDT'
+        SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,MATICUSDT,ARBUSDT,OPUSDT,INJUSDT,RNDRUSDT,NEARUSDT,ATOMUSDT,SUIUSDT,APTUSDT,PEPEUSDT,WIFUSDT',
+        MAX_LEVERAGE: 3,
+        RISK_PER_TRADE: 0.02,
+        VAULT_CAPITAL: 438.00
       }
     },
     {
       name: 'EtherAI-Analyst',
       script: './src/agents/analystAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_backoff_restart_delay: 1000,
-      env: { NODE_ENV: 'production' }
+      env: { NODE_ENV: 'production', MAX_CONCURRENT_TRADES: 8, RISK_PER_TRADE: 0.02, VAULT_CAPITAL: 438.00 }
     },
     // ═══════════════════════════════════════════════════════════════════
-    // SIMETRÍA TOTAL v10.0 — GEMELOS IDÉNTICOS (PAPER = LIVE Clone)
-    // Ambos ejecutores usan exactamente la misma doctrina de riesgo.
-    // $20 USD por trade | 5 trades max | 2x leverage | $438 capital
-    // Si LIVE rechaza una señal, PAPER también la rechaza.
+// SIMETRÍA TOTAL v10.0 — GEMELOS IDÉNTICOS (PAPER = LIVE Clone)
+// Ambos ejecutores usan exactamente la misma doctrina de riesgo.
+// $50 USD por trade | 8 trades max | 3x leverage | $438 capital | 70% SHORT bias | 0.055% taker fee
     // ═══════════════════════════════════════════════════════════════════
     {
       name: 'EtherAI-Executor-PAPER',
       script: './src/agents/executorAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       node_args: '--env-file=.env.local',
       max_memory_restart: '500M',
       max_restarts: 10,
@@ -77,41 +100,32 @@ module.exports = {
         EXECUTOR_MODE: 'PAPER',
         REDIS_PREFIX: 'executor:paper',
         VAULT_CAPITAL: 438,
-        MAX_CONCURRENT_TRADES: 5,
+        RISK_PER_TRADE: 0.02,
+        MAX_CONCURRENT_TRADES: 8,
         POSITION_SIZE_USD: 50,
+        PAPER_MAX_CONCURRENT_TRADES: 8,
+        LIVE_MAX_CONCURRENT_TRADES: 8,
         MAX_LEVERAGE: 3,
+        LIVE_MAX_LEVERAGE: 3,
+        PAPER_MAX_LEVERAGE: 3,
+        STOP_LOSS_PCT: 0.015,
+        TAKE_PROFIT_PCT: 0.035,
+        CONFIDENCE_THRESHOLD: 73,
+        TRADE_FEE_TAKER: 0.00055,
+        TRADE_FEE_MAKER: 0.0002,
+        SHORT_BIAS: 0.70,
+        LIVE_TRADING: 'false',
         LIVE_TRADING_ENABLED: 'false',
         USE_SMC: 'true'
       }
     },
+    // ═══════════════════════════════════════════════════════════════════
+    // LIVE EXECUTOR — Bybit Muscle (usa --env-file=.env.local para API keys)
+    // ═══════════════════════════════════════════════════════════════════
     {
       name: 'EtherAI-Executor-LIVE',
       script: './src/agents/executorAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
-      max_memory_restart: '512M',
-      max_restarts: 15,
-      min_uptime: '10s',
-      cron_restart: '0 */4 * * *',
-      autorestart: true,
-      exp_backoff_restart_delay: 1000,
-      env: {
-        NODE_ENV: 'production',
-        EXECUTOR_MODE: 'LIVE',
-        REDIS_PREFIX: 'executor:live',
-        VAULT_CAPITAL: 438,
-        MAX_CONCURRENT_TRADES: 5,
-        POSITION_SIZE_USD: 50,
-        MAX_LEVERAGE: 3,
-        LIVE_TRADING_ENABLED: 'false',
-        USE_SMC: 'true'
-      }
-    },
-    // NOTE: Phantom LIVE executor removed (was PAPER clone with EXECUTOR_MODE='PAPER')
-    // Only the real LIVE executor below is kept
-    {
-      name: 'EtherAI-Executor-LIVE',
-      script: './src/agents/executorAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       node_args: '--env-file=.env.local',
       max_memory_restart: '200M',
       max_restarts: 10,
@@ -125,9 +139,21 @@ module.exports = {
         EXECUTOR_MODE: 'LIVE',
         REDIS_PREFIX: 'executor:live',
         VAULT_CAPITAL: 438,
-        MAX_CONCURRENT_TRADES: 5,
+        RISK_PER_TRADE: 0.02,
+        MAX_CONCURRENT_TRADES: 8,
         POSITION_SIZE_USD: 50,
+        PAPER_MAX_CONCURRENT_TRADES: 8,
+        LIVE_MAX_CONCURRENT_TRADES: 8,
         MAX_LEVERAGE: 3,
+        LIVE_MAX_LEVERAGE: 3,
+        PAPER_MAX_LEVERAGE: 3,
+        STOP_LOSS_PCT: 0.015,
+        TAKE_PROFIT_PCT: 0.035,
+        CONFIDENCE_THRESHOLD: 73,
+        TRADE_FEE_TAKER: 0.00055,
+        TRADE_FEE_MAKER: 0.0002,
+        SHORT_BIAS: 0.70,
+        LIVE_TRADING: 'true',
         LIVE_TRADING_ENABLED: 'true',
         LIVE_SHADOW_MODE: 'false',
         USE_SMC: 'true'
@@ -138,7 +164,7 @@ module.exports = {
     {
       name: 'EtherAI-Hedging',
       script: './src/agents/hedgingAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -150,7 +176,7 @@ module.exports = {
     {
       name: 'EtherAI-Institutional',
       script: './src/agents/institutionalCapitalAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -162,7 +188,7 @@ module.exports = {
     {
       name: 'EtherAI-Operator',
       script: './src/agents/operatorAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -174,7 +200,7 @@ module.exports = {
     {
       name: 'EtherAI-Optimizer',
       script: './src/agents/optimizerAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -186,7 +212,7 @@ module.exports = {
     {
       name: 'EtherAI-Predictive',
       script: './src/agents/predictiveIAAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '300M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -200,33 +226,33 @@ module.exports = {
       }
     },
     {
-      name: 'EtherAI-RiskManager',
+name: 'EtherAI-RiskManager',
       script: './src/agents/riskManager.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '256M',
       max_restarts: 15,
       min_uptime: '10s',
       cron_restart: '0 */4 * * *',
       autorestart: true,
-      exp_backoff_restart_delay: 1000,
-      env: { NODE_ENV: 'production', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true' }
+      exp_back_off_restart_delay: 1000,
+      env: { NODE_ENV: 'production', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true', MAX_CONCURRENT_TRADES: 8, POSITION_SIZE_USD: 50, MAX_LEVERAGE: 3, LIVE_MAX_LEVERAGE: 3, STOP_LOSS_PCT: 0.015, TAKE_PROFIT_PCT: 0.035, CONFIDENCE_THRESHOLD: 73, TRADE_FEE_TAKER: 0.00055, TRADE_FEE_MAKER: 0.0002, TRADE_SLIPPAGE: 0.0005, SHORT_BIAS: 0.70, VAULT_CAPITAL: 438.00, RISK_PER_TRADE: 0.02 }
     },
     {
       name: 'EtherAI-SelfLearning',
       script: './src/agents/selfLearningEngine.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
       // cron_restart: '0 */4 * * *',  // DISABLED: Lean Combat — no auto-restart heavy modules
       autorestart: true,
       exp_backoff_restart_delay: 1000,
-      env: { NODE_ENV: 'production' }
+      env: { NODE_ENV: 'production', POSITION_SIZE_USD: 50, RISK_PER_TRADE: 0.02, VAULT_CAPITAL: 438.00 }
     },
     {
       name: 'EtherAI-Sentinel',
       script: './src/agents/sentinelAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -238,14 +264,14 @@ module.exports = {
     {
       name: 'EtherAI-Capital',
       script: './src/agents/capitalAllocationAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_backoff_restart_delay: 1000,
-      env: { NODE_ENV: 'production' }
+      env: { NODE_ENV: 'production', POSITION_SIZE_USD: 50, PAPER_MAX_CONCURRENT_TRADES: 8, LIVE_MAX_CONCURRENT_TRADES: 8, RISK_PER_TRADE: 0.02, VAULT_CAPITAL: 438.00 }
     },
 
     // ═══════════════════════════════════════════════════════════════════
@@ -254,7 +280,7 @@ module.exports = {
     {
       name: 'EtherAI-LiquiditySniper',
       script: './src/agents/liquiditySniper.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -266,7 +292,7 @@ module.exports = {
     {
       name: 'EtherAI-WhaleTracker',
       script: './src/agents/whaleTracker.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -278,7 +304,7 @@ module.exports = {
     {
       name: 'EtherAI-SentimentNews',
       script: './src/agents/sentimentNews.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '256M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -290,7 +316,7 @@ module.exports = {
     {
       name: 'EtherAI-SocialPulse',
       script: './src/agents/socialPulse.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '256M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -302,7 +328,7 @@ module.exports = {
     {
       name: 'EtherAI-ArbitrageScanner',
       script: './src/agents/arbitrageScanner.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '256M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -317,7 +343,7 @@ module.exports = {
     {
       name: 'EtherAI-OptionsFlow',
       script: './src/agents/optionsFlow.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '256M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -329,7 +355,7 @@ module.exports = {
     {
       name: 'EtherAI-CorrelationEngine',
       script: './src/agents/correlationEngine.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -341,7 +367,7 @@ module.exports = {
     {
       name: 'EtherAI-VolatilityHunter',
       script: './src/agents/volatilityHunter.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '256M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -353,7 +379,7 @@ module.exports = {
     {
       name: 'EtherAI-FlashCrashGuardian',
       script: './src/agents/flashCrashGuardian.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -365,7 +391,7 @@ module.exports = {
     {
       name: 'EtherAI-PortfolioRebalancer',
       script: './src/agents/portfolioRebalancer.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -377,7 +403,7 @@ module.exports = {
     {
       name: 'EtherAI-OrderFlowTox',
       script: './src/agents/orderFlowTox.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -389,7 +415,7 @@ module.exports = {
     {
       name: 'EtherAI-QuantumBacktester',
       script: './src/agents/quantumBacktester.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       max_memory_restart: '512M',
       max_restarts: 15,
       min_uptime: '10s',
@@ -407,7 +433,7 @@ module.exports = {
     {
       name: 'EtherAI-Oracle-Dashboard',
       script: './scripts/quantum-oracle-dashboard.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '200M',
@@ -430,7 +456,7 @@ module.exports = {
     {
       name: 'EtherAI-ATR-Backfill',
       script: './scripts/omni-v7-atr-backfill.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '300M',
@@ -453,7 +479,7 @@ module.exports = {
     {
       name: 'WF-OrderFlow',
       script: './scripts/wf-orderflow.cjs',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '300M',
@@ -470,7 +496,7 @@ module.exports = {
     {
       name: 'WF-Snapshot',
       script: './scripts/wf-snapshot.cjs',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '200M',
@@ -485,7 +511,7 @@ module.exports = {
     {
       name: 'WF-Judge',
       script: './scripts/wf-judge.cjs',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '200M',
@@ -502,7 +528,7 @@ module.exports = {
     {
       name: 'WF-Evolution',
       script: './scripts/wf-evolution.cjs',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '150M',
@@ -521,7 +547,7 @@ module.exports = {
     {
       name: 'EtherAI-DeadMansSwitch',
       script: './src/monitoring/deadMansSwitch.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '100M',
@@ -548,7 +574,7 @@ module.exports = {
     {
       name: 'WF-HealthShield',
       script: './scripts/wf-health-shield.cjs',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '150M',
@@ -569,7 +595,7 @@ module.exports = {
     {
       name: 'WF-Health',
       script: './scripts/wf-health.cjs',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '100M',
@@ -584,7 +610,7 @@ module.exports = {
     {
       name: 'WF-Backup',
       script: './scripts/wf-backup.cjs',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '200M',
@@ -598,10 +624,10 @@ module.exports = {
     },
     {
       name: 'EtherAI-Dashboard',
-      script: 'npm',
-      args: 'run dev',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS',
-      env: { PORT: 8080 }
+      script: '/home/davicho/EtherAI_AgentTrade_OS/frontend/node_modules/.bin/next',
+      args: 'start',
+      cwd: '/home/davicho/EtherAI_AgentTrade_OS/frontend',
+      env: { PORT: 3000, NODE_ENV: 'production' }
     },
     {
       name: 'EtherAI-Foresight',
@@ -618,7 +644,7 @@ module.exports = {
     {
       name: 'EtherAI-OracleDaemon',
       script: './scripts/oracle-daemon.cjs',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '150M',
@@ -643,7 +669,7 @@ module.exports = {
     {
       name: 'EtherAI-Panopticon',
       script: './telemetry-api.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
       instances: 1,
       exec_mode: 'fork',
       max_memory_restart: '150M',
@@ -654,6 +680,23 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         TELEMETRY_PORT: 3099,
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
+    {
+      name: 'EtherAI-Panopticon-Alerts',
+      script: './scripts/panopticon-alerts.js',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '100M',
+      max_restarts: 10,
+      min_uptime: '10s',
+      autorestart: true,
+      exp_back_off_restart_delay: 1000,
+      env: {
+        NODE_ENV: 'production',
         REDIS_HOST: '127.0.0.1',
         REDIS_PORT: 6379
       }

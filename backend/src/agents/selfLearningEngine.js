@@ -243,7 +243,8 @@ async function updateNeuralWeights(tradeResult) {
     const updates = {};
     
     const DECAY_FACTOR = 0.01; // lambda: penalización por inactividad o envejecimiento
-    const BASE_POSITION_SIZE = 20.0; // asumiendo $20 base
+    const BASE_POSITION_SIZE = parseFloat(process.env.POSITION_SIZE_USD);
+    if (isNaN(BASE_POSITION_SIZE)) throw new Error('selfLearningEngine: Missing POSITION_SIZE_USD');
     const pnlPercentage = (Math.abs(parseFloat(pnl || 0)) / BASE_POSITION_SIZE) * 100; // Ej: 5.0 para 5%
     
     for (const agent of NEURAL_LEDGER.AGENTS) {

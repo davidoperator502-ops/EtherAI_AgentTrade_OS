@@ -3,17 +3,25 @@ import Redis from 'ioredis';
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
 
-// ━━ OMNI-VOLATILITY v7.0 — DOCTRINA $100 FIJOS ━━
-// Ya no se divide el capital por estrategia. Cada trade = $100 exactos.
-// El CapitalAgent ahora calcula exposición total y capacidad restante.
-const POSITION_SIZE_USD = parseFloat(process.env.POSITION_SIZE_USD || '100');
+// ━━ DOCTRINA MAESTRA — MUNICIÓN FIJA ━━
+// Posición fija inyectada por .env. Sin fallback peligroso.
+const POSITION_SIZE_USD = parseFloat(process.env.POSITION_SIZE_USD);
+if (isNaN(POSITION_SIZE_USD)) throw new Error('CapitalAllocation: Falta configuración crítica: POSITION_SIZE_USD');
 
 const RISK_PARAMS = {
   maxPortfolioRisk: 0.05,
   maxDrawdownStop: 0.10,
   // v7.0: Máximo de trades simultáneos (leído de env)
-  paperMaxTrades: parseInt(process.env.PAPER_MAX_CONCURRENT_TRADES || '50'),
-  liveMaxTrades: parseInt(process.env.LIVE_MAX_CONCURRENT_TRADES || '15'),
+  paperMaxTrades: (() => {
+    const val = parseInt(process.env.PAPER_MAX_CONCURRENT_TRADES);
+    if (isNaN(val)) throw new Error('CapitalAllocation: Missing PAPER_MAX_CONCURRENT_TRADES');
+    return val;
+  })(),
+  liveMaxTrades: (() => {
+    const val = parseInt(process.env.LIVE_MAX_CONCURRENT_TRADES);
+    if (isNaN(val)) throw new Error('CapitalAllocation: Missing LIVE_MAX_CONCURRENT_TRADES');
+    return val;
+  })(),
 };
 
 const redis = new Redis({

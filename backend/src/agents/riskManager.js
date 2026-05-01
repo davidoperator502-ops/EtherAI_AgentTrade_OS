@@ -49,7 +49,7 @@ const exchange = new ccxt.binance({ enableRateLimit: true });
 // v8.2: Cognitive Weights Adapter (cargado dinámicamente abajo)
 
 const RISK_PARAMS = {
-  maxRiskPerTrade: parseFloat(process.env.RISK_PER_TRADE) || 0.025,
+  maxRiskPerTrade: (() => { const v = parseFloat(process.env.RISK_PER_TRADE); if (isNaN(v)) throw new Error('RiskManager: Missing RISK_PER_TRADE'); return v; })(),
   rewardRiskRatio: 2.5,
   atrMultiplierTarget: 3.0,   // TP = Entry ± (ATR * 3) — dinámico
   atrMultiplierStop: 1.5,     // SL = Entry ± (ATR * 1.5) — dinámico
@@ -101,7 +101,9 @@ const DEFCON_CONFIG = {
   maxConcurrentClosures: 1,       // Cerrar de 1 en 1
 };
 
-const MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE) || 10;
+const _MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE);
+if (isNaN(_MAX_LEVERAGE)) throw new Error('RiskManager: Missing MAX_LEVERAGE');
+const MAX_LEVERAGE = _MAX_LEVERAGE;
 
 // ═══════════════════════════════════════════════════════════════════════════════════
 // 🦅 PROP FIRM SHIELD v1.0 — Protección Institucional (MT5)
@@ -171,7 +173,7 @@ async function checkPropFirmCompliance(currentEquity, redisClient) {
 // 📊 CONFIGURACIÓN BASE
 const TITANIUM_CONFIG = {
   // Capital Semilla: $10,000 para SHADOW-LIVE, $100 para LIVE
-  INITIAL_CAPITAL: parseFloat(process.env.VAULT_CAPITAL || (process.env.EXECUTOR_MODE === 'LIVE' ? '100' : '10000')),
+  INITIAL_CAPITAL: (() => { const v = parseFloat(process.env.VAULT_CAPITAL); if (isNaN(v)) throw new Error('RiskManager: Missing VAULT_CAPITAL'); return v; })(),
   LOCK_INCREMENT: 20,          // $20 ganados = +1 lock
   
   // High-Water Mark
@@ -183,7 +185,7 @@ const TITANIUM_CONFIG = {
   FIXED_SLIPPAGE: 0.001,        // 0.1% slippage fijo (penalización red)
   
   // Apalancamiento
-   MAX_LEVERAGE_TITANIUM: parseFloat(process.env.MAX_LEVERAGE) || 5,     // x5 máximo (ajustable por env)
+   MAX_LEVERAGE_TITANIUM: _MAX_LEVERAGE,
   
   // Nocional mínimo por activo (mapa)
   MIN_NOTIONAL: {
@@ -322,7 +324,7 @@ function calculateTitaniumPositionSize(config) {
   // 6. VERIFICACIÓN CRÍTICA: ¿El margen cabe en el balance real?
   // Margen = positionSizeUSD / leverage; Balance debe cubrir margen + fricción
   const maxLeverage = Math.min(
-    parseFloat(process.env.MAX_LEVERAGE) || TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM,
+    _MAX_LEVERAGE,
     TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM
   );
   const requiredMargin = positionSizeUSD / maxLeverage;
@@ -424,7 +426,7 @@ async function syncTitaniumState(redisClient) {
         currentBalance = parseFloat(savedBalance);
       } else {
         // Usar balance real reportado por el CEO: $114.23
-        currentBalance = parseFloat(process.env.VAULT_CAPITAL || '114.23');
+        currentBalance = parseFloat(process.env.VAULT_CAPITAL);
       }
     }
     
@@ -532,12 +534,16 @@ export {
 const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
 const IS_SIMULATED = EXECUTOR_MODE === 'PAPER' || EXECUTOR_MODE === 'LIVE_SIMULATED';
 
-// Fee tiers
+// Fee tiers — DOCTRINA MAESTRA: Bybit Futures real rates (grabado en piedra)
+const _FEE_TAKER = parseFloat(process.env.TRADE_FEE_TAKER);
+if (isNaN(_FEE_TAKER)) throw new Error('RiskManager: Missing TRADE_FEE_TAKER');
+const _FEE_MAKER = parseFloat(process.env.TRADE_FEE_MAKER);
+if (isNaN(_FEE_MAKER)) throw new Error('RiskManager: Missing TRADE_FEE_MAKER');
 const FEE_RATES = {
-  SPOT_TAKER: 0.001,
-  SPOT_MAKER: 0.0002,
-  FUTURES_TAKER: 0.0004,
-  FUTURES_MAKER: 0.0002,
+  SPOT_TAKER: _FEE_TAKER,
+  SPOT_MAKER: _FEE_MAKER,
+  FUTURES_TAKER: _FEE_TAKER,
+  FUTURES_MAKER: _FEE_MAKER,
 };
 
 const SPECIAL_FEES = {
@@ -785,11 +791,22 @@ function logBerserkerTelemetry(data) {
 // 🐝 SWARM CONTROL: Control de Enjambre (Anti-Overtrading)
 // ═════════════════════════════════════════════════════════════════════════════════════════
 
-// SWARM CONFIG
+// SWARM CONFIG — DOCTRINA MAESTRA: valores críticos desde .env
 const SWARM_CONFIG = {
-  MAX_CONCURRENT_TRADES: 3,              // Límite de Fuego Cruzado
+  MAX_CONCURRENT_TRADES: (() => {
+    const val = parseInt(process.env.MAX_CONCURRENT_TRADES);
+    if (isNaN(val)) throw new Error('RiskManager: Falta configuración crítica: MAX_CONCURRENT_TRADES');
+    return val;
+  })(),
+  SHORT_BIAS: (() => { const v = parseFloat(process.env.SHORT_BIAS); if (isNaN(v)) throw new Error('RiskManager: Missing SHORT_BIAS'); return v; })(),
+  MAX_LONG_POSITIONS: (() => {
+    const total = parseInt(process.env.MAX_CONCURRENT_TRADES);
+    const bias = parseFloat(process.env.SHORT_BIAS);
+    if (isNaN(total) || isNaN(bias)) throw new Error('RiskManager: Missing MAX_CONCURRENT_TRADES or SHORT_BIAS');
+    return Math.max(1, Math.round(total * (1 - bias)));
+  })(),
   ASSET_COOLDOWN_MS: 1800000,           // 30 minutos cooldown
-  MAX_SAME_DIRECTION_TRADES: 2,         // Máximo misma dirección
+  MAX_SAME_DIRECTION_TRADES: 2,         // Máximo misma dirección (longs limitados)
   DAILY_PROFIT_TARGET_PERCENT: 0.04,    // +4%
   DAILY_LOSS_LIMIT_PERCENT: -0.05,     // -5%
   DAILY_RESET_HOUR: 0,                 // 00:00 UTC
@@ -1910,7 +1927,8 @@ async function processSignalDetected(message) {
       // ═══ COMPOSITE VETO GATE v10.2: CIRUGÍA INTERMEDIA (OPCIÓN C) ━━
       // CEO-APPROVED 27-Apr-2026: Threshold 75→68 (mathematically reachable with missing WFA data)
       // IF confidence_score >= 68 AND regime IN ['LOW_VOL_RANGE', 'TRENDING', 'NEUTRAL'] AND signals_SMC >= 1 THEN execute()
-      const CONFIDENCE_THRESHOLD = 68;
+      const CONFIDENCE_THRESHOLD = parseInt(process.env.CONFIDENCE_THRESHOLD);
+       if (isNaN(CONFIDENCE_THRESHOLD)) throw new Error('RiskManager: Missing CONFIDENCE_THRESHOLD');
       const ALLOWED_REGIMES = ['LOW_VOL_RANGE', 'TRENDING', 'TRENDING_UP', 'TRENDING_DOWN'];
       const MIN_CONFLUENCE_SIGNALS = 1;
 
@@ -1988,7 +2006,8 @@ async function processSignalDetected(message) {
 
     // ━━ SWARM CONTROL: Verificar antes de aprobar ━━
 // ... rest of processSignalDetected ...
-    const initialCapital = parseFloat(process.env.VAULT_CAPITAL) || 5000;
+    const initialCapital = parseFloat(process.env.VAULT_CAPITAL);
+    if (isNaN(initialCapital)) throw new Error('RiskManager: Missing VAULT_CAPITAL');
     
     // 1. Verificar límite de posiciones
     const swarmCheck1 = await checkSwarmMaxPositions(redis);

@@ -10,7 +10,11 @@ const MAX_CORRELATION_PAIRS = 20;
 // Si un símbolo no tiene sector en Redis, se clasifica como "Uncategorized".
 const SECTOR_DEFAULT = 'Uncategorized';
 
-const SECTOR_MAX_CONCURRENT = 3; // Máximo 3 trades del mismo sector
+const SECTOR_MAX_CONCURRENT = (() => {
+  const val = parseInt(process.env.MAX_CONCURRENT_TRADES);
+  if (isNaN(val)) throw new Error('AnalystAgent: Missing MAX_CONCURRENT_TRADES');
+  return val;
+})(); // Máximo trades del mismo sector = límite global
 const CORRELATION_PEER_LIMIT = 2; // Máximo 2 peers altamente correlacionados (Pearson >0.75) abiertos
 
 const REGIMES = {
@@ -298,6 +302,12 @@ class AnalystAgent {
   }
 
   async analyzeSignal(signalData) {
+    // 🛡️ FILTER USDT (CEO ORDER)
+    if (!signalData || !signalData.symbol || !signalData.symbol.endsWith("USDT")) {
+      log(`🛡️ [FILTRO USDT] Rechazado: ${signalData?.symbol || 'N/A'}`);
+      return null;
+    }
+
     // 🛡️ BARRERA DE INTEGRIDAD v8.2.2 - Filtrado de Señales Fantasma
     if (!signalData || !signalData.symbol || signalData.symbol === 'undefined' || signalData.symbol === '') {
       log(`🗑️ [INTEGRIDAD] Señal malformada detectada y descartada: symbol=${signalData?.symbol || 'N/A'}`);

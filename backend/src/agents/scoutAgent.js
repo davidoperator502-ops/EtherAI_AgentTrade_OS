@@ -58,8 +58,10 @@ const NUM_DEPTH_CONNECTIONS = parseInt(process.env.NUM_DEPTH_CONNECTIONS) || 4;
 // ═══════════════════════════════════════════════════════════════════════
 // ULTIMATE GLOBAL PREDATOR SWARM V10.0 - 282 ACTIVOS
 // ═══════════════════════════════════════════════════════════════════════
-const RISK_PER_TRADE = parseFloat(process.env.RISK_PER_TRADE) || 0.025;
-const MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE) || 10;
+const RISK_PER_TRADE = parseFloat(process.env.RISK_PER_TRADE);
+if (isNaN(RISK_PER_TRADE)) throw new Error('ScoutAgent: Missing RISK_PER_TRADE');
+const MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE);
+if (isNaN(MAX_LEVERAGE)) throw new Error('ScoutAgent: Missing MAX_LEVERAGE');
 
 const SYMBOLS = {
   crypto: (process.env.SYMBOLS_CRYPTO || '').split(',').filter(Boolean),
@@ -337,7 +339,7 @@ function cleanupOldHistory(timestamp) {
 // ═══════════════════════════════════════════════════════════════════════
 // ASSET CLASSES
 // ═══════════════════════════════════════════════════════════════════════
-const TARGET_SYMBOLS = SYMBOLS_CRYPTO.slice(0, 50); // Top-50 high priority (CORREGIDO: era 20)
+const TARGET_SYMBOLS = SYMBOLS_CRYPTO.slice(0, 100); // Top-100 high priority (Expansión Doctrina ATR Top 100)
 
 const ALL_ASSET_CLASSES = {
   crypto: SYMBOLS_CRYPTO,
@@ -1042,8 +1044,10 @@ async function main() {
                   changePercent: percentChange
                 });
                 
-                await redisPublisher.publish('SIGNAL_DETECTED', JSON.stringify(signal));
-                console.log(`[SCOUT-TRADFI] 🎯 IMPACTO: ${tdSymbol} superó umbral. Score: ${hotScore.toFixed(2)}`);
+                // 🛡️ BLOQUEO TRADFI→PIPELINE: TradFi signals stored in Redis for dashboards only.
+                // They must NOT enter the crypto trading pipeline (Scout→Analyst→Executor).
+                // await redisPublisher.publish('SIGNAL_DETECTED', JSON.stringify(signal));
+                console.log(`[SCOUT-TRADFI] 📊 ${tdSymbol} Score: ${hotScore.toFixed(2)} (dashboard only, no pipeline)`);
               }
             } else if (quoteData && quoteData.status === "error") {
               console.log(`[SCOUT-TRADFI] ⚠️ Ignorando ${tdSymbol}: ${quoteData.message}`);
@@ -1157,7 +1161,10 @@ async function main() {
             await redis.set(`hotscore:INDICES:${index.displayName}`, hotScore.toFixed(2));
             await redis.set(`price:INDICES:${index.displayName}`, price.toFixed(2));
             
-            await redisPublisher.publish('SIGNAL_DETECTED', JSON.stringify(signal));
+            // 🛡️ BLOQUEO INDICES→PIPELINE: Index signals stored in Redis for dashboards only.
+            // SPX/NDX/DJI cannot be traded on Bybit. No pipeline injection.
+            // await redisPublisher.publish('SIGNAL_DETECTED', JSON.stringify(signal));
+            console.log(`[SCOUT-TRADFI-IDX] 📊 ${index.displayName} Score: ${hotScore.toFixed(2)} (dashboard only, no pipeline)`);
             
             results.push(signal);
           }

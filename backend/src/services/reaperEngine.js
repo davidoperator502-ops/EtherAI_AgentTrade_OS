@@ -2,11 +2,15 @@ import { createClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '../config/supabase.js';
 import multiExchangeEngine from '../engine/multiExchangeEngine.js';
 
+const TAKE_PROFIT_PCT = parseFloat(process.env.TAKE_PROFIT_PCT);
+if (isNaN(TAKE_PROFIT_PCT)) throw new Error('ReaperEngine: Missing TAKE_PROFIT_PCT');
+const STOP_LOSS_PCT_RAW = parseFloat(process.env.STOP_LOSS_PCT);
+if (isNaN(STOP_LOSS_PCT_RAW)) throw new Error('ReaperEngine: Missing STOP_LOSS_PCT');
 const RISK_PARAMS = {
-    TAKE_PROFIT_PCT: parseFloat(process.env.TAKE_PROFIT_PCT) || 0.05,
-    STOP_LOSS_PCT: parseFloat(process.env.STOP_LOSS_PCT) || -0.02,
+    TAKE_PROFIT_PCT,
+    STOP_LOSS_PCT: -Math.abs(STOP_LOSS_PCT_RAW),
     MAX_HOLDING_TIME_MS: parseInt(process.env.MAX_HOLDING_TIME_MS) || 3600000,
-    REAPER_INTERVAL_MS: parseInt(process.env.REAPER_INTERVAL_MS) || 15000
+    REAPER_INTERVAL_MS: parseInt(process.env.REAPER_INTERVAL_MS) || 10000
 };
 
 let lastReaperRun = Date.now();

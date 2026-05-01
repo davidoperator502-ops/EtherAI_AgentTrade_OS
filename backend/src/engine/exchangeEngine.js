@@ -52,12 +52,18 @@ class ExchangeEngine {
           console.log(`[EXCHANGE ENGINE] 🌑 TESTNET SANDBOX ACTIVADO`);
         } else {
           // LIVE REAL: configurar apalancamiento
-          const maxLeverage = parseInt(process.env.LIVE_MAX_LEVERAGE || '2');
+          const maxLeverage = parseInt(process.env.LIVE_MAX_LEVERAGE);
+          if (isNaN(maxLeverage)) throw new Error('[EXCHANGE ENGINE] Falta configuración crítica: LIVE_MAX_LEVERAGE');
           try {
             await this.exchange.setLeverage(maxLeverage, undefined, { marginMode: 'isolated' });
             console.log(`[EXCHANGE ENGINE] 🔒 Apalancamiento configurado: ${maxLeverage}x`);
           } catch (e) {
-            console.log(`[EXCHANGE ENGINE] ⚠️ No se pudo configurar apalancamiento: ${e.message}`);
+            // Silenciar error 110043 (leverage not modified) y no soportado
+            const is110043 = e?.body?.includes('110043') || e?.message?.includes('110043') || e?.message?.includes('not modified');
+            const isNotSupported = e?.message?.includes('not support') || e?.message?.includes('not_support');
+            if (!is110043 && !isNotSupported) {
+              console.log(`[EXCHANGE ENGINE] ⚠️ No se pudo configurar apalancamiento: ${e.message}`);
+            }
           }
         }
         

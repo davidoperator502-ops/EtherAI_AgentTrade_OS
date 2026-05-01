@@ -395,7 +395,8 @@ async function initSwarmRedis() {
                         const baseMargin = currentEquity * 0.10;
                         const atrFactor = entry.atr14 || 1;
                         const volatilityAdjustedMargin = baseMargin / (atrFactor * 1.5);
-                        const leverage = 10;
+                        const leverage = parseInt(process.env.MAX_LEVERAGE);
+                        if (isNaN(leverage)) throw new Error('Missing MAX_LEVERAGE');
                         const notionalSize = volatilityAdjustedMargin * leverage;
                         const size = notionalSize / execPrice;
 
@@ -412,9 +413,9 @@ async function initSwarmRedis() {
                             size: size,
                             entryPrice: execPrice,
                             unrealizedPnl: 0,
-                            fee: totalCost * 0.001,
-                            tpPrice: execPrice * 1.01,
-                            slPrice: execPrice * 0.98,
+fee: totalCost * FEE_RATE,
+                             tpPrice: execPrice * 1.01,
+                             slPrice: execPrice * 0.98,
                             tpPercent: 1.0,
                             slPercent: 2.0,
                             highestPriceReached: execPrice,
@@ -436,8 +437,8 @@ async function initSwarmRedis() {
                             size: size,
                             predictedEntry: entry.predictedPrice || execPrice,
                             entryPrice: execPrice,
-                            fee: totalCost * 0.001,
-                            realizedPnl: 0,
+fee: totalCost * FEE_RATE,
+                             realizedPnl: 0,
                             time: Date.now(),
                             entryType: 'SWARM_ENTRY_VOTE'
                         });
@@ -768,7 +769,7 @@ import { getCircuitBreakerStats, binanceCircuitBreaker } from './src/utils/circu
 import autoPilot from './src/utils/autoPilot.js';
 import { SWARM_CONFIG } from './src/config/swarmConfig.js';
 import { authMiddleware, tradingAuthMiddleware, adminOnlyMiddleware } from './src/middleware/auth.js';
-import { tradingLimiter, strictTradingLimiter, shadowTradeLimiter, generalLimiter, authLimiter } from './src/middleware/rateLimit.js';
+import { tradingLimiter, strictTradingLimiter, shadowTradeLimiter, generalLimiter, authLimiter, createCustomLimiter } from './src/middleware/rateLimit.js';
 import { validateShadowClose, validatePaperExecute, validateForceMarket, validateStrategyApply, validatePriceAlert, validateOptimizeRequest, validateBacktestRequest, validateBatchExecute } from './src/utils/schemas.js';
 
 import sentimentEngine from './sentimentEngine.js';
@@ -1221,7 +1222,7 @@ const PORT = process.env.PORT || 3001;
 // CORS MIDDLEWARE FOR SOCKET.IO POLLING
 // ==========================================
 app.use('/socket.io', (req, res, next) => {
-    res.header('Access-Control-Allow-Origin', 'http://localhost:8080');
+    res.header('Access-Control-Allow-Origin', 'http://localhost:3000');
     res.header('Access-Control-Allow-Credentials', 'true');
     res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
     next();
@@ -1515,7 +1516,7 @@ function getOpenPositionsForEmit() {
         currentPrice: shadowState.currentPrices[p.symbol] || p.entryPrice,
         size: p.size,
         pnl: p.unrealizedPnl || 0,
-        leverage: 10,
+        leverage: (() => { const v = parseInt(process.env.MAX_LEVERAGE); if (isNaN(v)) throw new Error('Missing MAX_LEVERAGE'); return v; })(),
         sl: p.slPrice || null,
         tp: p.tpPrice || null
     }));
@@ -2187,8 +2188,16 @@ function ensureTodayTradesExist() {
 const SHADOW_FILE = './data/shadow-state.json';
 
 let shadowState;
-const INITIAL_BALANCE = Number(process.env.INITIAL_BALANCE) || 438.00;
-const GOD_MODE_CAPITAL = Number(process.env.GOD_MODE_CAPITAL) || 100;
+const INITIAL_BALANCE = (() => {
+  const val = Number(process.env.INITIAL_BALANCE);
+  if (isNaN(val)) throw new Error('Missing INITIAL_BALANCE');
+  return val;
+})();
+const GOD_MODE_CAPITAL = (() => {
+  const val = Number(process.env.GOD_MODE_CAPITAL);
+  if (isNaN(val)) throw new Error('Missing GOD_MODE_CAPITAL');
+  return val;
+})();
 const GOD_MODE_ENABLED = process.env.GOD_MODE_ENABLED === 'true';
 
 try {
@@ -2334,13 +2343,20 @@ wal.initialize().then(() => {
     console.error('[WAL] ❌ Error inicializando WAL:', err.message);
 });
 
+const PAPER_CONFIG_SLIPPAGE_BASE = parseFloat(process.env.TRADE_SLIPPAGE);
+if (isNaN(PAPER_CONFIG_SLIPPAGE_BASE)) throw new Error('Missing TRADE_SLIPPAGE');
+const PAPER_CONFIG_FEE_TAKER = parseFloat(process.env.TRADE_FEE_TAKER);
+if (isNaN(PAPER_CONFIG_FEE_TAKER)) throw new Error('Missing TRADE_FEE_TAKER');
+const PAPER_CONFIG_FEE_MAKER = parseFloat(process.env.TRADE_FEE_MAKER);
+if (isNaN(PAPER_CONFIG_FEE_MAKER)) throw new Error('Missing TRADE_FEE_MAKER');
+
 // Advanced Paper Trading Config
 const PAPER_CONFIG = {
-    slippageBase: 0.0005,
+    slippageBase: PAPER_CONFIG_SLIPPAGE_BASE,
     slippageVolatilityMultiplier: 1.5,
     marketImpactMultiplier: 0.0001,
-    feeTier: 'standard',
-    feeRates: { 'standard': 0.001, 'vip': 0.0005, 'maker': 0.0002 }
+    feeTier: 'taker',
+    feeRates: { 'taker': PAPER_CONFIG_FEE_TAKER, 'vip': 0.0005, 'maker': PAPER_CONFIG_FEE_MAKER }
 };
 
 // ==========================================
@@ -2525,10 +2541,14 @@ async function saveShadowStateAsync() {}
 async function saveShadowStateBackupAsync() {}
 function saveShadowStateBackup() {}
 
-const FEE_RATE = 0.001;
-const SLIPPAGE = 0.0005;
-const TP_PERCENT = 0.005;
-const SL_PERCENT = 0.003;
+const FEE_RATE = parseFloat(process.env.TRADE_FEE_TAKER);
+if (isNaN(FEE_RATE)) throw new Error('Missing TRADE_FEE_TAKER');
+const SLIPPAGE = parseFloat(process.env.TRADE_SLIPPAGE);
+if (isNaN(SLIPPAGE)) throw new Error('Missing TRADE_SLIPPAGE');
+const TP_PERCENT = parseFloat(process.env.TAKE_PROFIT_PCT);
+if (isNaN(TP_PERCENT)) throw new Error('Missing TAKE_PROFIT_PCT');
+const SL_PERCENT = parseFloat(process.env.STOP_LOSS_PCT);
+if (isNaN(SL_PERCENT)) throw new Error('Missing STOP_LOSS_PCT');
 
 function updateUnrealizedPnL() {
     Object.keys(shadowState.currentPrices).forEach(symbol => {
@@ -2654,8 +2674,7 @@ async function executeShadowTrade(symbol, side, size) {
                 side: side,
                 size: size,
                 entryPrice: execPrice,
-                leverage: 1,
-                slPrice: safeMultiply(execPrice, 1 - SL_PERCENT),
+                leverage: (() => { const v = parseInt(process.env.MAX_LEVERAGE); if (isNaN(v)) throw new Error('Missing MAX_LEVERAGE'); return v; })(),
                 tpPrice: safeMultiply(execPrice, 1 + TP_PERCENT),
                 reason: side === 'buy' ? 'Estrategia Skynet 2.0 - Señal BUY' : 'Estrategia Skynet 2.0 - Señal SELL',
                 margin: totalCost
@@ -4240,7 +4259,7 @@ app.post('/api/admin/force-strike', (req, res) => {
             size,
             entryPrice: price,
             exitPrice: null,
-            fee: size * 0.001,
+            fee: size * FEE_RATE,
             realizedPnl: null,
             unrealizedPnl: 0,
             time: timestamp,
@@ -4828,8 +4847,8 @@ app.get('/api/trades', async (req, res) => {
                 pnlPercent: t.pnl || '0',
                 reason: t.trigger || 'unknown',
                 sector: t.sector || null,
-                positionSizeUSD: t.positionSizeUSD || 100,
-                leverage: t.leverage || 2,
+                positionSizeUSD: t.positionSizeUSD || (() => { const v = parseInt(process.env.POSITION_SIZE_USD); if (isNaN(v)) throw new Error('Missing POSITION_SIZE_USD'); return v; })(),
+                leverage: t.leverage || (() => { const v = parseInt(process.env.MAX_LEVERAGE); if (isNaN(v)) throw new Error('Missing MAX_LEVERAGE'); return v; })(),
                 atrSource: t.atrSource || null,
                 mode: t.mode || 'unknown',
                 durationMinutes: t.durationMinutes || '0',
@@ -4854,18 +4873,30 @@ app.get('/api/trades', async (req, res) => {
         openedAt: t.time,
         closedAt: t.exitTime || null,
         status: t.exitType ? 'closed' : 'open',
-        positionSizeUSD: t.usdMargin || 100,
+        positionSizeUSD: t.usdMargin || (() => { const v = parseInt(process.env.POSITION_SIZE_USD); if (isNaN(v)) throw new Error('Missing POSITION_SIZE_USD'); return v; })(),
         sector: t.sector || null,
-        leverage: t.leverage || 2
+        leverage: t.leverage || (() => { const v = parseInt(process.env.MAX_LEVERAGE); if (isNaN(v)) throw new Error('Missing MAX_LEVERAGE'); return v; })()
     }));
     
     res.json({
         success: true,
         trades: [...forensicTrades, ...ledgerTrades],
         v7: {
-            positionSizeUSD: parseInt(process.env.POSITION_SIZE_USD || '30'),
-            paperMaxTrades: 3,
-            liveMaxTrades: 3,
+            positionSizeUSD: (() => {
+              const val = parseInt(process.env.POSITION_SIZE_USD);
+              if (isNaN(val)) throw new Error('Missing POSITION_SIZE_USD');
+              return val;
+            })(),
+            paperMaxTrades: (() => {
+              const val = parseInt(process.env.PAPER_MAX_CONCURRENT_TRADES);
+              if (isNaN(val)) throw new Error('Missing PAPER_MAX_CONCURRENT_TRADES');
+              return val;
+            })(),
+            liveMaxTrades: (() => {
+              const val = parseInt(process.env.LIVE_MAX_CONCURRENT_TRADES);
+              if (isNaN(val)) throw new Error('Missing LIVE_MAX_CONCURRENT_TRADES');
+              return val;
+            })(),
             defconConfig: { liquidationDelayMs: 150, flashCrashThreshold: -9 }
         },
         summary: {
@@ -6926,7 +6957,7 @@ app.post('/api/execute-batch', async (req, res) => {
                             size: parseFloat(amountInAsset),
                             entry_price: orderResult.price || currentPrice,
                             amount: parseFloat(tranche.amount),
-                            leverage: tranche.leverage || 10,
+                            leverage: tranche.leverage || (() => { const v = parseInt(process.env.MAX_LEVERAGE); if (isNaN(v)) throw new Error('Missing MAX_LEVERAGE'); return v; })(),
                             hot_score: tranche.confidence || 85,
                             execution_mode: 'PAPER',
                             entry_time: new Date().toISOString(),
@@ -7041,8 +7072,8 @@ app.post('/api/execute/arm-trap', async (req, res) => {
         reasoning, 
         fromOmniMatrix = false,
         amount = 0.001,
-        tp_percent = 1.5,
-        sl_percent = 0.8
+        tp_percent = (() => { const v = parseFloat(process.env.TAKE_PROFIT_PCT); if (isNaN(v)) throw new Error('Missing TAKE_PROFIT_PCT'); return v * 100; })(),
+        sl_percent = (() => { const v = parseFloat(process.env.STOP_LOSS_PCT); if (isNaN(v)) throw new Error('Missing STOP_LOSS_PCT'); return v * 100; })()
     } = req.body;
     
     const isLiveTrading = process.env.LIVE_TRADING === 'true';
@@ -7806,10 +7837,12 @@ async function proxyPanopticon(panopticonPath, req, res) {
     }
 }
 
-app.get('/api/panopticon/health', async (req, res) => proxyPanopticon('/api/health', req, res));
-app.get('/api/panopticon/redis-state', async (req, res) => proxyPanopticon('/api/redis-state', req, res));
-app.get('/api/panopticon/anomalies', async (req, res) => proxyPanopticon('/api/anomalies', req, res));
-app.get('/api/panopticon/pipeline-metrics', async (req, res) => proxyPanopticon('/api/pipeline-metrics', req, res));
+const panopticonLimiter = createCustomLimiter(60 * 1000, 120, 'panopticon');
+
+app.get('/api/panopticon/health', panopticonLimiter, async (req, res) => proxyPanopticon('/api/health', req, res));
+app.get('/api/panopticon/redis-state', panopticonLimiter, async (req, res) => proxyPanopticon('/api/redis-state', req, res));
+app.get('/api/panopticon/anomalies', panopticonLimiter, async (req, res) => proxyPanopticon('/api/anomalies', req, res));
+app.get('/api/panopticon/pipeline-metrics', panopticonLimiter, async (req, res) => proxyPanopticon('/api/pipeline-metrics', req, res));
 
 httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`
@@ -8888,9 +8921,7 @@ setInterval(async () => {
                         size: 0.001,
                         entryPrice: currentPrice,
                         amount: 10,
-                        leverage: 10,
-                        hotScore: 88,
-                        executionMode: 'PAPER',
+                        leverage: (() => { const v = parseInt(process.env.MAX_LEVERAGE); if (isNaN(v)) throw new Error('Missing MAX_LEVERAGE'); return v; })(),
                         timestamp: Date.now(),
                         trigger: 'AUTO-OPERATOR'
                     };

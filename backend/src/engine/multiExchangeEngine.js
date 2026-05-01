@@ -107,8 +107,9 @@ class MultiExchangeEngine {
           options: { ...CONFIG.muscle.options, recvWindow: 10000 }
         });
         
-        // Configurar apalancamiento por defecto (10x)
-        const maxLeverage = parseInt(process.env.MAX_LEVERAGE || '10');
+        // Configurar apalancamiento por defecto (Doctrina Maestra: lee de env)
+        const maxLeverage = parseInt(process.env.MAX_LEVERAGE);
+        if (isNaN(maxLeverage)) throw new Error('[MULTI-EX ENGINE] Falta configuración crítica: MAX_LEVERAGE');
         try {
           // Bybit requiere setLeverage por símbolo
           console.log(`[MULTI-EX ENGINE] 🔒 MUSCLE (BYBIT) configurado con ${maxLeverage}x apalancamiento`);
@@ -366,14 +367,18 @@ class MultiExchangeEngine {
       }
 
       // Set leverage dynamically (required by Bybit before order)
-      const leverage = parseInt(process.env.MAX_LEVERAGE || '10');
+      const leverage = parseInt(process.env.MAX_LEVERAGE);
+      if (isNaN(leverage)) throw new Error('[MULTI-EX ENGINE] Falta configuración crítica: MAX_LEVERAGE');
       try {
         await this.muscle.setLeverage(leverage, normalizedSymbol);
       } catch (leErr) {
-        // Some symbols may not support setLeverage via CCXT — ignore non-critical errors
-        if (!leErr.message.includes('not support') && !leErr.message.includes('not_modified')) {
+        // Silenciar error 110043 (leverage not modified) y símbolos no soportados
+        const is110043 = leErr?.body?.includes('110043') || leErr?.message?.includes('110043') || leErr?.message?.includes('not modified');
+        const isNotSupported = leErr?.message?.includes('not support') || leErr?.message?.includes('not_support');
+        if (!is110043 && !isNotSupported) {
           console.warn(`⚠️ [LEVERAGE] Could not set ${leverage}x for ${normalizedSymbol}: ${leErr.message}`);
         }
+        // Error 110043 es éxito silencioso: ya está en 2x
       }
 
       // ━━ v10.4 FIX: Normalize side to CCXT-compatible 'buy'/'sell' ━━
@@ -457,11 +462,56 @@ class MultiExchangeEngine {
             tradingStopParams.tpOrderType = 'Market';
           }
           
-          console.log(`[${this.executorMode} EXECUTION] 🛡️ [v10.9] Paso 2: Native Trading Stop → ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''}`);
+          console.log(`[${this.executorMode} EXECUTION] 🛡️ [v10.11] Paso 2: Native Trading Stop → ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''}`);
           
-          await this.muscle.privatePostV5PositionTradingStop(tradingStopParams);
+          // 🔧 ROBUST DELAY: Retry logic with position verification to prevent error 34040
+          let tradingStopSuccess = false;
+          let lastError = null;
           
-          console.log(`[${this.executorMode} EXECUTION] 🛡️✅ [v10.9] SL/TP NATIVO anclado a posición ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''} | Mode: Full | NO cuenta como orden condicional`);
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            try {
+              // Exponential backoff: 1000ms, 2000ms, 3000ms
+              const delayMs = attempt * 1000;
+              console.log(`[${this.executorMode} EXECUTION] ⏳ Intento ${attempt}/3: Esperando ${delayMs}ms para registro Bybit...`);
+              await new Promise(resolve => setTimeout(resolve, delayMs));
+              
+              // Verify position exists before trying Trading Stop
+              try {
+                const positions = await this.muscle.privateGetV5PositionList({
+                  category: 'linear',
+                  symbol: rawSymbol
+                });
+                
+                const hasPosition = positions?.result?.list?.some(p => 
+                  parseFloat(p.size) > 0 && p.symbol === rawSymbol
+                );
+                
+                if (!hasPosition && attempt < 3) {
+                  console.log(`[${this.executorMode} EXECUTION] ⚠️ Posición ${rawSymbol} aún no registrada, reintentando...`);
+                  continue;
+                }
+                
+                if (hasPosition) {
+                  console.log(`[${this.executorMode} EXECUTION] ✅ Posición ${rawSymbol} confirmada, aplicando Trading Stop...`);
+                }
+              } catch (posError) {
+                console.log(`[${this.executorMode} EXECUTION] ⚠️ No se pudo verificar posición: ${posError.message}`);
+              }
+              
+              await this.muscle.privatePostV5PositionTradingStop(tradingStopParams);
+              console.log(`[${this.executorMode} EXECUTION] 🛡️✅ [v10.11] SL/TP NATIVO anclado a posición ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''} | Mode: Full | NO cuenta como orden condicional`);
+              tradingStopSuccess = true;
+              break;
+              
+            } catch (tpslError) {
+              lastError = tpslError;
+              console.error(`[${this.executorMode} EXECUTION] ⚠️ Intento ${attempt}/3 falló: ${tpslError.message}`);
+            }
+          }
+          
+          if (!tradingStopSuccess) {
+            throw new Error(`[v10.11] Trading Stop API falló después de 3 intentos: ${lastError?.message}`);
+          }
           
           order = entryOrder;
         } catch (tpslError) {
