@@ -170,7 +170,8 @@ async function checkPropFirmCompliance(currentEquity, redisClient) {
 // 🛡️ DOCTRINA DE TITANIO V3.0 — Interés Compuesto Dinámico
 // ═══════════════════════════════════════════════════════════════════════════════════
 
-const EXECUTOR_MODE_TITANIUM = process.env.EXECUTOR_MODE || 'PAPER';
+const EXECUTOR_MODE_TITANIUM = process.env.EXECUTOR_MODE;
+if (!EXECUTOR_MODE_TITANIUM) throw new Error('RiskManager: Missing EXECUTOR_MODE');
 const IS_LIVE_TITANIUM = EXECUTOR_MODE_TITANIUM === 'LIVE';
 
 // Redis Keys dinámicas según modo (Aislamiento Total PAPER vs LIVE)
@@ -443,7 +444,7 @@ async function syncTitaniumState(redisClient) {
         currentBalance = parseFloat(savedBalance);
       } else {
         // Si no hay en Redis, usar VAULT_CAPITAL
-        currentBalance = parseFloat(process.env.VAULT_CAPITAL || '438.00');
+        currentBalance = parseFloat(process.env.VAULT_CAPITAL);
         await redisClient.set(KEYS.BALANCE, currentBalance.toFixed(2));
       }
     }
@@ -549,7 +550,8 @@ export {
 
 // 🧠 SMART FEE CALCULATOR v8.2 (INLINE - sin dependencias externas)
 // ═══════════════════════════════════════════════════════════════════════════
-const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+const EXECUTOR_MODE = process.env.EXECUTOR_MODE;
+if (!EXECUTOR_MODE) throw new Error('RiskManager: Missing EXECUTOR_MODE');
 const IS_SIMULATED = EXECUTOR_MODE === 'PAPER' || EXECUTOR_MODE === 'LIVE_SIMULATED';
 
 // Fee tiers — DOCTRINA MAESTRA: Bybit Futures real rates (grabado en piedra)

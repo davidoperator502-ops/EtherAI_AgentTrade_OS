@@ -14,7 +14,11 @@ const REBALANCE_INTERVAL = 60000;
 const MAX_POSITION_WEIGHT = 0.25;
 const MIN_POSITION_WEIGHT = 0.02;
 const DRIFT_THRESHOLD = 0.20;
-const BASE_CAPITAL = parseFloat(process.env.BASE_CAPITAL) || 1000;
+const BASE_CAPITAL = (() => {
+  const v = parseFloat(process.env.VAULT_CAPITAL);
+  if (isNaN(v)) throw new Error('PortfolioRebalancer: Missing VAULT_CAPITAL');
+  return v;
+})();
 
 const CHANNELS = { OUTPUT: 'REBALANCE_SIGNAL', HEARTBEAT: 'SYSTEM_HEARTBEAT' };
 const log = (msg) => console.log(`[${new Date().toISOString()}] [PORTFOLIO-REBALANCER] ${msg}`);
