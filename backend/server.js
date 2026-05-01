@@ -43,6 +43,7 @@ import autoRecoverySystem from './src/core/autoRecoverySystem.js';
 import systemMonitor from './src/core/systemMonitor.js';
 import emergencyAlertSystem from './src/core/emergencyAlertSystem.js';
 import { runForensicAudit, recordSignalDeath, recordExecutionSuccess, BLOCKERS } from './src/forensicEngine.js';
+import emailSentinel from './src/utils/emailSentinel.js';
 
 global.healthSentinel = healthSentinel;
 global.autoRecoverySystem = autoRecoverySystem;
@@ -97,7 +98,7 @@ async function initSwarmRedis() {
             enableReadyCheck: true
         });
 
-        await swarmSubscriber.subscribe('EXECUTE_CLOSE', 'ENTRY_VOTE', 'HOT_TARGETS', 'SCOUT_TELEMETRY', 'OPERATOR_TELEMETRY', 'MARKET_PULSE', 'SYSTEM_HEARTBEAT', 'TRADFI_STATE', 'POSITION_OPEN', 'POSITION_CLOSED', 'TRADE_COMPLETE');
+        await swarmSubscriber.subscribe('EXECUTE_CLOSE', 'ENTRY_VOTE', 'HOT_TARGETS', 'SCOUT_TELEMETRY', 'OPERATOR_TELEMETRY', 'MARKET_PULSE', 'SYSTEM_HEARTBEAT', 'TRADFI_STATE', 'POSITION_OPEN', 'POSITION_CLOSED', 'TRADE_COMPLETE', 'panopticon:stream');
 
         swarmSubscriber.on('message', async (channel, message) => {
             try {
@@ -168,6 +169,13 @@ async function initSwarmRedis() {
                         });
                     }
                     console.log(`[OMNI-BRIDGE] 📡 ${channel} → omni_state_update: ${data.symbol} | PnL: ${data.pnl}`);
+                }
+
+                if (channel === 'panopticon:stream') {
+                    if (global.io) {
+                        global.io.emit('panopticon_update', data);
+                    }
+                    return;
                 }
             } catch (err) {
                 console.error('[REDIS-BRIDGE] Error parseando mensaje redis:', err.message);
@@ -343,7 +351,8 @@ async function initSwarmRedis() {
                                             positionId: victim.id,
                                             symbol: victim.symbol,
                                             reason: 'TACTICAL_SUBSTITUTION'
-                                        });
+});
+
                                         swarmRedis.publish('EXECUTE_CLOSE', closeMessage).catch(err => console.error(err));
                                     }
                                 } catch(e) {
@@ -1230,8 +1239,7 @@ const io = new SocketIOServer(httpServer, {
     },
     pingTimeout: 60000,
     pingInterval: 25000,
-    transports: ['polling'],
-    allowEIO3: true,
+    transports: ['websocket', 'polling'],
     perMessageDeflate: false
 });
 
@@ -1452,9 +1460,9 @@ async function updateLiveState() {
             } catch (err) {}
         }
 
-        const balanceRaw = await swarmRedis.get('titanium:balance').catch(() => '114.00');
-        const equityRaw = await swarmRedis.get('titanium:equity').catch(() => '114.00');
-        const balance = parseFloat(balanceRaw) || 114.00;
+        const balanceRaw = await swarmRedis.get('titanium:balance').catch(() => '438.00');
+        const equityRaw = await swarmRedis.get('titanium:equity').catch(() => '438.00');
+        const balance = parseFloat(balanceRaw) || 438.00;
         const equity = parseFloat(equityRaw) || (balance + totalUnrealized);
 
         // Journal sync for metrics
@@ -1543,7 +1551,7 @@ setInterval(() => {
     
     // ━━ ETHERAI v10.0: LIVE-FIRE DATA SWITCHER ━━
     if (EXECUTOR_MODE === 'LIVE') {
-        const live = global.liveState || { positions: [], balance: 114, equity: 114, realizedPnl: 0, winRate: 0 };
+        const live = global.liveState || { positions: [], balance: 438, equity: 438, realizedPnl: 0, winRate: 0 };
         
         io.emit('omni_state_update', {
             positions: live.positions,
@@ -1675,6 +1683,188 @@ setInterval(() => {
         // Silent catch for neural weights
     }
 }, 50);
+
+// ==========================================
+// COMBAT HUD DATA AGGREGATOR - CLI HUD to WebSocket Bridge
+// Emits full CLI HUD data (positions, SMC matrix, scoreboard) to frontend
+// ==========================================
+async function buildCombatHudPayload() {
+    if (!swarmRedis) return null;
+    try {
+        const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+        const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+        
+        // 1. ACTIVE POSITIONS (from wf-classic-hud.cjs logic)
+        const trades = await swarmRedis.smembers(prefix + ':open_trades').catch(() => []) || [];
+        const orderKeys = await swarmRedis.keys(prefix + ':order:*').catch(() => []) || [];
+        
+        const orderById = {};
+        for (const key of orderKeys) {
+            try {
+                const raw = await swarmRedis.get(key).catch(() => null);
+                if (!raw) continue;
+                const order = JSON.parse(raw);
+                const tid = order.tradeId || key.split(':').pop();
+                orderById[tid] = order;
+            } catch {}
+        }
+        
+        const positions = [];
+        for (const tradeJson of trades) {
+            try {
+                const stub = JSON.parse(tradeJson);
+                const tradeId = stub.tradeId || stub.id || '';
+                const symbol = stub.symbol || '---';
+                const openedAt = parseInt(stub.openedAt || stub.timestamp || 0, 10);
+                
+                const order = orderById[tradeId] || null;
+                const entryPrice = parseFloat(order?.entryPrice || order?.rawEntryPrice || stub.entryPrice || 0);
+                const sl = parseFloat(order?.stopLoss || stub.stopLoss || 0);
+                const tp = parseFloat(order?.takeProfit || stub.takeProfit || 0);
+                const side = (order?.side || stub.side || stub.direction || 'buy').toUpperCase();
+                const isLong = side === 'BUY' || side === 'LONG';
+                const size = parseFloat(order?.size || stub.size || 0);
+                
+                const symbolShort = symbol.replace('USDT', '').replace('/USDT', '');
+                const cpRaw = await swarmRedis.get('current_price:' + symbol).catch(() => null) || '0';
+                const currentPrice = parseFloat(cpRaw);
+                
+                let pnlPct = 0;
+                if (currentPrice > 0 && entryPrice > 0) {
+                    pnlPct = ((currentPrice - entryPrice) / entryPrice) * 100;
+                    if (!isLong) pnlPct = -pnlPct;
+                }
+                
+                positions.push({
+                    id: tradeId,
+                    symbol: symbolShort,
+                    side: isLong ? 'LONG' : 'SHORT',
+                    entryPrice,
+                    currentPrice,
+                    tp: tp > 0 ? tp : null,
+                    sl: sl > 0 ? sl : null,
+                    pnl: parseFloat(pnlPct.toFixed(2)),
+                    size,
+                    openedAt
+                });
+            } catch {}
+        }
+        
+        // 2. SMC MATRIX (from wf-classic-hud.cjs getSMC())
+        const smcSyms = ['BTC','ETH','SOL','BNB','XRP','ADA','LINK','AVAX','DOT','NEAR','MATIC','ATOM'];
+        const smcMatrix = [];
+        let smcTotals = { obU: 0, obD: 0, fvgU: 0, fvgD: 0, sweeps: 0, symbols: 0 };
+        
+        for (const s of smcSyms) {
+            try {
+                const obD = await swarmRedis.get('smc:orderblocks:'+s+'USDT');
+                const fvgD = await swarmRedis.get('smc:fvgs:'+s+'USDT');
+                const swD = await swarmRedis.get('smc:sweeps:'+s+'USDT');
+                
+                let ob = [], fvg = [], sw = [];
+                try { ob = (obD?.startsWith('[')) ? JSON.parse(obD) : []; } catch {}
+                try { fvg = (fvgD?.startsWith('[')) ? JSON.parse(fvgD) : []; } catch {}
+                try { sw = (swD?.startsWith('[')) ? JSON.parse(swD) : []; } catch {}
+                
+                if (!Array.isArray(ob)) ob = [];
+                if (!Array.isArray(fvg)) fvg = [];
+                if (!Array.isArray(sw)) sw = [];
+                
+                const obU = ob.filter(x => (x.type||'').indexOf('bull') >= 0).length;
+                const obD_ = ob.filter(x => (x.type||'').indexOf('bear') >= 0).length;
+                const fvgU = fvg.filter(x => (x.type||'').indexOf('bull') >= 0).length;
+                const fvgD_ = fvg.filter(x => (x.type||'').indexOf('bear') >= 0).length;
+                const sweeps = sw.length;
+                const f = obU + obD_ + fvgU + fvgD_ + sweeps;
+                
+                if (f > 0) smcTotals.symbols++;
+                smcTotals.obU += obU;
+                smcTotals.obD += obD_;
+                smcTotals.fvgU += fvgU;
+                smcTotals.fvgD += fvgD_;
+                smcTotals.sweeps += sweeps;
+                
+                smcMatrix.push({
+                    symbol: s,
+                    obU, obD: obD_, fvgU, fvgD: fvgD_, sweeps,
+                    force: f,
+                    hasData: f > 0
+                });
+            } catch {
+                smcMatrix.push({ symbol: s, obU: 0, obD: 0, fvgU: 0, fvgD: 0, sweeps: 0, force: 0, hasData: false });
+            }
+        }
+        
+        // 3. SIGNAL SCOREBOARD (from wf-classic-hud.cjs getScore())
+        const scoreStrategies = [
+            { key: 'Bullish FVG', label: 'Bullish FVG' },
+            { key: 'Bearish FVG', label: 'Bearish FVG' },
+            { key: 'Bullish OB', label: 'Bullish OB' },
+            { key: 'Bearish OB', label: 'Bearish OB' },
+            { key: 'Other', label: 'Other' }
+        ];
+        
+        const resolvedTrades = await swarmRedis.smembers(prefix + ':resolved_trades').catch(() => []) || [];
+        const scoreboard = scoreStrategies.map(s => ({ strat: s.label, trades: 0, wins: 0, pnl: 0 }));
+        
+        if (resolvedTrades.length > 0) {
+            resolvedTrades.forEach(x => {
+                try {
+                    const j = JSON.parse(x);
+                    const rs = (j.reason || j.signal || '').toUpperCase();
+                    let k = 'Other';
+                    if (rs.includes('FVG')) k = rs.includes('BEAR') ? 'Bearish FVG' : 'Bullish FVG';
+                    else if (rs.includes('OB') || rs.includes('ORDER')) k = rs.includes('BEAR') ? 'Bearish OB' : 'Bullish OB';
+                    
+                    const idx = scoreboard.findIndex(s => s.strat === k);
+                    if (idx !== -1) {
+                        scoreboard[idx].trades++;
+                        const p = parseFloat(j.pnl) || 0;
+                        scoreboard[idx].pnl += p;
+                        if (p > 0) scoreboard[idx].wins++;
+                    }
+                } catch {}
+            });
+        }
+        
+        scoreboard.forEach(s => {
+            s.winRate = s.trades > 0 ? Math.round((s.wins / s.trades) * 100) : 0;
+        });
+        
+        // 4. WIN RATE
+        let totalWins = 0;
+        let totalTrades = resolvedTrades.length;
+        if (totalTrades > 0) {
+            resolvedTrades.forEach(x => {
+                try { if ((parseFloat(JSON.parse(x).pnl) || 0) > 0) totalWins++; } catch {}
+            });
+        }
+        const winRate = totalTrades > 0 ? Math.round((totalWins / totalTrades) * 100) : 0;
+        
+        return {
+            mode: EXECUTOR_MODE,
+            positions,
+            smcMatrix,
+            smcTotals,
+            scoreboard,
+            winRate,
+            totalTrades,
+            timestamp: Date.now()
+        };
+    } catch (err) {
+        console.error('[COMBAT HUD] Error building payload:', err.message);
+        return null;
+    }
+}
+
+// Emit Combat HUD update every 3 seconds (matching CLI HUD refresh rate)
+setInterval(async () => {
+    if (!io || !swarmRedis) return;
+    const payload = await buildCombatHudPayload();
+    if (payload) {
+        io.emit('combat_hud_update', payload);
+    }
+}, 3000);
 
 // Endpoint para cerrar posición via socket.io (CON FIXES DE SEGURIDAD + ZOD)
 app.post('/api/shadow/close', authMiddleware, shadowTradeLimiter, validateShadowClose(), async (req, res) => {
@@ -1997,7 +2187,7 @@ function ensureTodayTradesExist() {
 const SHADOW_FILE = './data/shadow-state.json';
 
 let shadowState;
-const INITIAL_BALANCE = Number(process.env.INITIAL_BALANCE) || 400.00;
+const INITIAL_BALANCE = Number(process.env.INITIAL_BALANCE) || 438.00;
 const GOD_MODE_CAPITAL = Number(process.env.GOD_MODE_CAPITAL) || 100;
 const GOD_MODE_ENABLED = process.env.GOD_MODE_ENABLED === 'true';
 
@@ -2051,8 +2241,8 @@ try {
 shadowState.totalRealizedPnL = shadowState.totalRealizedPnL || 0;
 global.liveState = {
     positions: [],
-    balance: 114.00,
-    equity: 114.00,
+    balance: 438.00,
+    equity: 438.00,
     realizedPnl: 0,
     timestamp: Date.now(),
     winRate: 0
@@ -4379,6 +4569,68 @@ app.post('/api/admin/restart-backend', authMiddleware, (req, res) => {
     }, 1000);
 });
 
+// ━━ ETHERAI v10.3: LIVE AUDIT KILL-SWITCH ━━
+app.post('/api/live/kill-switch', async (req, res) => {
+    try {
+        console.log('🚨 [KILL SWITCH] SEÑAL DE EMERGENCIA RECIBIDA DESDE LIVE AUDIT HUD 🚨');
+        
+        if (swarmRedis) {
+            // 1. Alertar al enjambre cognitivo
+            await swarmRedis.publish('KILL_SWITCH', JSON.stringify({
+                source: 'LIVE_AUDIT_HUD',
+                reason: 'USER_PANIC',
+                timestamp: Date.now()
+            }));
+            
+            // 2. Bloquear nuevas entradas (Sentinel Lockdown)
+            await swarmRedis.set('sentinel:kill_switch', JSON.stringify({
+                engaged: true,
+                reason: 'USER_PANIC_FROM_HUD',
+                timestamp: Date.now()
+            }));
+            
+            // 3. Forzar EXECUTE_CLOSE para todas las operaciones vivas
+            const liveTrades = await swarmRedis.smembers('executor:live:open_trades').catch(() => []);
+            let closedCount = 0;
+            for (const tradeJson of liveTrades) {
+                try {
+                    const trade = JSON.parse(tradeJson);
+                    const tradeId = trade.tradeId || trade.id;
+                    const symbol = trade.symbol;
+                    await swarmRedis.publish('EXECUTE_CLOSE', JSON.stringify({
+                        positionId: tradeId,
+                        symbol: symbol,
+                        reason: 'EMERGENCY_KILL_SWITCH'
+                    }));
+                    closedCount++;
+                } catch(e) {}
+            }
+            
+            // 4. Ejecutar script táctico como respaldo (Frankfurt Fallback)
+            try {
+                const { exec } = require('child_process');
+                exec('node scripts/force-close-btc-frankfurt.cjs', { cwd: process.cwd() });
+            } catch(e) {}
+            
+            console.log(`[KILL SWITCH] ✅ ${closedCount} operaciones mandadas a cerrar.`);
+            
+            // 📧 EMAIL SENTINEL: Notificar al CEO del Kill Switch
+            emailSentinel.notifyKillSwitch({
+                closedCount,
+                source: 'LIVE_AUDIT_HUD',
+                reason: 'USER_PANIC'
+            }).catch(() => {});
+            
+            return res.json({ success: true, message: `KILL SWITCH ENGACHED. ${closedCount} cierres enviados.` });
+        }
+        
+        res.status(503).json({ success: false, error: 'Swarm Redis NO DISPONIBLE' });
+    } catch (err) {
+        console.error('[KILL SWITCH] Error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 app.post('/api/admin/live-fire-test', async (req, res) => {
     try {
         const { adminKey } = req.body;
@@ -4611,9 +4863,9 @@ app.get('/api/trades', async (req, res) => {
         success: true,
         trades: [...forensicTrades, ...ledgerTrades],
         v7: {
-            positionSizeUSD: parseInt(process.env.POSITION_SIZE_USD || '100'),
-            paperMaxTrades: 50,
-            liveMaxTrades: 15,
+            positionSizeUSD: parseInt(process.env.POSITION_SIZE_USD || '30'),
+            paperMaxTrades: 3,
+            liveMaxTrades: 3,
             defconConfig: { liquidationDelayMs: 150, flashCrashThreshold: -9 }
         },
         summary: {
@@ -7539,6 +7791,26 @@ setInterval(async () => {
     }
 })();
 
+// ═══════════════════════════════════════════════════════════════════
+// PANOPTICON — Proxy to telemetry-api.js (port 3099)
+// ═══════════════════════════════════════════════════════════════════
+const PANOPTICON_URL = 'http://127.0.0.1:3099';
+
+async function proxyPanopticon(panopticonPath, req, res) {
+    try {
+        const response = await fetch(PANOPTICON_URL + panopticonPath, { signal: AbortSignal.timeout(8000) });
+        const data = await response.json();
+        res.status(response.status).json(data);
+    } catch (err) {
+        res.status(502).json({ error: 'Panopticon service unavailable', detail: err.message });
+    }
+}
+
+app.get('/api/panopticon/health', async (req, res) => proxyPanopticon('/api/health', req, res));
+app.get('/api/panopticon/redis-state', async (req, res) => proxyPanopticon('/api/redis-state', req, res));
+app.get('/api/panopticon/anomalies', async (req, res) => proxyPanopticon('/api/anomalies', req, res));
+app.get('/api/panopticon/pipeline-metrics', async (req, res) => proxyPanopticon('/api/pipeline-metrics', req, res));
+
 httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`
 ╔══════════════════════════════════════════════════╗
@@ -8458,8 +8730,10 @@ app.get('/api/forensic/ghost-ledger', async (req, res) => {
                             reason: op.state || 'Oportunidad perdida'
                         });
                     });
-                }
-            });
+}
+});
+
+
         }
         
         ghostLedger.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
@@ -8734,8 +9008,8 @@ app.get('/api/v7/status', async (req, res) => {
                 since: killSwitchData?.timestamp || null
             },
             defcon: defconConfig ? JSON.parse(defconConfig) : { liquidationDelayMs: 150, flashCrashThreshold: -0.09, sectorMaxConcurrent: 3 },
-            paperTrades: { open: paperOpen || 0, max: 50, positionSizeUSD: 100 },
-            liveTrades: { open: liveOpen || 0, max: 15, positionSizeUSD: 100 },
+            paperTrades: { open: paperOpen || 0, max: 3, positionSizeUSD: 100 },
+            liveTrades: { open: liveOpen || 0, max: 3, positionSizeUSD: 100 },
             atrTop10: atrRanked ? atrRanked.reduce((acc, val, i) => {
                 if (i % 2 === 0 && atrRanked[i + 1]) acc[val] = parseFloat(atrRanked[i + 1]);
                 return acc;

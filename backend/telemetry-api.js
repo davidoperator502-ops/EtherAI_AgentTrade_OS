@@ -387,6 +387,40 @@ app.get('/api/pipeline-metrics', async (_req, res) => {
   }
 });
 
+const STREAM_INTERVAL = 1000;
+
+async function publishPanopticonStream() {
+  try {
+    const pm2List = await getPM2List();
+    const [redisData, pipelineData, statusData] = await Promise.all([
+      getRedisState(),
+      (async () => { const keys = await redis.keys('oracle:features:*').catch(() => []); const symbols = keys.map(k => k.replace('oracle:features:', '')); const hotscores = await redis.mget(...symbols.map(s => `hotscore:${s}`)).catch(() => symbols.map(() => null)); const scoutData = {}; for (let i = 0; i < symbols.length; i++) { if (hotscores[i] && parseFloat(hotscores[i]) > 50) { scoutData[symbols[i]] = { hotscore: parseFloat(hotscores[i]) }; } } const metricsKeys = ['metrics:barrier_sector_rejected', 'metrics:barrier_atr_rejected', 'metrics:barrier_correlation_rejected', 'metrics:confidence_veto_count', 'metrics:regime_veto_count', 'metrics:confluence_veto_count']; const metricsValues = await redis.mget(...metricsKeys).catch(() => metricsKeys.map(() => null)); const barriers = {}; metricsKeys.forEach((k, i) => { barriers[k.replace('metrics:', '')] = metricsValues[i] ? parseInt(metricsValues[i]) : 0; }); const liveTrades = await redis.smembers('executor:live:open_trades').catch(() => []); const paperTrades = await redis.smembers('executor:paper:open_trades').catch(() => []); return { scout: { activeAssets: symbols.length, passing: Object.keys(scoutData).length }, analyst: { barriers }, riskManager: { vetoes: { confidence: barriers.confidence_veto_count, regime: barriers.regime_veto_count, confluence: barriers.confluence_veto_count } }, executor: { liveOpen: liveTrades.length, paperOpen: paperTrades.length } }; })(),
+      (async () => { const pipeline = redis.pipeline(); pipeline.get('mode:current'); pipeline.get('berserker:active'); pipeline.get('berserker:stairlock:core'); pipeline.get('capital:allocation'); pipeline.get(' Kill_Switch:engaged'); pipeline.get(' Kill_Switch:reason'); pipeline.scard('executor:live:open_trades'); pipeline.scard('executor:paper:open_trades'); pipeline.get('metrics:deadman:status'); pipeline.get('system:version'); const results = await pipeline.exec(); return { timestamp: Date.now(), version: results[9]?.[1] || 'v10.12', mode: results[0]?.[1] || 'PAPER', berserker: results[1]?.[1] === 'true', stairlock: results[2]?.[1] ? parseFloat(results[2][1]) : null, capital: results[3]?.[1] ? JSON.parse(results[3][1]) : null, killSwitch: { engaged: results[4]?.[1] === 'true', reason: results[5]?.[1] || null }, liveOpenTrades: results[6]?.[1] || 0, paperOpenTrades: results[7]?.[1] || 0, deadman: results[8]?.[1] || 'unknown' }; })(),
+    ]);
+
+    const healthData = {
+      timestamp: Date.now(),
+      pm2: { total: pm2List.length, online: pm2List.filter(p => p.status === 'online').length, offline: pm2List.length - pm2List.filter(p => p.status === 'online').length, processes: pm2List },
+      system: { memoryUsedMB: Math.round(process.memoryUsage().heapUsed / 1024 / 1024), rssMB: Math.round(process.memoryUsage().rss / 1024 / 1024), uptime: pm2List.filter(p => p.status === 'online').reduce((min, p) => Math.min(min, p.uptime), Infinity) || 0 },
+    };
+
+    const anomalyData = await detectAnomalies(pm2List);
+
+    const payload = {
+      timestamp: Date.now(),
+      health: healthData,
+      redisState: redisData,
+      anomalies: anomalyData,
+      pipeline: pipelineData,
+      v7Status: statusData,
+    };
+
+    await redis.publish('panopticon:stream', JSON.stringify(payload));
+  } catch (err) {
+    console.error('[TELEMETRY] Stream publish error:', err.message);
+  }
+}
+
 async function start() {
   try {
     await redis.connect();
@@ -404,6 +438,9 @@ async function start() {
     console.log(`  GET /api/v7/status       - System Status Summary`);
     console.log(`  GET /api/pipeline-metrics - Pipeline Flow Metrics`);
   });
+
+  console.log('[TELEMETRY] Starting Panopticon stream (1s interval) on Redis channel panopticon:stream');
+  setInterval(publishPanopticonStream, STREAM_INTERVAL);
 }
 
 start();
