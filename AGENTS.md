@@ -211,12 +211,33 @@ grep -r "executor:paper" /home/davicho/EtherAI_AgentTrade_OS/backend/scripts/ | 
 ```
 
 ### Files Requiring mode-aware EXECUTOR_MODE
-- `wf-classic-hud.cjs` ✅ FIXED
-- `wf-quantum-dashboard.cjs` ✅ FIXED
-- `telegram-alerts.js` ✅ FIXED
-- `wf-propfirm-hud.cjs` ✅ Uses CONFIG.EXECUTOR_MODE (intentional)
-- `quantum-oracle-dashboard.js` ✅ Intentional dual-mode comparison
-- `shadow-daily-metrics.js` ✅ Intentional dual-mode aggregation
+- `wf-classic-hud.cjs` — Uses `require('./get-mode-prefix')`
+- `wf-quantum-dashboard.cjs` — Uses `require('./get-mode-prefix')`
+- `telegram-alerts.js` — Uses canonical pattern with `[LEY 1]` comment
+- `wf-propfirm-hud.cjs` — Uses `require('./get-mode-prefix')`
+- `quantum-oracle-dashboard.js` — Intentional dual-mode comparison
+- `shadow-daily-metrics.js` — Intentional dual-mode aggregation
+
+### LEY Compliance Automation
+
+Three automated compliance scripts verify the Immutable Laws:
+
+```bash
+# Data Bleed Regression Test (ley 1, 4, 5, 6, 7 — 26 checks)
+node backend/scripts/test-data-bleed.cjs
+
+# LEY Compliance Lint (all 7 laws — violations + warnings)
+node backend/scripts/ley-compliance-lint.cjs
+
+# Ghost Trade Detector (ley 7 — Redis vs Bybit reconciliation)
+node backend/scripts/detect-ghost-trades.cjs           # PAPER mode (default)
+node backend/scripts/detect-ghost-trades.cjs --live    # LIVE mode
+node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
+```
+
+**Run these before every deploy or after any code change touching:**
+- `analystAgent.js`, `riskManager.js`, `executorAgent.js`
+- `multiExchangeEngine.js`, any script using `MODE_PREFIX`
 
 ---
 

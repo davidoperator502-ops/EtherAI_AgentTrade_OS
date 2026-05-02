@@ -465,6 +465,13 @@ pm2 set pm2-logrotate:compress true
 
 **Lección:** `pm2 flush` debe ser parte de TODO protocolo de recuperación. Instalar `pm2-logrotate` es obligatorio.
 
+**Script automatizado:**
+```bash
+# Instalar pm2-logrotate (local o Frankfurt)
+bash backend/scripts/setup-pm2-logrotate.sh --local
+bash backend/scripts/setup-pm2-logrotate.sh --remote
+```
+
 ---
 
 ## FASE 3: Las Leyes Inmutables v2.0
@@ -631,14 +638,16 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 #### 5. Verificación Data Bleed
 
 ```bash
-# Regression test — no debe retornar resultados
-grep -r "executor:paper" backend/scripts/ | grep -v "EXECUTOR_MODE\|const prefix\|prefix +\|live.*paper\|paper.*live\|audit:trade_history"
+# Regression test automatizado (LEY 1, 4, 5, 6, 7 — 26 checks)
+node backend/scripts/test-data-bleed.cjs
 
-# Verificar que Analyst usa Math.max en sector counts
-grep -n "Math.max" backend/src/agents/analystAgent.js
+# LEY Compliance Lint (todas las 7 leyes — violaciones + warnings)
+node backend/scripts/ley-compliance-lint.cjs --verbose
 
-# Verificar que hud scripts usan MODE_PREFIX
-grep -n "MODE_PREFIX\|EXECUTOR_MODE" backend/scripts/wf-classic-hud.cjs | head -5
+# Ghost Trade Detector (PAPER/LIVE reconciliation)
+node backend/scripts/detect-ghost-trades.cjs           # PAPER mode (default)
+node backend/scripts/detect-ghost-trades.cjs --live    # LIVE mode
+node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 ```
 
 #### 6. Panopticon Streaming
@@ -781,4 +790,4 @@ Toda nueva versión o alteración del Codex DEBE ser revisada y aprobada explíc
 ---
 
 *Firmado por el Guardián del Sistema Quant*  
-*v10.13-codex — 2026-05-02 — Sistema Estabilizado*
+*v10.13-codex.1 — 2026-05-02 — LEY Compliance Automation Added*
