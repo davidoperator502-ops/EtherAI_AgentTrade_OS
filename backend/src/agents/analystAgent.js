@@ -28,8 +28,9 @@ const ATR_COOLDOWN_PREFIX = 'analyst:atr_cooldown:';
 
 // [LEY 4] Blacklist duro en origen — simbolos son rechazados ANTES de cualquier evaluacion
 // Evita CPU waste procesando senales que Bybit rechazara en ejecucion
+// [LEY 4] Blacklist Capa 1 (Capa 2 en RiskManager) — sincronizada con engine + services
 const BYBIT_BLACKLISTED_SYMBOLS = [
-  'PEPEUSDT', 'SHIBUSDT', 'ZECUSDT', 'PIXELUSDT', 'NEOUSDT',
+  'PEPEUSDT', '1000PEPEUSDT', 'SHIBUSDT', '1000SHIBUSDT', 'ZECUSDT', 'PIXELUSDT', 'NEOUSDT',
   'IOTAUSDT', 'CRVUSDT', 'AXSUSDT'
 ];
 
