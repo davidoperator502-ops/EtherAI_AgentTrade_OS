@@ -1,0 +1,784 @@
+# ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
+
+**Version:** v10.13-codex  
+**Date:** 2026-05-02  
+**Status:** OPERATIONAL — Sistema Estabilizado  
+
+---
+
+## Tabla de Contenido
+
+1. [FASE 1: Arquitectura Modular — Estado del Arte v10.13](#fase-1-arquitectura-modular--estado-del-arte-v1013)
+   - [1.1 El Scout & Oracle](#11-el-scout--oracle)
+   - [1.2 El Analyst (Filtro Anti-Correlación)](#12-el-analyst-filtro-anti-correlación)
+   - [1.3 El Risk Manager (SWARM & Margin Shield)](#13-el-risk-manager-swarm--margin-shield)
+   - [1.4 El Executor (The Muscle)](#14-el-executor-the-muscle)
+2. [FASE 2: Post-Mortem Institucional](#fase-2-post-mortem-institucional)
+   - [2.1 Data Bleed Sectorial](#21-data-bleed-sectorial)
+   - [2.2 Amnesia de Sectores en Redis](#22-amnesia-de-sectores-en-redis)
+   - [2.3 Ghost Trades](#23-ghost-trades)
+   - [2.4 Bomba de Logs PM2](#24-bomba-de-logs-pm2)
+3. [FASE 3: Las Leyes Inmutables v2.0](#fase-3-las-leyes-inmutables-v20)
+4. [FASE 4: Protocolo de Autodiagnóstico y Resurrección](#fase-4-protocolo-de-autodiagnóstico-y-resurrección)
+5. [FASE 5: Evolución y Auto-Gobernanza](#fase-5-evolución-y-auto-gobernanza)
+
+---
+
+## FASE 1: Arquitectura Modular — Estado del Arte v10.13
+
+### 1.1 El Scout & Oracle
+
+#### Propósito
+
+El Scout es el agente de entrada del pipeline. Monitorea mercados crypto y TradFi vía WebSocket y REST, computa un *hot score* por activo, filtra los mejores candidatos mediante umbrales adaptativos, y publica señales al pipeline downstream (Analyst → Risk Manager → Executor) vía Redis pub/sub.
+
+#### Depencencias Críticas
+
+| Componente | Archivo | Protocolo |
+|---|---|---|
+| Binance WebSocket | `!miniTicker@arr` + depth shards x4 | WSS |
+| Oracle Eye (Python) | `oracle-daemon.cjs` → `:8001/regime/{sym}` | HTTP |
+| Regime Detector | `regimeDetector.js` | Inline sync |
+| Cognitive Adapter | `cognitiveAdapter.js` | Redis `cognitive:*` |
+| War Room Override | `WAR_ROOM_CONFIG` Redis channel | Pub/Sub |
+
+#### Flujo de Datos
+
+```
+Binance WS (miniTicker + depth shards)
+  → Scout.filtra tickers relevantes (volume > 100k, SYMBOLS_CRYPTO)
+  → calculateHotScore() o calculateOrderFlowScore()
+  → Filtro por DYNAMIC_HOT_THRESHOLD (regime-adaptive)
+  → Deduplicación contra open positions (updateOpenSymbols)
+  → publishHotTargets()
+      → Redis Keys: current_price:{sym}, signal_entry/target/sl/dir:{sym}, hotscore:{sym}, atr:{sym}
+      → Redis Channels: SIGNAL_DETECTED (per-target), HOT_TARGETS (batch top-15)
+  → Analyst recibe SIGNAL_DETECTED
+```
+
+#### Umbrales Adaptativos
+
+| Régimen | Multiplicador | Efecto |
+|---|---|---|
+| `HIGH_VOL_TREND` | x0.8 | Más señales (oportunidad) |
+| `LOW_VOL_RANGE` | x1.1 | Menos señales (mercado aburrido) |
+| `CHOPPY` | x1.2 | Umbrales más altos (evitar ruido) |
+| `FLASH_CRASH` | x1.5 | Casi detiene trading |
+
+Umbral default: 45. Updated cada 30s vía `getDynamicThreshold()` del cognitive adapter.
+
+#### Lógica de Confirmación
+
+- **Dirección:** `hotScore > 60 → buy`, sino `sell`
+- **TP/SL:** `riskFactor = hotScore / 100`, `targetPrice = price * (1 +/- 0.03 * riskFactor)`, `stopLoss = price * (1 -/+ 0.015 * riskFactor)`
+- **TradFi bloqueado:** Signals de Forex/Indices NO publican a `SIGNAL_DETECTED` — solo a Redis keys para dashboard
+
+#### Reglas de Oro
+
+1. Nunca operar sin `DYNAMIC_HOT_THRESHOLD` actualizado (cache 5s en cognitive adapter)
+2. Si `GLOBAL_HUNT_STATUS = false`, el Scout pausa TODO escaneo inmediatamente
+3. Triple resiliencia: WS primario → depth shards → REST fallback (10 fallos consecutivos)
+
+---
+
+### 1.2 El Analyst (Filtro Anti-Correlación)
+
+#### Propósito
+
+Filtro de barreras múltiples que elimina señales irrelevantes, correlacionadas o riesgosas antes de que lleguen al Risk Manager. Implementa el anti-bleed más crítico del sistema.
+
+#### Mapeo de Sectores en Redis
+
+Los sectores se siembran via `omni-v7-redis-init.js` como keys `sector:{SYMBOL}`:
+
+| Sector | Simbolos (parcial) |
+|---|---|
+| `L1_Mayor` | BTC, ETH, SOL, AVAX, ADA, DOT, ATOM, NEAR, APT, SUI, ALGO, FTM, SEI, TIA |
+| `Exchange_Token` | BNB |
+| `L2_Rollups` | ARB, OP, POL, STRK, IMX |
+| `Memecoins` | DOGE, SHIB, PEPE, WIF, BONK |
+| `IA_DePIN_Compute` | RENDER, INJ, FET, AKT, TAO, WLD, AR |
+| `DeFi` | LINK, UNI, AAVE, CRV, SNX, DYDX, JUP, PENDLE |
+| `Remesa_Payment` | XRP, XLM |
+| `Gaming_Metaverso` | GALA, SAND, AXS, MANA, ENJ |
+| `Storage` | FIL, STORJ |
+
+#### Separación PAPER/LIVE y Prevención de Data Bleed
+
+**v10.13 FIX CRÍTICO — `Math.max()` en sector counts:**
+
+Antes de v10.13, ambos sets `executor:live:open_trades` y `executor:paper:open_trades` eran mergeados en `allOpenTrades` y los conteos sectoriales se sumaban. Si PAPER tenía 3 trades en DeFi, un signal LIVE en DeFi era rechazado (3/3 = límite alcanzado) aunque LIVE tuviera 0 trades DeFi. Resultado: 718K+ rechazos masivos y signal LIVE totalmente bloqueado.
+
+**Fix (analystAgent.js:170-234):**
+```javascript
+const [liveTrades, paperTrades] = await Promise.all([
+  redis.smembers('executor:live:open_trades'),
+  redis.smembers('executor:paper:open_trades')
+]);
+// Per-sector count using Math.max(live, paper) — NOT sum
+const count = Math.max(liveSectorCount[sector] || 0, paperSectorCount[sector] || 0);
+```
+
+**Patrón canónico `MODE_PREFIX`:**
+```javascript
+const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
+const MODE_PREFIX = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+```
+
+#### Barreras de Filtrado (orden de ejecución)
+
+| Gate | Nombre | Rechaza si... | Cooldown |
+|---|---|---|---|
+| 0 | USDT filter | Par no-USDT | N/A |
+| 0b | Integrity | Symbol vacío/undefined | N/A |
+| 0c | Bybit Blacklist | PEPE, SHIB, 1000PEPE, etc. (8 symbols) | N/A |
+| 0d | Sector cooldown | Rechazado en sector en últimos 5 min | 300s TTL |
+| 0e | ATR cooldown | Rechazado por ATR en últimos 5 min | 300s TTL |
+| 1 | Volatility Barrier | No está en top 50% ATR ranked | +5 min cooldown |
+| 2a | Sector Max | `Math.max(liveCount, paperCount) >= 3` por sector | +5 min cooldown |
+| 2b | Anti-Correlation | `>= 2` peers con Pearson > 0.75 open | Counter increment |
+| 2c | Anti-Duplicate | Symbol ya open en CUALQUIER modo | N/A |
+
+**`SECTOR_MAX_CONCURRENT = 3`** (hardcodeado — NO deriva de `MAX_CONCURRENT_TRADES`). Fix v10.4.
+
+#### Reglas de Oro
+
+1. Siempre leer ambos sets (`executor:live:open_trades` Y `executor:paper:open_trades`) via `Promise.all()`
+2. Sector counts SIEMPRE con `Math.max(live, paper)` — NUNCA sumar
+3. Anti-duplicate es cross-mode: nunca abrir en ambos modos el mismo symbol
+4. Blacklist es hard: PEPE, SHIB y variantes se rechazan en Gate 0c, sin excepciones
+
+---
+
+### 1.3 El Risk Manager (SWARM & Margin Shield)
+
+#### Propósito
+
+Guardián final antes de la ejecución. Aplica 9 stages de filtrado, consenso neural, y protección de capital (Titanium Doctrine V3.0).
+
+#### Dual-Mode Margin Check
+
+```javascript
+const modes = ['LIVE', 'PAPER'];
+let anyModeAllowed = false;
+for (const mode of modes) {
+  process.env.EXECUTOR_MODE = mode; // temp switch
+  const modeMarginCheck = await checkSwarmMarginExposure(redis, estimatedMargin);
+  if (modeMarginCheck.allowed) anyModeAllowed = true;
+}
+process.env.EXECUTOR_MODE = originalMode; // restore
+if (!anyModeAllowed) { /* BLOCK signal */ }
+```
+
+Un signal se bloquea solo si AMBOS modos (LIVE y PAPER) exceden el 80% del balance disponible.
+
+#### Blacklist por Capa
+
+| Capa | Archivo | Símbolos bloqueados |
+|---|---|---|
+| Analyst (Gate 0c) | `analystAgent.js` | PEPE, SHIB, 1000PEPE, 1000SHIB, ZEC, PIXEL, NEO, IOTA (+ variantes) |
+| Risk Manager | `riskManager.js` | TODOS los anteriores + CRV, AXS |
+| Execution Engine | `multiExchangeEngine.js` | Lista final con normalización upperCase |
+
+#### Pipeline de Aprobación (9 Stages)
+
+| Stage | Verificación | Bloquea si... |
+|---|---|---|
+| 1 | **Titanium Leash** (engine) | `openTradesCount >= 3` — hard cap |
+| 2 | **Ghost Signal Filter** | Symbol undefined/vacío |
+| 3 | **Bybit Blacklist** | Coin en lista de exclusión |
+| 4 | **ATR Gate** | `ATR < 0.1% del precio` (zombie trade) |
+| 5 | **Emergency Volatility Pause** | Timer activo de 5 min (FLASH_CRASH) |
+| 6 | **Neural Consensus Engine** | `compositeScore * 100 < CONFIDENCE_THRESHOLD` (75%) |
+| 7 | **Volatility Shield** | ATR > 7% → pause 5 min; ATR > 4% → risk 0.5x |
+| 8 | **SWARM Checks** | Max position, cooldown, correlation, vault |
+| 9 | **Margin Shield** | Margen acumulado > 80% del balance en ambos modos |
+
+**Neural Consensus Weights:**
+
+| Agente | Peso | Redis Key |
+|---|---|---|
+| Oracle Eye | 0.20 | `oracle:features:{symbol}` |
+| WFA | 0.25 | `wfa:latest:{symbol}` |
+| OrderFlow | 0.15 | `toxicity:score:{symbol}` |
+| Sentiment | 0.10 | `macro:sentiment` |
+| Whale | 0.10 | `whale:alert:{symbol}` |
+| Analyst (hotScore) | 0.20 | signal.hotScore |
+
+#### Doctrina de Titanio V3.0 — Sistema de Capital
+
+| Mecanismo | Detalle |
+|---|---|
+| Curva adaptativa | `risk% = BASE_RISK - (drawdown * 100 * RISK_REDUCTION)` con floor 2% |
+| Capital Lock | Ratchet unidireccional: bloquea cada $20 encima del capital inicial |
+| Prop Firm Shield | Daily drawdown > 5% → disable live; Max drawdown > 10% → permanently disable |
+| StairLock (Berserker) | Core capital sube en steps de $10, nunca baja |
+
+#### Exit System: Trinity Omega + APEX V5.0
+
+```
+Position State Machine: INITIAL (0) → BREAKEVEN (1) → TRAILING (2) → CLOSED (3)
+Activation: Breakeven at PnL >= 0.3%, Trailing at PnL >= 1.5%
+```
+
+| Exit Layer | Mecanismo | Trigger |
+|---|---|---|
+| **ATR Trailing Shield** | `alpha_t = max(0.5, alpha_base - intervals * 0.05)` | Trail con time-decay de 15 min |
+| **SMC Front-Run TP** | `tp = smcLevel - (ATR * 0.05)` | Sale ANTES del liquidity wall |
+| **Oracle Veto** | Régimen opuesto + PnL > friction fees | Cierra si el mercado da vuelta |
+| **Cronos-Decay** | Force breakeven 20-30 min, force close 45-60 min | Tiempo máximo por trade |
+| **DEFCON 1** | Portfolio drop >= 9% | Cierra posiciones worst-first |
+
+#### Reglas de Oro
+
+1. El Titanium Leash (hard 3-trade cap) es INQUEBRANTABLE — se ejecuta ANTES que cualquier evaluación
+2. Blacklist en 3 capas: Analyst → Risk Manager → Execution Engine
+3. Margin Shield calcula para AMBOS modos — bloquea solo si ambos exceden 80%
+4. Los SWARM checks son ordenados y secuenciales: un fallo en stage N aborta sin ejecutar N+1
+
+---
+
+### 1.4 El Executor (The Muscle)
+
+#### Propósito
+
+Motor de ejecución de órdenes. Recibe señales aprobadas del Risk Manager, gestiona el ciclo de vida completo de posiciones (entrada, trailing, cierre), y mantiene sincronía bidireccional con Bybit via reconciliation.
+
+#### reconcileActivePositions() (cada 60s, LIVE only)
+
+```pseudo
+1. Read all members from {REDIS_PREFIX}:open_trades SET
+2. Filter by executorMode
+3. fetchOpenPositions() → Bybit privateGetV5PositionList
+4. FOR EACH trade in Redis:
+   IF symbol NOT in Bybit positions → GHOST → purge from SET, delete order key, release symbol lock
+   Publish POSITION_CLOSED with reason: BYBIT_RECONCILIATION
+5. FOR EACH Bybit position NOT in Redis → log warning (orphan)
+```
+
+En el engine version, reconciliation es interna (cada 5 min): batch `MGET` de order keys. Keys null/missing → ghost → purge.
+
+#### Native SL/TP — "Silver Bullet" v10.9
+
+El sistema usa la API nativa `privatePostV5PositionTradingStop` de Bybit V5 en vez de órdenes condicionales CCXT:
+
+| Problema viejo | Solución v10.9 |
+|---|---|
+| `createOrder()` con `triggerPrice` | `privatePostV5PositionTradingStop` |
+| Contaba hacia el límite de 10 órdenes condicionales | **No cuenta** como orden condicional |
+| Error 110093 (direction mismatch) | **Eliminado** — Bybit calcula dirección automáticamente |
+| SL y TP separados | SL+TP atómico en una sola llamada |
+
+**Flujo de ejecución:**
+1. Market entry: `createMarketOrder(symbol, side, qty)`
+2. Verificar posición existe: `privateGetV5PositionList`
+3. Aplicar Trading Stop: SL + TP en una sola llamada (3 reintentos con backoff exponencial)
+4. Si fallan los 3 intentos → **Emergency Rollback**: cerrar posición via market reduce-only
+
+#### OMNI-EXIT Trailing Stop — ATR Shield con Time-Decay
+
+| Config | HIGH_VOL | NEUTRAL | LOW_VOL_RANGE |
+|---|---|---|---|
+| `ALPHA_BASE` | 2.0 | 1.5 | 1.2 |
+| `ALPHA_MIN` | 0.5 | 0.5 | 0.5 |
+| `ALPHA_DECAY_RATE` | 0.05/interval | 0.05/interval | 0.05/interval |
+| `DECAY_INTERVAL` | 15 min | 15 min | 15 min |
+
+```
+alpha_t = max(ALPHA_MIN, alpha_base - intervals * 0.05)
+newSL = max(currentSL, peakPrice - (ATR * alpha_t))    [LONG]
+newSL = min(currentSL, peakPrice + (ATR * alpha_t))    [SHORT]
+```
+
+PropFirm Guard: SL siempre respeta daily drawdown limit del account.
+
+#### Ghost Trade Handling — Fix v10.3
+
+**Problema:** `SREM` con JSON parcial `{tradeId, symbol}` nunca matcheaba el JSON completo `{tradeId, symbol, openedAt, executorMode}` almacenado en el SET.
+
+**Fix:**
+1. Scan todos los miembros del SET
+2. Parse cada JSON
+3. Match por `tradeId` exacto
+4. Remover el string JSON completo
+5. Delete `order:{tradeId}`, `trailing_sl:{tradeId}`, `symbol_lock:{symbol}`
+
+#### Concurrency Gate — TITANIUM MUTEX
+
+```javascript
+// Redis EVAL script: claimSymbol(symbol)
+// Atomic dedup lock con TTL 24h
+// + Redis INCR in_flight_counter con TTL 10s (v10.4+)
+```
+
+#### Redis Keys del Executor
+
+| Key | Tipo | Propósito |
+|---|---|---|
+| `{REDIS_PREFIX}:open_trades` | SET | Trades abiertos (JSON stubs) |
+| `{REDIS_PREFIX}:order:{tradeId}` | STRING | Detalles completos de orden |
+| `{REDIS_PREFIX}:trailing_sl:{tradeId}` | STRING | Precio del trailing SL (TTL 24h) |
+| `{REDIS_PREFIX}:symbol_lock:{symbol}` | STRING | Lock de dedup atómico (TTL 24h, LUA) |
+| `{REDIS_PREFIX}:in_flight_counter` | STRING | Ticket atómico de concurrencia (TTL 10s) |
+
+`REDIS_PREFIX` = `executor:live` | `executor:live_simulated` | `executor:paper`
+
+#### Reglas de Oro
+
+1. NUNCA usar `SREM` con JSON parcial — siempre scan + match por `tradeId` exacto
+2. SL y TP VAN JUNTOS en la misma llamada atómica `TradingStop` — nunca por separado
+3. El Emergency Rollback cierra la posición si el Trading Stop falla 3 veces
+4. `in_flight_counter` con TTL 10s previene race conditions entre twin executors
+5. Reconciliación cada 60s (LIVE) o 5 min (internal) — sin esto, los ghosts se acumulan
+
+---
+
+## FASE 2: Post-Mortem Institucional
+
+### 2.1 Data Bleed Sectorial
+
+**Fecha:** Pre-v10.0  
+**Severidad:** CRÍTICA — 718,000+ señales rechazadas, trading LIVE paralizado  
+
+**Causa Raíz:**  
+En `analystAgent.js`, los sets `executor:live:open_trades` y `executor:paper:open_trades` eran mergados en un solo `allOpenTrades`. Los conteos sectoriales SUMABAN ambos modos. Con PAPER operando 50 trades concurrentes vs LIVE con 15, PAPER saturaba todos los sectores (3/3 en cada uno), impidiendo que LIVE abriera trades en ningún sector.
+
+**Impacto:**
+- 718,000+ señales LIVE rechazadas por "sector limit reached"
+- ZERO trades LIVE durante semanas
+- PAPER operaba normalmente, enmascarando el problema en dashboards
+
+**Solución Definitiva (v10.13):**
+```javascript
+// ANTES (defectuoso):
+const allOpenTrades = [...liveTrades, ...paperTrades]; // SUMA ambos modos
+for (const trade of allOpenTrades) { sectorCounts[sector]++; }
+
+// DESPUÉS (correcto):
+const [liveTrades, paperTrades] = await Promise.all([
+  redis.smembers('executor:live:open_trades'),
+  redis.smembers('executor:paper:open_trades')
+]);
+// Math.max por sector — toma el MÁS expuesto, no la suma
+const count = Math.max(liveSectorCount[sector] || 0, paperSectorCount[sector] || 0);
+```
+
+**Lección:** Separación estricta de namespaces por modo. El `MODE_PREFIX` es ley, no convención.
+
+---
+
+### 2.2 Amnesia de Sectores en Redis
+
+**Fecha:** Pre-v7.0  
+**Severidad:** ALTA — Sistema sin sector mapping durante arranque  
+
+**Causa Raíz:**  
+Los keys `sector:{SYMBOL}` no estaban siempreviamente seedeados en Redis. Al reiniciar PM2 o flush Redis, los agentes arrancaban sin sector data. La barrera anti-correlación en el Analyst no tenía con qué comparar, resultando en trades sobre-concentrados en un sector.
+
+**Impacto:**
+- Trades abriendo 5+ posiciones en L1_Mayor simultáneamente
+- Sin protección contra correlación inter-sector
+- Rechazos masivos cuando sectores eventualmente aparecían (conflictos de TTL)
+
+**Solución Definitiva:**  
+`omni-v7-redis-init.js` — Script obligatorio que corre ANTES de PM2 start:
+
+```bash
+node scripts/omni-v7-redis-init.js  # Seed 57 sectors + ATR ranked + defcon config
+```
+
+**Verificación incluida en `sync-up.sh`:**
+```bash
+SECTOR_COUNT=$(redis-cli KEYS 'sector:*' | wc -l)
+if [ "$SECTOR_COUNT" -lt 10 ]; then
+  echo "⚠️  Sectores vacíos. Seedeando..."
+  node scripts/omni-v7-redis-init.js
+fi
+```
+
+**Lección:** Redis es stateful. Todo dato estructural DEBE ser seeding con script explícito, no manualmente.
+
+---
+
+### 2.3 Ghost Trades
+
+**Fecha:** Pre-v10.3  
+**Severidad:** ALTA — Posiciones fantasma bloqueando símbolos indefinidamente  
+
+**Causa Raíz:**  
+Al cerrar un trade, el código usaba `redis.srem('{REDIS_PREFIX}:open_trades', JSON.stringify({tradeId, symbol}))`. Pero el SET contenía objetos JSON completos con `{tradeId, symbol, openedAt, executorMode}`. El JSON parcial nunca matcheaba, así que la entrada permanecía en el SET para siempre — un "ghost trade".
+
+**Impacto:**
+- Símbolos permanentemente bloqueados por symbol locks huérfanos
+- Contadores de posiciones inflados artificialmente
+- `MAX_CONCURRENT_TRADES` alcanzado por trades que ya no existían
+
+**Solución Definitiva (v10.3):**
+```javascript
+// ANTES (defectuoso):
+await redis.srem(prefix + ':open_trades', JSON.stringify({ tradeId, symbol }));
+// ↑ NUNCA MATCH — JSON incompleto
+
+// DESPUÉS (correcto):
+const members = await redis.smembers(prefix + ':open_trades');
+for (const member of members) {
+  const parsed = JSON.parse(member);
+  if (parsed.tradeId === tradeId) {
+    await redis.srem(prefix + ':open_trades', member); // string EXACTO
+    break;
+  }
+}
+// + Delete order key, trailing SL, symbol lock
+```
+
+**Lección:** Redis SET con JSON requiere match EXACTO del string almacenado. Nunca asumir que un subset de campos funciona con `SREM`.
+
+---
+
+### 2.4 Bomba de Logs PM2
+
+**Fecha:** Continuo  
+**Severidad:** ALTA — Disco al 95%, servicios caídos  
+
+**Causa Raíz:**  
+PM2 escribe logs sin rotates por default. Con 34 procesos, logs crecen hasta saturar disco (especialmente en Debian con particiones pequeñas).
+
+**Impacto:**
+- Disco al 95% → Redis unable to write → cascada de fallos
+- Contenedores Docker sin espacio → crash silencioso
+- Log4js buffer overflow → OOM kills
+
+**Solución Operativa:**
+```bash
+# Flush inmediato
+pm2 flush
+
+# Verificar espacio
+df -h
+
+# Instalar pm2-logrotate (preventivo)
+pm2 install pm2-logrotate
+pm2 set pm2-logrotate:max_size 50M
+pm2 set pm2-logrotate:retain 7
+pm2 set pm2-logrotate:compress true
+```
+
+**Lección:** `pm2 flush` debe ser parte de TODO protocolo de recuperación. Instalar `pm2-logrotate` es obligatorio.
+
+---
+
+## FASE 3: Las Leyes Inmutables v2.0
+
+### LEY 1: Separación Absoluta de Modos
+
+NUNCA mezclar variables, conteos, ni arrays entre `PAPER` y `LIVE`. Siempre usar prefijos dinámicos dependientes del `EXECUTOR_MODE`.
+
+```javascript
+// CANÓNICO:
+const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
+const MODE_PREFIX = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+// Uso:
+const openTrades = await redis.smembers(MODE_PREFIX + ':open_trades');
+```
+
+**Prohibido:**
+- Hardcodear `executor:paper` en cualquier script que corra en ambos modos
+- Sumar conteos de PAPER y LIVE sin `Math.max()`
+- Variables `mode` en vez de `EXECUTOR_MODE` (inconsistencia)
+
+### LEY 2: Nunca N/A a Bybit
+
+NUNCA enviar un precio `N/A`, `undefined`, `null`, o `0` a Bybit, EXCEPTO en órdenes condicionales `STOP_LOSS` donde se usa `triggerPrice`. Todo precio de entrada, SL, y TP DEBE ser un número válido con la precisión correcta por instrumento (2 decimales BTC, 6 para altcoins, 10 para memecoins).
+
+```javascript
+// Validación obligatoria antes de submit:
+if (!entryPrice || isNaN(entryPrice) || entryPrice <= 0) return null;
+if (!stopLoss || isNaN(stopLoss) || stopLoss <= 0) return null;
+```
+
+### LEY 3: Redis Pub/Sub — Canal Dedicado para Publish
+
+NUNCA publicar (`.publish()`) en una conexión Redis que esté en modo subscriber. Usar siempre la conexión dedicada `redisPubOut` o una conexión separada.
+
+```javascript
+// CANÓNICO:
+const { pub: redisPubOut, sub: redisSub } = createPubSub();
+redisSub.subscribe('SIGNAL_DETECTED');
+redisPubOut.publish('RISK_DECISION', JSON.stringify(refined)); // ← conexión separada
+```
+
+**Prohibido:** Usar la misma conexión para subscribe y publish — causa `ONLY_SUBS_MODE` errors.
+
+### LEY 4: SL/TP Atómico con Entry
+
+Todo trade DEBE enviar su SL y TP de forma nativa al exchange en el mismo flujo atómico de la orden de mercado. El uso de la API Bybit V5 `privatePostV5PositionTradingStop` (Silver Bullet v10.9) es obligatorio.
+
+```javascript
+// CANÓNICO (después de market entry confirm):
+for (let attempt = 1; attempt <= 3; attempt++) {
+  try {
+    await bybitClient.privatePostV5PositionTradingStop({ ... });
+    break; // éxito
+  } catch (e) {
+    if (attempt === 3) {
+      // Emergency Rollback: cerrar posición inmediatamente
+      await closePosition(symbol, side, qty);
+    }
+  }
+}
+```
+
+**Prohibido:** Crear órdenes condicionales separadas para SL/TP (límite de 10, errors por direction mismatch).
+
+### LEY 5: Comentario de Ley Inmutable
+
+Todo cambio en el código fuente debe incluir un comentario explícito indicando qué Ley Inmutable se está respetando o mejorando.
+
+```javascript
+// [LEY 1] Separación de modos — Math.max previene data bleed sectorial
+const count = Math.max(liveSectorCount[sector] || 0, paperSectorCount[sector] || 0);
+
+// [LEY 4] SL/TP atómico — Silver Bullet v10.9, nunca condicionales separados
+await bybitClient.privatePostV5PositionTradingStop(tradingStopPayload);
+```
+
+### LEY 6: Mitigación Obligatoria para Nuevas Funciones
+
+Cualquier nueva funcionalidad debe incluir su propia mitigación o test conceptual contra:
+
+- **Data Bleed:** ¿Lee/escribe esta función de keys mode-aware (`executor:live:*` vs `executor:paper:*`)? Si lee de ambos, ¿usa `Math.max()` en vez de suma?
+- **Ghost Trades:** ¿La función modifica sets con JSON en Redis? Si elimina miembros, ¿usa el string exacto o un JSON parcial?
+- **Redis Separation:** ¿La función necesista publicar en un canal? ¿Usa una conexión dedicada o la misma del subscriber?
+
+**Template de mitigación:**
+```javascript
+// [LEY 6] Mitigación Data Bleed:
+// - Lectura de ambos modos via Promise.all()
+// - Math.max() para conteos sectoriales
+// - Nunca sumar arrays de PAPER + LIVE
+// [LEY 6] Mitigación Ghost Trades:
+// - SREM solo con string exacto del SET
+// - Reconciliación cada 60s (LIVE) / 5 min (internal)
+```
+
+### LEY 7: El Codex es Sagrado
+
+Cualquier mejora propuesta a la arquitectura debe seguir el Protocolo de Auto-Actualización (FASE 5). El Codex es el punto de entrada obligatorio para cualquier IA o desarrollador que toque este repositorio.
+
+---
+
+## FASE 4: Protocolo de Autodiagnóstico y Resurrección
+
+### Checklist de Emergencia (orden estricto)
+
+#### 1. Espacio en Disco
+
+```bash
+df -h                          # Verificar uso de disco
+pm2 flush                      # Limpiar logs PM2
+pm2 install pm2-logrotate      # Prevenir recurrencia
+pm2 set pm2-logrotate:max_size 50M
+pm2 set pm2-logrotate:retain 7
+```
+
+**Threshold:** `> 90%` uso → CRÍTICO, flush inmediato
+
+#### 2. Sectores Redis
+
+```bash
+redis-cli KEYS 'sector:*' | wc -l    # Debe ser >= 57
+redis-cli GET sector:BTCUSDT         # Debe retornar "L1_Mayor"
+redis-cli ZCARD atr:ranked            # Debe tener entries de Scout
+
+# Sisectores < 10 o vacíos:
+node scripts/omni-v7-redis-init.js    # Re-seeding obligatorio
+```
+
+**Threshold:** `< 10` sector keys → Re-seeding inmediato
+
+#### 3. Sincronía Bybit-Redis
+
+```bash
+# Verificar ghosts
+redis-cli SCARD executor:live:open_trades     # Count en Redis
+redis-cli SCARD executor:paper:open_trades    # Count en Redis
+
+# Buscar en logs de reconciliación
+pm2 logs EtherAI-Executor-LIVE --lines 200 | grep -i "GHOST PURGED\|RECONCILED"
+pm2 logs EtherAI-Executor-PAPER --lines 200 | grep -i "GHOST PURGED\|RECONCILED"
+```
+
+**Threshold:** `SCARD > 0` pero Bybit muestra 0 posiciones → Ejecutar reconciliation manual o reiniciar Executor
+
+#### 4. Salud de PM2
+
+```bash
+pm2 list                                    # Verificar estado de procesos
+pm2 describe EtherAI-Executor-LIVE          # Detalle de proceso LIVE
+pm2 describe EtherAI-Executor-PAPER         # Detalle de proceso PAPER
+
+# Verificar límites correctos
+pm2 env <PID> | grep MAX_CONCURRENT_TRADES   # PAPER=50, LIVE=15
+
+# Recuperación completa (si límites desincronizados)
+cd backend && bash scripts/sync-up.sh
+# O manual:
+pm2 delete all && pm2 start ecosystem.config.cjs
+```
+
+**Threshold:** `< 30` procesos online o restarts `> 15` → Reinicio completo
+
+#### 5. Verificación Data Bleed
+
+```bash
+# Regression test — no debe retornar resultados
+grep -r "executor:paper" backend/scripts/ | grep -v "EXECUTOR_MODE\|const prefix\|prefix +\|live.*paper\|paper.*live\|audit:trade_history"
+
+# Verificar que Analyst usa Math.max en sector counts
+grep -n "Math.max" backend/src/agents/analystAgent.js
+
+# Verificar que hud scripts usan MODE_PREFIX
+grep -n "MODE_PREFIX\|EXECUTOR_MODE" backend/scripts/wf-classic-hud.cjs | head -5
+```
+
+#### 6. Panopticon Streaming
+
+```bash
+# Verificar telemetry API
+curl -s http://localhost:3099/api/health | python3 -m json.tool
+
+# Verificar proxy
+curl -s http://localhost:3001/api/panopticon/health | python3 -m json.tool
+
+# Verificar stream vivo
+timeout 3 node -e "const Redis=require('ioredis'); const r=new Redis(); r.subscribe('panopticon:stream'); r.on('message',(ch,msg)=>{console.log('OK'); process.exit(0)}); setTimeout(()=>{console.log('TIMEOUT'); process.exit(1)},3500)"
+```
+
+---
+
+## FASE 5: Evolución y Auto-Gobernanza
+
+### Versionamiento del Codex
+
+| Convención | Ejemplo | Significado |
+|---|---|---|
+| `v{MAJOR}.{MINOR}-codex` | `v10.13-codex` | Codex versionado alineado con la versión del sistema |
+| `v{MAJOR}.{MINOR}-codex.{PATCH}` | `v10.13-codex.1` | Patch incremental del Codex sin cambio de sistema |
+
+**Regla:** Un cambio de `MAJOR` o `MINOR` del sistema SIEMPRE requiere una actualización del Codex. Un patch del Codex puede ocurrir independientemente si se documenta una corrección o clarificación.
+
+### Estructura para Proponer Mejoras
+
+Toda propuesta de cambio al Codex DEBE seguir este formato y agregarse en la sección **Proposed Codex Evolution** al final de este documento:
+
+```markdown
+### Proposal: [Título Descriptivo]
+- **Author:** [Nombre/Discord handle]
+- **Date:** [YYYY-MM-DD]
+- **Affects:** [LEY X / FASE Y / Nuevo módulo]
+- **Status:** [PROPOSED | ACCEPTED | REJECTED]
+
+**Context:** [Descripción del problema o mejora]
+
+**Proposed Change:** [Qué se modifica y cómo]
+
+**Mitigation (LEY 6):** [Cómo esta mejora previene Data Bleed y Ghost Trades]
+
+**Rollback Plan:** [Qué hacer si la mejora falla en producción]
+```
+
+### Aprobación
+
+Toda nueva versión o alteración del Codex DEBE ser revisada y aprobada explícitamente por el Arquitecto Jefe (Davicho) antes de fusionarse. Sin firma digital o aprobación explícita, el cambio NO se aplica.
+
+### Proposed Codex Evolution
+
+*(No hay propuestas pendientes. Agregar según el formato anterior.)*
+
+---
+
+## Apéndice A: Tabla de Procesos PM2 (34 procesos)
+
+| Grupo | Proceso | Script | Puerto | Cron Restart | Memory Cap |
+|---|---|---|---|---|---|
+| **Infraestructura** | EtherAI-Backend | `server.js` | 3001 | — | 2G |
+| **La Falange** | EtherAI-Scout | `scoutAgent.js` | — | 4h | 400M |
+| | EtherAI-Analyst | `analystAgent.js` | — | 4h | 512M |
+| | EtherAI-Executor-PAPER | `executorAgent.js` | — | 4h | 500M |
+| | EtherAI-Executor-LIVE | `executorAgent.js` | — | 4h | 200M |
+| | EtherAI-Hedging | `hedgingAgent.js` | — | 4h | 512M |
+| | EtherAI-Institutional | `institutionalCapitalAgent.js` | — | 4h | 512M |
+| | EtherAI-Operator | `operatorAgent.js` | — | 4h | 512M |
+| | EtherAI-Optimizer | `optimizerAgent.js` | — | 4h | 512M |
+| | EtherAI-Predictive | `predictiveIAAgent.js` | — | 3h | 300M |
+| | EtherAI-RiskManager | `riskManager.js` | — | 4h | 256M |
+| | EtherAI-SelfLearning | `selfLearningEngine.js` | — | No | 512M |
+| | EtherAI-Sentinel | `sentinelAgent.js` | — | 4h | 512M |
+| | EtherAI-Capital | `capitalAllocationAgent.js` | — | 4h | 512M |
+| **La Expansión** | EtherAI-LiquiditySniper | `liquiditySniper.js` | — | — | — |
+| | EtherAI-WhaleTracker | `whaleTracker.js` | — | — | — |
+| | EtherAI-SentimentNews | `sentimentNews.js` | — | — | 256M |
+| | EtherAI-SocialPulse | `socialPulse.js` | — | — | 256M |
+| | EtherAI-ArbitrageScanner | `arbitrageScanner.js` | — | — | — |
+| | EtherAI-OptionsFlow | `optionsFlow.js` | — | — | — |
+| | EtherAI-CorrelationEngine | `correlationEngine.js` | — | — | — |
+| | EtherAI-VolatilityHunter | `volatilityHunter.js` | — | — | — |
+| | EtherAI-FlashCrashGuardian | `flashCrashGuardian.js` | — | — | — |
+| | EtherAI-PortfolioRebalancer | `portfolioRebalancer.js` | — | — | — |
+| | EtherAI-OrderFlowTox | `orderFlowTox.js` | — | — | — |
+| | EtherAI-QuantumBacktester | `quantumBacktester.js` | — | No | — |
+| **Foresight WF** | WF-OrderFlow | `wf-orderflow.cjs` | — | — | — |
+| | WF-Snapshot | `wf-snapshot.cjs` | — | Hourly | — |
+| | WF-Judge | `wf-judge.cjs` | — | — | — |
+| | WF-Evolution | `wf-evolution.cjs` | — | 4h | — |
+| **Monitoring** | EtherAI-DeadMansSwitch | `deadMansSwitch.js` | — | — | — |
+| | WF-HealthShield | `wf-health-shield.cjs` | — | — | — |
+| | EtherAI-OracleDaemon | `oracle-daemon.cjs` | — | — | — |
+| **Panopticon** | EtherAI-Panopticon | `telemetry-api.js` | 3099 | — | — |
+| | EtherAI-Panopticon-Alerts | `panopticon-alerts.js` | — | — | — |
+
+## Apéndice B: Mapa de Canales Redis Pub/Sub
+
+| Canal | Publicado por | Recibido por | Datos |
+|---|---|---|---|
+| `SIGNAL_DETECTED` | Scout | Analyst | Per-target signal JSON |
+| `ANALYSIS_COMPLETE` | Analyst | Risk Manager | Confirmed signal + barriers |
+| `RISK_DECISION` | Risk Manager | Executor | Approved signal with SL/TP |
+| `EXECUTE_CLOSE` | Risk Manager | Executor, server.js | Close position command |
+| `HOT_TARGETS` | Scout | server.js → Frontend | Top-15 phalanx batch |
+| `POSITION_OPEN` | Executor | server.js → Frontend | New position opened |
+| `POSITION_CLOSED` | Executor | server.js → Frontend | Position closed |
+| `TRADE_COMPLETE` | Executor | Neural Bridge | Trade lifecycle event |
+| `WAR_ROOM_CONFIG` | Dashboard | Scout | Override rsiTrigger, minVolume |
+| `HUNT_STATUS_CHANGED` | Dashboard | Scout | Arm/disarm scanning |
+| `KILL_SWITCH` | Emergency | Executor | Emergency stop |
+| `SYSTEM_HEARTBEAT` | All agents | server.js, Panopticon | Agent health |
+| `panopticon:stream` | telemetry-api | server.js → Socket.IO | Full dashboard payload (1s) |
+| `panopticon:alerts` | telemetry-api | panopticon-alerts | CRITICAL anomalies only |
+
+## Apéndice C: Doctrina de Trading (Single Source of Truth)
+
+| Parámetro | Valor PAPER | Valor LIVE | Fuente |
+|---|---|---|---|
+| Position Size | $50 USD | $50 USD | ecosystem.config.cjs |
+| Max Concurrent Trades | 50 | 15 | ecosystem.config.cjs |
+| Max Leverage | 3x | 3x | ecosystem.config.cjs |
+| Stop Loss | 1.5% | 1.5% | ecosystem.config.cjs |
+| Take Profit | 3.5% | 3.5% | ecosystem.config.cjs |
+| Confidence Threshold | 73% | 73% | ecosystem.config.cjs |
+| Short Bias | 70% | 70% | ecosystem.config.cjs |
+| Vault Capital | $438.00 | $438.00 | ecosystem.config.cjs |
+| Risk Per Trade | 2% | 2% | ecosystem.config.cjs |
+| Sector Max Concurrent | 3 | 3 | analystAgent.js (hardcode) |
+| Correlation Peer Limit | 2 | 2 | analystAgent.js (hardcode) |
+| Titanium Leash | — | 3 trades | engine/riskManager.js |
+| Margin Safety Ratio | 80% | 80% | riskManager.js |
+| Daily Drawdown Limit | 5% | 5% | Prop Firm Shield |
+| Max Drawdown Limit | 10% | 10% | Prop Firm Shield |
+| Asset Cooldown | 30 min | 30 min | riskManager.js |
+| Same Direction Limit | 2 | 2 | riskManager.js |
+
+---
+
+*Firmado por el Guardián del Sistema Quant*  
+*v10.13-codex — 2026-05-02 — Sistema Estabilizado*
