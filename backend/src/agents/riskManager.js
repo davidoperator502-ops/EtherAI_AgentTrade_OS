@@ -815,8 +815,10 @@ const SWARM_CONFIG = {
 // ━━ 1. SWARM: Verificar límite de posiciones ━━
 async function checkSwarmMaxPositions(redisClient) {
   try {
-    // Usar la key correcta: executor:open_trades
-    const openTrades = await redisClient.smembers('executor:open_trades');
+    const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+    const prefix = (EXECUTOR_MODE === 'LIVE' || EXECUTOR_MODE === 'LIVE_SIMULATED') ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
+    const openTradesKey = `${prefix}:open_trades`;
+    const openTrades = await redisClient.smembers(openTradesKey);
     const totalOpen = openTrades?.length || 0;
     if (totalOpen >= SWARM_CONFIG.MAX_CONCURRENT_TRADES) {
       console.log(`[SWARM] 🛑 Rechazada | Límite ${SWARM_CONFIG.MAX_CONCURRENT_TRADES} posiciones (${totalOpen})`);
@@ -829,19 +831,86 @@ async function checkSwarmMaxPositions(redisClient) {
   }
 }
 
+// ━━ 1.5 SWARM: Verificar margen acumulado vs balance disponible (Bug Fix: Insufficient Balance 170131) ━━
+// Suma el margen de TODAS las posiciones abiertas + la nueva, y compara contra el balance real.
+// Si el margen total excede el 80% del balance disponible, RECHAZA la señal.
+async function checkSwarmMarginExposure(redisClient, newTradeMarginUSD) {
+  try {
+    const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+    const prefix = (EXECUTOR_MODE === 'LIVE' || EXECUTOR_MODE === 'LIVE_SIMULATED') ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
+    const openTradesKey = `${prefix}:open_trades`;
+    const orderKeyPrefix = `${prefix}:order:`;
+
+    const openTrades = await redisClient.smembers(openTradesKey) || [];
+    let cumulativeMargin = 0;
+
+    for (const t of openTrades) {
+      try {
+        const trade = JSON.parse(t);
+        if (trade.executorMode !== EXECUTOR_MODE) continue;
+        const orderData = await redisClient.get(`${orderKeyPrefix}${trade.tradeId}`);
+        if (orderData) {
+          const order = JSON.parse(orderData);
+          const margin = parseFloat(order.marginUsed) || (parseFloat(order.positionSizeUSD) || 0) / (parseFloat(order.leverage) || 1);
+          cumulativeMargin += margin;
+        }
+      } catch (_) {}
+    }
+
+    cumulativeMargin += newTradeMarginUSD;
+
+    const balanceKey = EXECUTOR_MODE === 'LIVE' ? 'titanium:balance' : 'titanium:paper_balance';
+    const savedBalance = await redisClient.get(balanceKey);
+    const availableBalance = parseFloat(savedBalance) || parseFloat(process.env.VAULT_CAPITAL) || 100;
+
+    const MARGIN_SAFETY_RATIO = 0.80; // Solo usar 80% del balance para margen
+    const maxAllowedMargin = availableBalance * MARGIN_SAFETY_RATIO;
+
+    if (cumulativeMargin > maxAllowedMargin) {
+      console.log(`[MARGIN-SHIELD] 🛑 Rechazada | Margen acumulado $${cumulativeMargin.toFixed(2)} > ${MARGIN_SAFETY_RATIO*100}% del balance $${availableBalance.toFixed(2)} (máx: $${maxAllowedMargin.toFixed(2)})`);
+      return {
+        allowed: false,
+        reason: 'MARGIN_EXPOSURE',
+        cumulativeMargin,
+        availableBalance,
+        maxAllowedMargin,
+        newTradeMargin: newTradeMarginUSD
+      };
+    }
+
+    console.log(`[MARGIN-SHIELD] ✅ Margen OK | Acumulado: $${cumulativeMargin.toFixed(2)} / Máx: $${maxAllowedMargin.toFixed(2)} | Balance: $${availableBalance.toFixed(2)}`);
+    return { allowed: true, cumulativeMargin, availableBalance, maxAllowedMargin };
+  } catch (e) {
+    console.error(`[MARGIN-SHIELD] Error: ${e.message}`);
+    return { allowed: true, cumulativeMargin: 0, availableBalance: 0, maxAllowedMargin: 0 };
+  }
+}
+
 // ━━ 3. SWARM: Correlación direccional ━━
 async function checkSwarmCorrelation(redisClient, signalDirection) {
   try {
-    const openTrades = await redisClient.smembers('executor:open_trades') || [];
+    const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+    const prefix = (EXECUTOR_MODE === 'LIVE' || EXECUTOR_MODE === 'LIVE_SIMULATED') ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
+    const openTradesKey = `${prefix}:open_trades`;
+    const openTrades = await redisClient.smembers(openTradesKey) || [];
     let longCount = 0, shortCount = 0;
     for (const t of openTrades) {
       try {
         const trade = JSON.parse(t);
+        if (trade.executorMode !== EXECUTOR_MODE) continue;
         if (trade.direction === 'buy' || trade.direction === 'LONG') longCount++;
         else if (trade.direction === 'sell' || trade.direction === 'SHORT') shortCount++;
       } catch (_) {}
     }
-    const sameDir = (signalDirection === 'buy' || signalDirection === 'LONG') ? longCount : shortCount;
+    const isLongSignal = signalDirection === 'buy' || signalDirection === 'LONG';
+    
+    // SHORT BIAS: Longs máximos = MAX_LONG_POSITIONS
+    if (isLongSignal && longCount >= SWARM_CONFIG.MAX_LONG_POSITIONS) {
+      console.log(`[SHORT-BIAS] 🚫 LONG bloqueado | Longs: ${longCount}/${SWARM_CONFIG.MAX_LONG_POSITIONS} máx | Shorts: ${shortCount} | Bias: ${(SWARM_CONFIG.SHORT_BIAS * 100).toFixed(0)}%`);
+      return { allowed: false, reason: 'LONG_LIMIT_REACHED', longCount, shortCount, maxLongs: SWARM_CONFIG.MAX_LONG_POSITIONS };
+    }
+
+    const sameDir = isLongSignal ? longCount : shortCount;
     if (sameDir >= SWARM_CONFIG.MAX_SAME_DIRECTION_TRADES) {
       console.log(`[SWARM] ⚠️ Correlación | ${signalDirection}: ${sameDir}/${SWARM_CONFIG.MAX_SAME_DIRECTION_TRADES}`);
       return { allowed: false, reason: 'CORRELATION', sameDirectionCount: sameDir };
@@ -1400,13 +1469,14 @@ function checkOracleVeto(config) {
 
 // ━━ OMEGA EXPORTS ━━
 export {
-  OMEGA_EXIT_CONFIG,
-  getTickSize,
-  normalizeToTickSize,
-  calculateTimeDecayAlpha,
-  calculateATRTrailingShield,
-  calculateSMCFrontRunTP,
-  checkOracleVeto,
+   OMEGA_EXIT_CONFIG,
+   getTickSize,
+   normalizeToTickSize,
+   calculateTimeDecayAlpha,
+   calculateATRTrailingShield,
+   calculateSMCFrontRunTP,
+   checkOracleVeto,
+   checkSwarmMarginExposure,
 };
 
 function log(msg, d = '') {
@@ -1810,7 +1880,7 @@ async function processSignalDetected(message) {
     }
     
     // 🛑 BLACKLIST BYBIT v7.2 - Filtrar símbolos inexistentes (raíz)
-    const DEAD_COINS = ['ZECUSDT', 'ZEC/USDT', 'PIXELUSDT', 'PIXEL/USDT', 'NEOUSDT', 'NEO/USDT', 'IOTAUSDT', 'IOTA/USDT', 'CRVUSDT', 'CRV/USDT', 'AXSUSDT', 'AXS/USDT'];
+    const DEAD_COINS = ['ZECUSDT', 'ZEC/USDT', 'PIXELUSDT', 'PIXEL/USDT', 'NEOUSDT', 'NEO/USDT', 'IOTAUSDT', 'IOTA/USDT', 'CRVUSDT', 'CRV/USDT', 'AXSUSDT', 'AXS/USDT', 'PEPEUSDT', 'PEPE/USDT', '1000PEPEUSDT', '1000PEPE/USDT', 'SHIBUSDT', 'SHIB/USDT', '1000SHIBUSDT', '1000SHIB/USDT'];
     const normalizedSymbol = (signal.symbol || '').replace('/', '').toUpperCase();
     if (DEAD_COINS.includes(normalizedSymbol) || DEAD_COINS.includes(signal.symbol)) {
       log(`🛑 [GATE] Señal RECHAZADA: Símbolo en BLACKLIST de Bybit: ${signal.symbol}`);
@@ -2036,6 +2106,31 @@ async function processSignalDetected(message) {
       log(`[VAULT-BLOCK] ${swarmCheck4.reason} | Señal rechazada: ${signal.symbol}`);
       return;
     }
+    
+    // v10.13 FIX: Verificar margen para AMBOS modos (LIVE y PAPER)
+    // El RiskManager publica a RISK_DECISION que consumen ambos Executors.
+    // Solo bloquear si AMBOS modos rechazan por margen.
+    const estimatedMargin = refined.positionSizeUSD ? (parseFloat(refined.positionSizeUSD) / (parseFloat(refined.leverage) || parseFloat(process.env.MAX_LEVERAGE) || 1)) : (currentBalance * (calculateAdaptiveRisk(currentBalance, highWaterMark) || 0.03) / (parseFloat(process.env.MAX_LEVERAGE) || 1));
+    
+    const originalMode = process.env.EXECUTOR_MODE || 'PAPER';
+    const modes = ['LIVE', 'PAPER'];
+    let anyModeAllowed = false;
+    const marginResults = [];
+    for (const mode of modes) {
+      process.env.EXECUTOR_MODE = mode;
+      const modeMarginCheck = await checkSwarmMarginExposure(redis, estimatedMargin);
+      marginResults.push({ mode, ...modeMarginCheck });
+      if (modeMarginCheck.allowed) anyModeAllowed = true;
+    }
+    process.env.EXECUTOR_MODE = originalMode;
+    
+    if (!anyModeAllowed) {
+      const blockedBy = marginResults.filter(r => !r.allowed).map(r => `${r.mode}(${r.cumulativeMargin.toFixed(2)}/${r.availableBalance.toFixed(2)})`).join(', ');
+      log(`[MARGIN-BLOCK] Ambos modos rechazan | ${blockedBy} | Señal: ${signal.symbol}`);
+      return;
+    }
+    
+    log(`[MARGIN-SHIELD] ✅ Señal permitida | LIVE: ${marginResults[0].allowed ? 'OK' : 'FULL'} | PAPER: ${marginResults[1].allowed ? 'OK' : 'FULL'} | ${signal.symbol}`);
     
     // Si pasamos todos los filtros SWARM, aprobar
     await redis.publish('RISK_DECISION', JSON.stringify(refined));

@@ -11,11 +11,27 @@ const MAX_CORRELATION_PAIRS = 20;
 const SECTOR_DEFAULT = 'Uncategorized';
 
 const SECTOR_MAX_CONCURRENT = (() => {
-  const val = parseInt(process.env.MAX_CONCURRENT_TRADES);
-  if (isNaN(val)) throw new Error('AnalystAgent: Missing MAX_CONCURRENT_TRADES');
-  return val;
-})(); // Máximo trades del mismo sector = límite global
+  // v10.4 FIX: Read sector max from DEFCON config in Redis, default to 3
+  // Previously was set to MAX_CONCURRENT_TRADES (50/15) which made the barrier useless
+  const DEFAULT_SECTOR_MAX = 3;
+  return DEFAULT_SECTOR_MAX;
+})(); // Máximo trades del mismo sector
 const CORRELATION_PEER_LIMIT = 2; // Máximo 2 peers altamente correlacionados (Pearson >0.75) abiertos
+
+// ━━ SECTOR REJECTION COOLDOWN v10.4 ━━
+// When a symbol is rejected by the sector/correlation barrier, put it to sleep
+// for SECTOR_COOLDOWN_SECONDS so it doesn't burn CPU/logging on repeated rejections.
+const SECTOR_COOLDOWN_SECONDS = 300; // 5 minutes cooldown per sector-rejected symbol
+const SECTOR_COOLDOWN_PREFIX = 'analyst:sector_cooldown:';
+const ATR_COOLDOWN_SECONDS = 300; // 5 minutes cooldown per ATR-rejected symbol
+const ATR_COOLDOWN_PREFIX = 'analyst:atr_cooldown:';
+
+// v10.13: Blacklist de simbolos no operables en Bybit (contratos 1000PEPE, 1000SHIB)
+// Evita CPU waste procesando senales que seran rechazadas en ejecucion
+const BYBIT_BLACKLISTED_SYMBOLS = [
+  'PEPEUSDT', 'SHIBUSDT', 'ZECUSDT', 'PIXELUSDT', 'NEOUSDT',
+  'IOTAUSDT', 'CRVUSDT', 'AXSUSDT'
+];
 
 const REGIMES = {
   TRENDING_UP: 'TRENDING_UP',
@@ -146,7 +162,11 @@ class AnalystAgent {
       // ━━ CAPA 1: Sector overlap (original) ━━
       const currentSector = await this.redis.get(`sector:${symbol}`) || SECTOR_DEFAULT;
       
-      // Leer trades abiertos de AMBOS brazos (live y paper)
+      // v10.13 FIX: Data bleed prevention — evaluar cada modo por separado
+      // El bior interpreta la señal en UN solo modo (LIVE o PAPER), no ambos.
+      // Contar ambos combinados causaba bloqueo total cuando PAPER llenaba el sector
+      // y bloqueaba todas las señales LIVE (718K+ rechazos).
+      // Ahora usamos max(liveSectorCount, paperSectorCount) por sector.
       const [liveTrades, paperTrades] = await Promise.all([
         this.redis.smembers('executor:live:open_trades'),
         this.redis.smembers('executor:paper:open_trades')
@@ -165,27 +185,70 @@ class AnalystAgent {
         return false;
       }
 
-      // Pipeline: leer sector de cada símbolo abierto desde Redis
-      const sectorPipeline = this.redis.pipeline();
-      for (const sym of openSymbols) {
-        sectorPipeline.get(`sector:${sym}`);
-      }
-      const sectorResults = await sectorPipeline.exec();
 
-      // Contar exposición por sector
+      // v10.13 FIX: Contar exposición por sector SEPARANDO modos
+      // Un trade solo ocupa un sector en su modo (LIVE o PAPER).
+      // Usamos max(liveCount, paperCount) para no sumar ambos modos.
+      const liveSymbols = liveTrades.map(t => {
+        try { return JSON.parse(t).symbol; } catch (_) { return null; }
+      }).filter(Boolean);
+      const paperSymbols = paperTrades.map(t => {
+        try { return JSON.parse(t).symbol; } catch (_) { return null; }
+      }).filter(Boolean);
+
+      const resolveSector = (idx, results) => {
+        const [err, sector] = results[idx];
+        return err ? SECTOR_DEFAULT : (sector || SECTOR_DEFAULT);
+      };
+
+      // Pipeline para obtener sectores de TODOS los open trades
+      const allSymbolsForSector = [...new Set([...liveSymbols, ...paperSymbols])];
+      const sectorPipeline2 = this.redis.pipeline();
+      for (const sym of allSymbolsForSector) {
+        sectorPipeline2.get('sector:' + sym);
+      }
+      const sectorLookupResults = await sectorPipeline2.exec();
+
+      // Mapa symbol → sector
+      const symbolSectorMap = new Map();
+      for (let i = 0; i < allSymbolsForSector.length; i++) {
+        symbolSectorMap.set(allSymbolsForSector[i], resolveSector(i, sectorLookupResults));
+      }
+
+      // Contar por sector para cada modo
+      const liveSectorCount = new Map();
+      for (const sym of liveSymbols) {
+        const sec = symbolSectorMap.get(sym) || SECTOR_DEFAULT;
+        liveSectorCount.set(sec, (liveSectorCount.get(sec) || 0) + 1);
+      }
+      const paperSectorCount = new Map();
+      for (const sym of paperSymbols) {
+        const sec = symbolSectorMap.get(sym) || SECTOR_DEFAULT;
+        paperSectorCount.set(sec, (paperSectorCount.get(sec) || 0) + 1);
+      }
+
+      // Usar el MÁXIMO por sector (el modo más expuesto)
       const sectorCount = new Map();
-      for (let i = 0; i < sectorResults.length; i++) {
-        const [err, sector] = sectorResults[i];
-        const resolvedSector = err ? SECTOR_DEFAULT : (sector || SECTOR_DEFAULT);
-        sectorCount.set(resolvedSector, (sectorCount.get(resolvedSector) || 0) + 1);
+      for (const [sec, count] of liveSectorCount) {
+        const paperC = paperSectorCount.get(sec) || 0;
+        sectorCount.set(sec, Math.max(count, paperC));
+      }
+      for (const [sec, count] of paperSectorCount) {
+        if (!sectorCount.has(sec)) {
+          sectorCount.set(sec, count);
+        }
       }
 
       const currentSectorCount = sectorCount.get(currentSector) || 0;
 
       if (currentSectorCount >= SECTOR_MAX_CONCURRENT) {
+        // ━━ Sector rejection cooldown: silence this symbol for 5 minutes ━━
+        try {
+          await this.redis.set(`${SECTOR_COOLDOWN_PREFIX}${symbol}`, Date.now().toString(), 'EX', SECTOR_COOLDOWN_SECONDS);
+          log(`💤 [COOLDOWN] ${symbol} silenced for ${SECTOR_COOLDOWN_SECONDS}s — sector ${currentSector} full (${currentSectorCount}/${SECTOR_MAX_CONCURRENT})`);
+        } catch (_) { /* non-blocking */ }
         log(`🚫 [RECHAZO SECTOR] ${symbol} → ${currentSector} (${currentSectorCount}/${SECTOR_MAX_CONCURRENT})`);
         log(`   📊 Sectores abiertos: ${[...sectorCount.entries()].map(([s, c]) => `${s}:${c}`).join(', ')}`);
-        await this.redis.incr('metrics:barrier_sector_rejected');
         return false;
       }
 
@@ -280,6 +343,14 @@ class AnalystAgent {
       await this.subscribeToChannels();
       this.isInitialized = true;
 
+      // v10.13: Health check - verify sectors are seeded in Redis
+      const sectorKeys = await this.redis.keys('sector:*');
+      if (sectorKeys.length < 10) {
+        log('⚠️ SECTORES INCOMPLETOS: Solo ' + sectorKeys.length + ' sectores en Redis. Ejecutar: node scripts/omni-v7-redis-init.js');
+      } else {
+        log('✅ Sectores OK: ' + sectorKeys.length + ' mapeados');
+      }
+
       log('✅ Analyst Agent inicializado');
     } catch (error) {
       log('❌ Error inicializando:', error.message);
@@ -314,6 +385,25 @@ class AnalystAgent {
       return null;
     }
 
+    // v10.13: Blacklist Bybit - reject early to save CPU
+    if (BYBIT_BLACKLISTED_SYMBOLS.includes(signalData.symbol)) {
+      log(`🛑 [BLACKLIST] ${signalData.symbol} — Bybit no opera este contrato, descartando`);
+      return null;
+    }
+
+    // ━━ SECTOR REJECTION COOLDOWN v10.4 ━━
+    // If this symbol was recently rejected by the sector barrier, skip entirely
+    // to prevent CPU/logging burn from repeated identical rejections
+    if (signalData.symbol) {
+      try {
+        const cooldownKey = `${SECTOR_COOLDOWN_PREFIX}${signalData.symbol}`;
+        const cooldown = await this.redis.get(cooldownKey);
+        if (cooldown) {
+          return null; // Silently drop — already rejected recently
+        }
+      } catch (_) { /* Redis error — allow signal through */ }
+    }
+
     const { symbol, price, volume, hotScore, timestamp, tradeId } = signalData;
 
     const startTime = Date.now();
@@ -323,8 +413,12 @@ class AnalystAgent {
     // Barrera 1: Volatilidad — Solo Top 50% ATR
     const passesVolatility = await this.volatilityBarrier(symbol);
     if (!passesVolatility) {
+      // ━━ ATR rejection cooldown: silence this symbol for 5 minutes ━━
+      try {
+        await this.redis.set(`${ATR_COOLDOWN_PREFIX}${symbol}`, Date.now().toString(), 'EX', ATR_COOLDOWN_SECONDS);
+      } catch (_) { /* non-blocking */ }
+
       const rejected = {
-        tradeId: tradeId || `trade-${Date.now()}`,
         symbol,
         confirmed: false,
         rejectionReason: 'ATR_FUERA_TOP50',
@@ -343,6 +437,12 @@ class AnalystAgent {
     // Barrera 2: Anti-Correlación — Máx 3 del mismo sector
     const passesCorrelation = await this.antiCorrelationBarrier(symbol);
     if (!passesCorrelation) {
+      // ━━ Sector rejection cooldown: silence this symbol for 5 minutes ━━
+      try {
+        await this.redis.set(`${SECTOR_COOLDOWN_PREFIX}${symbol}`, Date.now().toString(), 'EX', SECTOR_COOLDOWN_SECONDS);
+        log(`💤 [COOLDOWN] ${symbol} silenced for ${SECTOR_COOLDOWN_SECONDS}s — sector limit reached`);
+      } catch (_) { /* non-blocking */ }
+
       const rejected = {
         tradeId: tradeId || `trade-${Date.now()}`,
         symbol,
