@@ -49,21 +49,56 @@ const IC = { long: GRN + '▲ LONG' + R, short: RED + '▼ SHORT' + R, hold: '�
 async function fetchJSON(k, d) { try { const x = await redis.get(k); return x ? JSON.parse(x) : d; } catch { return d; } }
 process.on('uncaughtException', (e) => console.error('ERR:', e.message));
 
-// === GLOBAL MODE ===
-const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
+// === GLOBAL MODE (LEY 1 — centralized via get-mode-prefix) ===
+const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix');
 
 // === DATA FETCHERS ===
 async function getSniper() {
-    const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
-    const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+    // [LEY 1] Uses centralized MODE_PREFIX from get-mode-prefix.js
+    const prefix = MODE_PREFIX;
     const eta = etaCalc();
+
+    // Build enrichment map from order keys
+    const orderKeys = await redis.keys(prefix + ':order:*').catch(() => []) || [];
+    const orderById = {};
+    for (const key of orderKeys) {
+        try {
+            const raw = await redis.get(key).catch(() => null);
+            if (!raw) continue;
+            const order = JSON.parse(raw);
+            const tid = order.tradeId || key.split(':').pop();
+            orderById[tid] = order;
+        } catch {}
+    }
+
     const t = await redis.smembers(prefix + ':open_trades');
     if (!t || !t.length) return [{ a: '---', s: 'SCAN', d: C.gy('---'), e: '---', tp: '---', sl: '---', et: eta }];
+
     return t.slice(0, 5).map(x => {
-        const j = JSON.parse(x);
-        const long = (j.direction||j.side||'BUY').toUpperCase() === 'BUY';
-        const rs = j.reason||j.signal||'OB';
-        return { a: (j.symbol||'---').replace('USDT',''), s: rs.toUpperCase().includes('FVG')?C.g('⚡ '+rs):C.r('🧱 '+rs), d: long?IC.long:IC.short, e: j.entryPrice?C.c(j.entryPrice.toFixed(2)):C.gy('---'), tp: j.takeProfit?C.gr(j.takeProfit.toFixed(2)):C.gy('---'), sl: j.stopLoss?C.r(j.stopLoss.toFixed(2)):C.gy('---'), et: eta };
+        try {
+            const j = JSON.parse(x);
+            const tradeId = j.tradeId || j.id || '';
+            const order = orderById[tradeId] || {};
+
+            const entryPrice = parseFloat(order?.entryPrice || order?.rawEntryPrice || j.entryPrice || 0);
+            const tp = parseFloat(order?.takeProfit || j.takeProfit || 0);
+            const sl = parseFloat(order?.stopLoss || j.stopLoss || 0);
+            const side = (order?.side || j.side || j.direction || 'BUY').toUpperCase();
+            const long = side === 'BUY' || side === 'LONG';
+            const rs = (order?.reason || order?.signal || j.reason || j.signal || 'OB');
+
+            return {
+                a: (j.symbol||'---').replace('USDT',''),
+                s: rs.toUpperCase().includes('FVG')?C.g('⚡ '+rs):C.r('🧱 '+rs),
+                d: long?IC.long:IC.short,
+                e: entryPrice > 0 ? C.c('$' + entryPrice.toFixed(2)) : C.gy('---'),
+                tp: tp > 0 ? C.gr('$' + tp.toFixed(2)) : C.gy('---'),
+                sl: sl > 0 ? C.r('$' + sl.toFixed(2)) : C.gy('---'),
+                et: eta
+            };
+        } catch {
+            return { a: '---', s: 'ERR', d: C.gy('---'), e: '---', tp: '---', sl: '---', et: eta };
+        }
     });
 }
 
@@ -121,7 +156,6 @@ async function getActivePositions() {
         // ═══ STEP 2: Read Set entries (minimal: tradeId, symbol, openedAt) ═══
         const trades = await redis.smembers(prefix + ':open_trades').catch(() => []) || [];
 
-        const seenTimestamps = new Set(); // Dedup by base timestamp (paper+live = same trade)
         const positions = [];
         const activeSymbols = new Set(); // Track for radar cross-reference
 
@@ -187,7 +221,7 @@ async function getActivePositions() {
                 const sideStr = isLong ? (GRN + '▲ LONG' + R) : (RED + '▼ SHORT' + R);
 
                 // Mode badge + ID
-                const modeTag = mode === 'LIVE' ? C.gr('L') : C.y('P');
+                const modeTag = EXECUTOR_MODE === 'LIVE' ? C.gr('L') : C.y('P');
                 const idShort = tradeId ? tradeId.substring(0, 8) : '---';
 
                 positions.push({
@@ -221,6 +255,87 @@ async function getActivePositions() {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// v10.0 SALA DE ESPERA TÁCTICA: PENDING SETUPS (FRANCOTIRADORES)
+// ═══════════════════════════════════════════════════════════════
+async function getPendingSetups() {
+    try {
+        const pendingSetups = await redis.hgetall('titanium:pending_setups').catch(() => ({})) || {};
+        const setups = [];
+
+        for (const [symbol, setupJson] of Object.entries(pendingSetups)) {
+            try {
+                const setup = JSON.parse(setupJson);
+                const entryPrice = parseFloat(setup.entry || 0);
+                const currentPriceRaw = await redis.get('current_price:' + symbol).catch(() => null) || '0';
+                const currentPrice = parseFloat(currentPriceRaw);
+
+                // Calcular decimales basado en precio
+                const dec = entryPrice > 1000 ? 2 : entryPrice > 1 ? 4 : 6;
+
+                // Calcular distancia al precio de entrada
+                let distancePercent = 0;
+                if (entryPrice > 0 && currentPrice > 0) {
+                    const isLong = setup.direction === 'buy' || setup.direction === 'LONG';
+                    if (isLong) {
+                        // Para compra: distancia = cuánto falta para bajar al precio de entrada
+                        distancePercent = ((entryPrice - currentPrice) / currentPrice) * 100;
+                    } else {
+                        // Para venta: distancia = cuánto falta para subir al precio de entrada
+                        distancePercent = ((currentPrice - entryPrice) / entryPrice) * 100;
+                    }
+                }
+
+                // Lado (BUY/SELL) con colores
+                const sideStr = setup.direction === 'buy' || setup.direction === 'LONG'
+                    ? (GRN + '▲ BUY' + R)
+                    : (RED + '▼ SELL' + R);
+
+                // Color de distancia: rojo si muy alejado, amarillo si cerca, verde si MUY cerca
+                let distanceColor;
+                if (distancePercent > 1.0) {
+                    distanceColor = C.r(distancePercent.toFixed(2) + '%');
+                } else if (distancePercent > 0.1) {
+                    distanceColor = C.y(distancePercent.toFixed(2) + '%');
+                } else {
+                    distanceColor = C.gr(distancePercent.toFixed(2) + '%');
+                }
+
+                // Edad del setup (timestamp)
+                const ageMs = Date.now() - (setup.timestamp || Date.now());
+                const ageSeconds = Math.floor(ageMs / 1000);
+                const ageMinutes = Math.floor(ageSeconds / 60);
+                const ageStr = ageMinutes > 0 ? ageMinutes + 'm' : ageSeconds + 's';
+
+                setups.push({
+                    symbol: C.b(symbol.replace('USDT', '')),
+                    side: sideStr,
+                    entry: C.c('$' + entryPrice.toFixed(dec)),
+                    target: setup.target ? C.gr('↑$' + parseFloat(setup.target).toFixed(dec)) : C.gy('---'),
+                    stopLoss: setup.stopLoss ? C.r('↓$' + parseFloat(setup.stopLoss).toFixed(dec)) : C.gy('---'),
+                    qty: setup.qty ? C.c(setup.qty.toFixed(4) + ' coins') : C.gy('---'),
+                    distance: distanceColor,
+                    age: C.gy(ageStr),
+                    _distanceVal: distancePercent
+                });
+            } catch (e) {
+                // Skip invalid setup
+                continue;
+            }
+        }
+
+        if (setups.length === 0) {
+            return [{ symbol: C.gy('---'), side: C.gy('SIN ESPERAS'), entry: C.gy('---'), target: C.gy('---'), stopLoss: C.gy('---'), qty: C.gy('---'), distance: C.gy('---'), age: C.gy('---') }];
+        }
+
+        // Ordenar por distancia (más cercanos primero)
+        setups.sort((a, b) => Math.abs(a._distanceVal) - Math.abs(b._distanceVal));
+        return setups.slice(0, 10); // Top 10 esperas
+    } catch (e) {
+        return [{ symbol: C.r('ERR'), side: C.gy(e.message?.substring(0, 20) || 'ERROR'), entry: C.gy('---'), target: C.gy('---'), stopLoss: C.gy('---'), qty: C.gy('---'), distance: C.gy('---'), age: C.gy('---') }];
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
 // v10.0 COMBAT HUD: RADAR DE PRÓXIMOS OBJETIVOS (ACECHO)
 // ═══════════════════════════════════════════════════════════════
 async function getRadarTargets() {
@@ -237,10 +352,43 @@ async function getRadarTargets() {
                 if (!raw) continue;
                 const data = JSON.parse(raw);
                 const symbol = key.replace('oracle:features:', '').replace('USDT', '').replace('/USDT', '');
-                const confidence = parseFloat(data.confidence || data.score || 0);
+                const symbolFull = symbol + 'USDT';
+
+                // Fetch real confidence from scanner:metrics if oracle confidence is stale
+                let confidence = parseFloat(data.confidence || data.score || 0);
+                try {
+                    const scannerRaw = await redis.get('scanner:metrics:' + symbolFull).catch(() => null);
+                    if (scannerRaw) {
+                        const scanner = JSON.parse(scannerRaw);
+                        if (scanner.confidence && confidence === 0) {
+                            confidence = parseFloat(scanner.confidence || 0);
+                        }
+                    }
+                } catch {}
+
                 const regime = (data.regime || 'NEUTRAL').toUpperCase();
-                const volatility = parseFloat(data.volatility || data.atr || 0);
-                const volPct = (volatility * 100).toFixed(1) + '%';
+
+                // Fetch REAL ATR from Redis (try multiple key patterns)
+                let volatility = 0;
+                try {
+                    // Try atr_pct first (already in percentage), then atr + price calculation
+                    const atrPctRaw = await redis.get('atr_pct:' + symbolFull).catch(() => null);
+                    if (atrPctRaw) {
+                        volatility = parseFloat(atrPctRaw) / 100; // Convert percentage to decimal
+                    } else {
+                        const atrRaw = await redis.get('atr:' + symbolFull).catch(() => null);
+                        const priceRaw = await redis.get('current_price:' + symbolFull).catch(() => null);
+                        const atr = parseFloat(atrRaw || 0);
+                        const price = parseFloat(priceRaw || 0);
+                        if (atr > 0 && price > 0) {
+                            volatility = atr / price; // Real ATR%
+                        } else {
+                            // Fallback to oracle volatility if real ATR unavailable
+                            volatility = parseFloat(data.volatility || data.atr || 0);
+                        }
+                    }
+                } catch {}
+                const volPct = volatility > 0 ? (volatility * 100).toFixed(1) + '%' : C.gy('---');
 
                 // Color-code regime
                 let regC = C.w(regime);
@@ -468,8 +616,9 @@ async function getOracleML() {
 }
 
 async function getScore() {
+    const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
     const s = {'Bullish FVG':{t:0,w:0,p:0}, 'Bearish FVG':{t:0,w:0,p:0}, 'Bullish OB':{t:0,w:0,p:0}, 'Bearish OB':{t:0,w:0,p:0}, 'Other':{t:0,w:0,p:0}};
-    const r = await redis.smembers('executor:paper:resolved_trades');
+    const r = await redis.smembers(prefix + ':resolved_trades');
     if(r?.length) r.forEach(x=>{ const j=JSON.parse(x), rs=(j.reason||j.signal||'').toUpperCase(); let k='Other'; if(rs.includes('FVG'))k=rs.includes('BEAR')?'Bearish FVG':'Bullish FVG'; else if(rs.includes('OB')||rs.includes('ORDER'))k=rs.includes('BEAR')?'Bearish OB':'Bullish OB'; if(s[k]){s[k].t++;const p=parseFloat(j.pnl)||0;s[k].p+=p;if(p>0)s[k].w++;} });
     return Object.entries(s).map(([n,d])=>({strat:n,trd:String(d.t),wr:d.t?Math.round(d.w/d.t*100)+'%':'0%',pnl:d.p>=0?C.gr('+$'+d.p.toFixed(2)):C.r('-$'+Math.abs(d.p).toFixed(2))}));
 }
@@ -514,6 +663,23 @@ async function render() {
         console.log('\n' + C.b(C.r('  🏹 SETUP SNIPER (SMC)')) + C.w(' | ' + st.open + ' trades'));
         console.log(t1.toString());
     } catch {}
+
+    // ═══ v10.0 SALA DE ESPERA TÁCTICA (PENDING ENTRIES) ═══
+    try {
+        const pending = await getPendingSetups();
+        const tWaiting = new Table({
+            head: [B+'ACTIVO', B+'LADO', B+'PRECIO ENTRADA', B+'TARGET', B+'STOP LOSS', B+'QTY ($20)', B+'DISTANCIA %', B+'EDAD'],
+            chars: BOX,
+            style: { head: [], border: [GRY], padding: 1 },
+            colWidths: [10, 10, 16, 16, 16, 18, 14, 8]
+        });
+        const pendingCount = pending[0].symbol && pending[0].symbol.toString().includes('SIN ESPERAS') ? 0 : pending.length;
+        pending.slice(0, 10).forEach(x => tWaiting.push([x.symbol, x.side, x.entry, x.target, x.stopLoss, x.qty, x.distance, x.age]));
+        console.log('\n' + C.b(C.y('  ⏳ SALA DE ESPERA TÁCTICA (PENDING ENTRIES)')) + C.w(' | ' + pendingCount + ' francotiradores preparados'));
+        console.log(tWaiting.toString());
+    } catch {
+        console.log('\n' + C.b(C.y('  ⏳ SALA DE ESPERA TÁCTICA')) + C.gy(' | ⚠️ Error de lectura'));
+    }
     
     // AUDIT
     try {

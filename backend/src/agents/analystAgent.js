@@ -26,8 +26,8 @@ const SECTOR_COOLDOWN_PREFIX = 'analyst:sector_cooldown:';
 const ATR_COOLDOWN_SECONDS = 300; // 5 minutes cooldown per ATR-rejected symbol
 const ATR_COOLDOWN_PREFIX = 'analyst:atr_cooldown:';
 
-// v10.13: Blacklist de simbolos no operables en Bybit (contratos 1000PEPE, 1000SHIB)
-// Evita CPU waste procesando senales que seran rechazadas en ejecucion
+// [LEY 4] Blacklist duro en origen — simbolos son rechazados ANTES de cualquier evaluacion
+// Evita CPU waste procesando senales que Bybit rechazara en ejecucion
 const BYBIT_BLACKLISTED_SYMBOLS = [
   'PEPEUSDT', 'SHIBUSDT', 'ZECUSDT', 'PIXELUSDT', 'NEOUSDT',
   'IOTAUSDT', 'CRVUSDT', 'AXSUSDT'
@@ -162,7 +162,7 @@ class AnalystAgent {
       // ━━ CAPA 1: Sector overlap (original) ━━
       const currentSector = await this.redis.get(`sector:${symbol}`) || SECTOR_DEFAULT;
       
-      // v10.13 FIX: Data bleed prevention — evaluar cada modo por separado
+      // [LEY 1] Data bleed prevention — leer PAPER y LIVE por separado via Promise.all, NUNCA sumar
       // El bior interpreta la señal en UN solo modo (LIVE o PAPER), no ambos.
       // Contar ambos combinados causaba bloqueo total cuando PAPER llenaba el sector
       // y bloqueaba todas las señales LIVE (718K+ rechazos).
@@ -227,11 +227,12 @@ class AnalystAgent {
         paperSectorCount.set(sec, (paperSectorCount.get(sec) || 0) + 1);
       }
 
-      // Usar el MÁXIMO por sector (el modo más expuesto)
+      // [LEY 1] Usar el MÁXIMO por sector (el modo más expuesto), NUNCA la suma
       const sectorCount = new Map();
       for (const [sec, count] of liveSectorCount) {
         const paperC = paperSectorCount.get(sec) || 0;
-        sectorCount.set(sec, Math.max(count, paperC));
+        // [LEY 1] Math.max(count, paperC) — previene data bleed sectorial
+      sectorCount.set(sec, Math.max(count, paperC));
       }
       for (const [sec, count] of paperSectorCount) {
         if (!sectorCount.has(sec)) {

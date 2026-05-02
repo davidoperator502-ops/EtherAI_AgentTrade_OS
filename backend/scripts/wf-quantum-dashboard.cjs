@@ -25,6 +25,9 @@ const C = {
 // === BOX (CLASSIC ASCII - WORKS EVERYWHERE) ===
 const BOX = { tl: '+', tm: '+', tr: '+', bl: '+', bm: '+', br: '+', v: '|', h: '-' };
 
+// === GLOBAL MODE (LEY 1 — centralized via get-mode-prefix) ===
+const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix');
+
 // === FORCE BAR ===
 const forceBar = (n) => { const f = Math.min(n, 10); return F.gold + '🟧'.repeat(Math.round(f/2)).padEnd(6) + F.gray + '⬜'.repeat(5-Math.round(f/2)) + F.reset; };
 
@@ -35,7 +38,7 @@ process.on('uncaughtException', (e) => console.error('Error:', e.message));
 // === DATA ===
 async function getSniper() { 
     try { 
-        const trades = await redis.smembers('executor:paper:open_trades');
+        const trades = await redis.smembers(MODE_PREFIX + ':open_trades');
         if (trades && trades.length > 0) {
             const t = JSON.parse(trades[0]);
             return { s: t.symbol || '---', sig: t.executorMode || 'MARKET', e: t.entry || '---', sl: t.sl || '---', st: 'OPEN' };
@@ -45,22 +48,17 @@ async function getSniper() {
 }
 
 async function getOpenTradesCount() {
-    try { return await redis.scard('executor:paper:open_trades'); } catch { return 0; }
+    try { return await redis.scard(MODE_PREFIX + ':open_trades'); } catch { return 0; }
 }
 
 async function getCapitalData() {
     try {
         const cap = JSON.parse(await redis.get('capital:allocation') || '{}');
-        return { doctrine: cap.doctrine || 'N/A', paperOpen: cap.paper?.openTrades || 0, paperMax: cap.paper?.maxTrades || 50, liveOpen: cap.live?.openTrades || 0, liveMax: cap.live?.maxTrades || 15, exposure: cap.totalExposure || 0, capital: cap.totalCapital || 10000 };
-    } catch { return { doctrine: 'N/A', paperOpen: 0, paperMax: 50, liveOpen: 0, liveMax: 15, exposure: 0, capital: 10000 }; }
+        const modeData = EXECUTOR_MODE === 'LIVE' ? cap.live : cap.paper;
+        return { doctrine: cap.doctrine || 'N/A', open: modeData?.openTrades || 0, max: 3, exposure: cap.totalExposure || 0, capital: cap.totalCapital || 10000 };
+    } catch { return { doctrine: 'N/A', open: 0, max: 3, exposure: 0, capital: 10000 }; }
 }
-
-async function getOpenTradesCount() {
-    try {
-        return await redis.scard('executor:paper:open_trades');
-    } catch { return 0; }
-}
-async function getAudit() { try { return (await fetchJSON('executor:resolved_trades_list', [])).slice(0,6).map(r=>({s:r.symbol||'---',r:r.signal||r.reason||'CLOSE',p:r.pnl||0,st:Number(r.pnl)>=0?'HIT':'MISS'})); } catch { return []; }}
+async function getAudit() { try { return (await fetchJSON(MODE_PREFIX + ':resolved_trades_list', [])).slice(0,6).map(r=>({s:r.symbol||'---',r:r.signal||r.reason||'CLOSE',p:r.pnl||0,st:Number(r.pnl)>=0?'HIT':'MISS'})); } catch { return []; }}
 async function getSMC() {
     const tickers = ['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','ADAUSDT'];
     const matrix = [];
@@ -91,8 +89,8 @@ async function render() {
         const mode = await redis.get('mode:current') || 'PAPER';
         const sl = await fetchFloat('berserker:stairlock:core',100);
         const b = await redis.get('berserker:active')==='true' ? C.red('ON ') : C.gray('OFF');
-        // const op = await fetchJSON('executor:open_trades_list',[]); // Removed - use set instead
-        const rs = await fetchJSON('executor:paper:resolved_trades',[]);
+        // const op = await fetchJSON(MODE_PREFIX + ':open_trades_list',[]); // Removed - use set instead
+        const rs = await fetchJSON(MODE_PREFIX + ':resolved_trades',[]);
         
         console.log(F.dim + ' '.repeat(78) + F.reset);
         console.log(C.bold(C.cyan('  ETHERAI QUANTUM v9.0 CLASSIC | ' + ts + ' | ' + (mode==='LIVE'?'●':'○') + ' ' + mode)));
@@ -152,7 +150,7 @@ async function render() {
         const openCount = await getOpenTradesCount();
         const cap = await getCapitalData();
         console.log('\n' + F.dim + BOX.h.repeat(80) + F.reset);
-        console.log(C.gray('  TOTAL: ') + (tp>=0?C.green('+$'+tp.toFixed(2)):C.red('-$'+Math.abs(tp).toFixed(2))) + C.gray(' | BERS: ') + b + C.gray(' | Lock: $') + C.gold(sl.toFixed(0)) + C.gray(' | Trades: ') + openCount + C.gray('/') + cap.paperMax);
+        console.log(C.gray('  TOTAL: ') + (tp>=0?C.green('+$'+tp.toFixed(2)):C.red('-$'+Math.abs(tp).toFixed(2))) + C.gray(' | BERS: ') + b + C.gray(' | Lock: $') + C.gold(sl.toFixed(0)) + C.gray(' | Trades: ') + openCount + C.gray('/') + cap.max);
         console.log(C.gray('  DOCTRINE: ') + cap.doctrine + C.gray(' | EXPOSURE: $') + cap.exposure + C.gray(' | CAPITAL: $') + cap.capital);
         console.log(F.dim + BOX.h.repeat(80) + F.reset);
     } catch(e) { console.error('[ERR]', e.message); }

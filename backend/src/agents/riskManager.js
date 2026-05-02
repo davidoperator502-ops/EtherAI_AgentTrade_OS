@@ -812,7 +812,7 @@ const SWARM_CONFIG = {
   DAILY_RESET_HOUR: 0,                 // 00:00 UTC
 };
 
-// ━━ 1. SWARM: Verificar límite de posiciones ━━
+// ━━ [LEY 1] SWARM: Verificar límite de posiciones — usa MODE_PREFIX para separar modos ━━
 async function checkSwarmMaxPositions(redisClient) {
   try {
     const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
@@ -1879,7 +1879,7 @@ async function processSignalDetected(message) {
       return;
     }
     
-    // 🛑 BLACKLIST BYBIT v7.2 - Filtrar símbolos inexistentes (raíz)
+    // [LEY 4] Blacklist Capa 2 — simbolos son rechazados en RiskManager ANTES de evaluacion neural
     const DEAD_COINS = ['ZECUSDT', 'ZEC/USDT', 'PIXELUSDT', 'PIXEL/USDT', 'NEOUSDT', 'NEO/USDT', 'IOTAUSDT', 'IOTA/USDT', 'CRVUSDT', 'CRV/USDT', 'AXSUSDT', 'AXS/USDT', 'PEPEUSDT', 'PEPE/USDT', '1000PEPEUSDT', '1000PEPE/USDT', 'SHIBUSDT', 'SHIB/USDT', '1000SHIBUSDT', '1000SHIB/USDT'];
     const normalizedSymbol = (signal.symbol || '').replace('/', '').toUpperCase();
     if (DEAD_COINS.includes(normalizedSymbol) || DEAD_COINS.includes(signal.symbol)) {
@@ -2107,9 +2107,8 @@ async function processSignalDetected(message) {
       return;
     }
     
-    // v10.13 FIX: Verificar margen para AMBOS modos (LIVE y PAPER)
-    // El RiskManager publica a RISK_DECISION que consumen ambos Executors.
-    // Solo bloquear si AMBOS modos rechazan por margen.
+// [LEY 1] v10.13 FIX: Verificar margen para AMBOS modos (LIVE y PAPER)
+// Solo bloquear si AMBOS modos rechazan — previene data bleed de margen
     const estimatedMargin = refined.positionSizeUSD ? (parseFloat(refined.positionSizeUSD) / (parseFloat(refined.leverage) || parseFloat(process.env.MAX_LEVERAGE) || 1)) : (currentBalance * (calculateAdaptiveRisk(currentBalance, highWaterMark) || 0.03) / (parseFloat(process.env.MAX_LEVERAGE) || 1));
     
     const originalMode = process.env.EXECUTOR_MODE || 'PAPER';

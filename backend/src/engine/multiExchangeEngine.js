@@ -300,8 +300,8 @@ class MultiExchangeEngine {
    * @returns {Promise<Object>} Resultado de la orden
    */
   async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null) {
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    // 🛑 BLACKLIST SHIELD v1.0 - Símbolos baneados de Bybit
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// [LEY 4] BLACKLIST SHIELD v1.0 — Capa 3: rechazo final en ejecución
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // v10.9: Added PEPE/SHIB variants (nomenclature conflicts with Bybit 1000-prefix tokens)
     const BLACKLIST = [
@@ -414,7 +414,13 @@ class MultiExchangeEngine {
         }
         order = await this.muscle.createLimitOrder(normalizedSymbol, orderSide, orderAmount, orderPrice);
         
-      } else if (orderType === 'STOP_LOSS' && stopLoss) {
+      } else if (orderType === 'STOP_LOSS') {
+        // ━━ FASE 2: Validación estricta de SL antes de ejecutar ━━
+        if (!stopLoss || parseFloat(stopLoss) <= 0) {
+          console.error(`[MULTI-EX] ❌ STOP_LOSS RECHAZADA: stopLoss=${stopLoss} es inválido`);
+          return null;
+        }
+        
         // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         // v10.9 "SILVER BULLET": NATIVE BYBIT V5 TRADING STOP
         // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -586,6 +592,7 @@ class MultiExchangeEngine {
    * @param {number} takeProfit - Take-profit price (optional)
    * @returns {Promise<Object>} Result with SL and TP order IDs
    */
+  // [LEY 4] placeProtectiveOrders — SL/TP atómico via Bybit V5 Trading Stop (Silver Bullet v10.9)
   async placeProtectiveOrders(symbol, entrySide, amount, stopLoss, takeProfit = null) {
     if (!this.muscle || this.executorMode !== 'LIVE') {
       console.log(`[${this.executorMode} EXECUTION] 🛡️ [SIMULATED] Protective orders: SL @ ${stopLoss}` + (takeProfit ? ` | TP @ ${takeProfit}` : ''));
@@ -698,6 +705,200 @@ class MultiExchangeEngine {
       return this.initialized && this.muscle !== null;
     }
     return this.initialized;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // RECONCILIATION API: Query & Manage Bybit Positions
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Fetches all open positions from Bybit (LIVE mode only).
+   * Returns an array of { symbol, side, size, entryPrice, unrealisedPnl }.
+   * PAPER mode returns empty array (no exchange to query).
+   */
+  async fetchOpenPositions() {
+    if (!this.muscle || this.executorMode !== 'LIVE') {
+      return [];
+    }
+
+    try {
+      if (!this.muscle.markets || Object.keys(this.muscle.markets).length === 0) {
+        await this.muscle.loadMarkets();
+      }
+
+      const response = await this.muscle.privateGetV5PositionList({
+        category: 'linear',
+        settleCoin: 'USDT'
+      });
+
+      const positions = response?.result?.list || [];
+      const openPositions = [];
+
+      for (const pos of positions) {
+        const size = parseFloat(pos.size || 0);
+        if (size > 0) {
+          openPositions.push({
+            symbol: pos.symbol,
+            normalizedSymbol: `${pos.symbol.replace('USDT', '')}/USDT:USDT`,
+            side: pos.side === 'Buy' ? 'buy' : 'sell',
+            size,
+            entryPrice: parseFloat(pos.avgPrice || 0),
+            unrealisedPnl: parseFloat(pos.unrealisedPnl || 0),
+            stopLoss: parseFloat(pos.stopLoss || 0),
+            takeProfit: parseFloat(pos.takeProfit || 0),
+          });
+        }
+      }
+
+      console.log(`[MULTI-EX ENGINE] 📊 Bybit open positions: ${openPositions.length}`);
+      return openPositions;
+    } catch (err) {
+      console.error(`[MULTI-EX ENGINE] ❌ Error fetching Bybit positions: ${err.message}`);
+      return [];
+    }
+  }
+
+  /**
+   * Updates the Trading Stop (SL/TP) on an existing Bybit position.
+   * Called when the bot's trailing SL moves — syncs the new SL to Bybit servers.
+   * @param {string} symbol - CCXT normalized symbol (e.g., 'BTC/USDT:USDT')
+   * @param {string} side - 'buy' or 'sell'
+   * @param {number} stopLoss - New stop-loss price
+   * @param {number|null} takeProfit - New take-profit price (optional)
+   */
+  // [LEY 4] updateTradingStop — sync trailing SL a Bybit native Trading Stop
+  async updateTradingStop(symbol, side, stopLoss, takeProfit = null) {
+    if (!this.muscle || this.executorMode !== 'LIVE') {
+      console.log(`[${this.executorMode}] 📐 [TRAILING STOP] Simulated update: SL @ ${stopLoss}${takeProfit ? ` | TP @ ${takeProfit}` : ''} | ${symbol}`);
+      return true;
+    }
+
+    const normalizedSymbol = this._normalizeSymbol(symbol);
+    const rawSymbol = this._toRawBybitSymbol(normalizedSymbol);
+
+    try {
+      let slPrice;
+      try {
+        slPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, stopLoss));
+      } catch (e) {
+        slPrice = parseFloat(stopLoss);
+      }
+
+      const params = {
+        category: 'linear',
+        symbol: rawSymbol,
+        stopLoss: slPrice.toString(),
+        tpslMode: 'Full',
+        slOrderType: 'Market',
+        positionIdx: 0
+      };
+
+      if (takeProfit && parseFloat(takeProfit) > 0) {
+        let tpPrice;
+        try {
+          tpPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, takeProfit));
+        } catch (e) {
+          tpPrice = parseFloat(takeProfit);
+        }
+        params.takeProfit = tpPrice.toString();
+        params.tpOrderType = 'Market';
+      }
+
+      await this.muscle.privatePostV5PositionTradingStop(params);
+
+      console.log(`[MULTI-EX ENGINE] 📐 [TRAILING STOP] Movido a $${slPrice}${takeProfit ? ` | TP: $${takeProfit}` : ''} en Bybit para ${rawSymbol}`);
+      return true;
+    } catch (err) {
+      console.error(`[MULTI-EX ENGINE] ❌ [TRAILING STOP] Error actualizando Trading Stop para ${rawSymbol}: ${err.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Closes a position on Bybit with a market reduce-only order.
+   * Called when the bot's exit logic triggers (TP/SL/trailing/timeout).
+   * @param {string} symbol - Symbol (e.g., 'BTC/USDT:USDT' or 'BTCUSDT')
+   * @param {string} side - Original position side ('buy'/'sell' or 'LONG'/'SHORT')
+   * @param {number} amount - Position size to close
+   */
+  async closePosition(symbol, side, amount) {
+    if (!this.muscle || this.executorMode !== 'LIVE') {
+      console.log(`[${this.executorMode}] 📝 [SIMULATED CLOSE] ${side === 'buy' ? 'sell' : 'buy'} ${amount} ${symbol}`);
+      return { status: 'simulated_close' };
+    }
+
+    const normalizedSymbol = this._normalizeSymbol(symbol);
+    const normalizedSide = this._normalizeSide(side);
+    const closeSide = normalizedSide === 'buy' ? 'sell' : 'buy';
+
+    let orderAmount;
+    try {
+      if (!this.muscle.markets || Object.keys(this.muscle.markets).length === 0) {
+        await this.muscle.loadMarkets();
+      }
+      orderAmount = parseFloat(this.muscle.amountToPrecision(normalizedSymbol, amount));
+    } catch (e) {
+      orderAmount = parseFloat(amount);
+    }
+
+    try {
+      const order = await this.muscle.createMarketOrder(normalizedSymbol, closeSide, orderAmount, undefined, {
+        reduceOnly: true
+      });
+
+      console.log(`[MULTI-EX ENGINE] ✅ [CLOSE POSITION] ${closeSide} ${orderAmount} ${normalizedSymbol} | Order: ${order.id}`);
+      return order;
+    } catch (err) {
+      console.error(`[MULTI-EX ENGINE] ❌ [CLOSE POSITION] Error cerrando ${normalizedSymbol}: ${err.message}`);
+
+      try {
+        const rawSymbol = this._toRawBybitSymbol(normalizedSymbol);
+        const positions = await this.muscle.privateGetV5PositionList({
+          category: 'linear',
+          symbol: rawSymbol
+        });
+        const hasPosition = positions?.result?.list?.some(p =>
+          parseFloat(p.size) > 0 && p.symbol === rawSymbol
+        );
+        if (!hasPosition) {
+          console.log(`[MULTI-EX ENGINE] ℹ️ [CLOSE POSITION] ${rawSymbol} ya cerrado en Bybit — limpiando Redis`);
+          return { status: 'already_closed' };
+        }
+      } catch (_) {}
+
+      return null;
+    }
+  }
+
+  /**
+   * Fetches the current Trading Stop (SL/TP) from Bybit for a given position.
+   * Used by reconciliation to verify the native SL/TP matches what the bot expects.
+   * @param {string} symbol - Raw Bybit symbol (e.g., 'BTCUSDT')
+   */
+  async fetchPositionTradingStop(symbol) {
+    if (!this.muscle || this.executorMode !== 'LIVE') return null;
+
+    try {
+      const response = await this.muscle.privateGetV5PositionList({
+        category: 'linear',
+        symbol
+      });
+
+      const pos = response?.result?.list?.[0];
+      if (!pos || parseFloat(pos.size) <= 0) return null;
+
+      return {
+        symbol: pos.symbol,
+        side: pos.side,
+        size: parseFloat(pos.size),
+        stopLoss: parseFloat(pos.stopLoss || 0),
+        takeProfit: parseFloat(pos.takeProfit || 0),
+        entryPrice: parseFloat(pos.avgPrice || 0),
+      };
+    } catch (err) {
+      console.error(`[MULTI-EX ENGINE] ❌ Error fetching Trading Stop for ${symbol}: ${err.message}`);
+      return null;
+    }
   }
 
   /**

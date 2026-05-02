@@ -66,10 +66,13 @@ async function verificarAlertas() {
       ? (metrics.winningTrades / metrics.totalTrades * 100) 
       : 0;
     
-    // Obtener posiciones abiertas
-    const openPositions = await redis.smembers('executor:paper:open_trades');
-    const livePositions = await redis.smembers('executor:live:open_trades');
-    const totalAbiertas = openPositions.length + livePositions.length;
+    // Obtener posiciones abiertas según el modo actual
+    // [LEY 1] Mode detection — must match get-mode-prefix.js canonical pattern
+// (ESM module — can't require() directly, but pattern is identical)
+const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
+const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+    const openPositions = await redis.smembers(prefix + ':open_trades');
+    const totalAbiertas = openPositions.length;
     
     // ━━ VERIFICAR WIN RATE ━━
     if (ultimoWinRate !== null && winRate < ALERTA_CONFIG.winRateMinimo && ultimoWinRate >= ALERTA_CONFIG.winRateMinimo) {
@@ -93,7 +96,7 @@ async function verificarAlertas() {
       await enviarTelegram(
         `🚀 <b>NUEVAS OPORTUNIDADES</b>\n\n` +
         `${totalAbiertas} posiciones abiertas\n` +
-        `Modo: ${openPositions.length > 0 ? 'PAPER' : 'LIVE'}`
+        `Modo: ${EXECUTOR_MODE === 'LIVE' ? 'LIVE' : 'PAPER'}`
       );
       ultimoEstado = 'CON_POSICIONES';
     }

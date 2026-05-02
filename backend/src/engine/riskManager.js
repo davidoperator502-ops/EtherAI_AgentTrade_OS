@@ -551,7 +551,9 @@ export {
   verifySLWithTicks,
   resetSLTracker,
   logBerserkerTelemetry,
-  stairLockCore
+  stairLockCore,
+  // Swarm Margin Shield
+  checkSwarmMarginExposure,
 };
 
 // 🧠 SMART FEE CALCULATOR v8.2 (INLINE - sin dependencias externas)
@@ -841,7 +843,6 @@ const SWARM_CONFIG = {
 // ━━ 1. SWARM: Verificar límite de posiciones ━━
 async function checkSwarmMaxPositions(redisClient) {
   try {
-    // Usar la key correcta: executor:open_trades
     const openTrades = await redisClient.smembers('executor:open_trades');
     const totalOpen = openTrades?.length || 0;
     if (totalOpen >= SWARM_CONFIG.MAX_CONCURRENT_TRADES) {
@@ -852,6 +853,59 @@ async function checkSwarmMaxPositions(redisClient) {
   } catch (e) {
     console.error(`[SWARM] Error: ${e.message}`);
     return { allowed: true, openCount: 0 };
+  }
+}
+
+// ━━ 1.5 SWARM: Verificar margen acumulado vs balance disponible (Bug Fix: Insufficient Balance 170131) ━━
+async function checkSwarmMarginExposure(redisClient, newTradeMarginUSD) {
+  try {
+    const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+    const prefix = (EXECUTOR_MODE === 'LIVE' || EXECUTOR_MODE === 'LIVE_SIMULATED') ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
+    const openTradesKey = `${prefix}:open_trades`;
+    const orderKeyPrefix = `${prefix}:order:`;
+
+    const openTrades = await redisClient.smembers(openTradesKey) || [];
+    let cumulativeMargin = 0;
+
+    for (const t of openTrades) {
+      try {
+        const trade = JSON.parse(t);
+        if (trade.executorMode !== EXECUTOR_MODE) continue;
+        const orderData = await redisClient.get(`${orderKeyPrefix}${trade.tradeId}`);
+        if (orderData) {
+          const order = JSON.parse(orderData);
+          const margin = parseFloat(order.marginUsed) || (parseFloat(order.positionSizeUSD) || 0) / (parseFloat(order.leverage) || 1);
+          cumulativeMargin += margin;
+        }
+      } catch (_) {}
+    }
+
+    cumulativeMargin += newTradeMarginUSD;
+
+    const balanceKey = EXECUTOR_MODE === 'LIVE' ? 'titanium:balance' : 'titanium:paper_balance';
+    const savedBalance = await redisClient.get(balanceKey);
+    const availableBalance = parseFloat(savedBalance) || parseFloat(process.env.VAULT_CAPITAL) || 100;
+
+    const MARGIN_SAFETY_RATIO = 0.80;
+    const maxAllowedMargin = availableBalance * MARGIN_SAFETY_RATIO;
+
+    if (cumulativeMargin > maxAllowedMargin) {
+      console.log(`[MARGIN-SHIELD] 🛑 Rechazada | Margen acumulado $${cumulativeMargin.toFixed(2)} > ${MARGIN_SAFETY_RATIO*100}% del balance $${availableBalance.toFixed(2)} (máx: $${maxAllowedMargin.toFixed(2)})`);
+      return {
+        allowed: false,
+        reason: 'MARGIN_EXPOSURE',
+        cumulativeMargin,
+        availableBalance,
+        maxAllowedMargin,
+        newTradeMargin: newTradeMarginUSD
+      };
+    }
+
+    console.log(`[MARGIN-SHIELD] ✅ Margen OK | Acumulado: $${cumulativeMargin.toFixed(2)} / Máx: $${maxAllowedMargin.toFixed(2)} | Balance: $${availableBalance.toFixed(2)}`);
+    return { allowed: true, cumulativeMargin, availableBalance, maxAllowedMargin };
+  } catch (e) {
+    console.error(`[MARGIN-SHIELD] Error: ${e.message}`);
+    return { allowed: true, cumulativeMargin: 0, availableBalance: 0, maxAllowedMargin: 0 };
   }
 }
 
@@ -1857,8 +1911,8 @@ async function processSignalDetected(message) {
       return;
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // 🔒 TITANIUM LEASH v10.10 — HARD LIMIT ABSOLUTO: MAX 3 OPERACIONES
+// ═══════════════════════════════════════════════════════════════════════
+// [LEY 7] TITANIUM LEASH v10.10 — HARD LIMIT ABSOLUTO: MAX 3 OPERACIONES
     // ═══════════════════════════════════════════════════════════════════════
     // ANTES de evaluar NINGUNA señal, consultar cuántas posiciones abiertas
     // existen. Si >= 3, abortar INMEDIATAMENTE. Sin excepciones.
@@ -1881,7 +1935,7 @@ async function processSignalDetected(message) {
       return;
     }
     
-    // 🛑 BLACKLIST BYBIT v7.2 - Filtrar símbolos inexistentes (raíz)
+    // [LEY 4] BLACKLIST BYBIT v7.2 — Capa 2: rechazo en RiskManager
     const DEAD_COINS = ['ZECUSDT', 'ZEC/USDT', 'PIXELUSDT', 'PIXEL/USDT', 'NEOUSDT', 'NEO/USDT', 'IOTAUSDT', 'IOTA/USDT', 'CRVUSDT', 'CRV/USDT', 'AXSUSDT', 'AXS/USDT'];
     const normalizedSymbol = (signal.symbol || '').replace('/', '').toUpperCase();
     if (DEAD_COINS.includes(normalizedSymbol) || DEAD_COINS.includes(signal.symbol)) {
