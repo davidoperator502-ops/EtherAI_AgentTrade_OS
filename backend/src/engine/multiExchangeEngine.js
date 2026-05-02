@@ -303,10 +303,10 @@ class MultiExchangeEngine {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // [LEY 4] BLACKLIST SHIELD v1.0 — Capa 3: rechazo final en ejecución
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    // v10.9: Added PEPE/SHIB variants (nomenclature conflicts with Bybit 1000-prefix tokens)
+    // [LEY 4] Blacklist Capa 3 (Execution Engine) — sincronizada con Analyst + RiskManager
     const BLACKLIST = [
-      'ZECUSDT', 'PIXELUSDT', 'NEOUSDT', 'IOTAUSDT',
-      'ZEC/USDT', 'PIXEL/USDT', 'NEO/USDT', 'IOTA/USDT',
+      'ZECUSDT', 'PIXELUSDT', 'NEOUSDT', 'IOTAUSDT', 'CRVUSDT', 'AXSUSDT',
+      'ZEC/USDT', 'PIXEL/USDT', 'NEO/USDT', 'IOTA/USDT', 'CRV/USDT', 'AXS/USDT',
       'PEPEUSDT', '1000PEPEUSDT', 'SHIBUSDT', '1000SHIBUSDT',
       'PEPE/USDT', '1000PEPE/USDT', 'SHIB/USDT', '1000SHIB/USDT'
     ];
