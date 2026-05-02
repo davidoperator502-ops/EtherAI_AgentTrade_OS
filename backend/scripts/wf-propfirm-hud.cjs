@@ -29,9 +29,9 @@ const CONFIG = {
     EXECUTOR_MODE: process.env.EXECUTOR_MODE || 'PAPER'
 };
 
-const REDIS_PREFIX = (CONFIG.EXECUTOR_MODE === 'LIVE' || CONFIG.EXECUTOR_MODE === 'LIVE_SIMULATED') 
-    ? `executor:${CONFIG.EXECUTOR_MODE.toLowerCase()}` 
-    : 'executor:paper';
+// [LEY 1] Mode detection — uses CONFIG.EXECUTOR_MODE for PropFirm dual-mode display
+const { MODE_PREFIX } = require('./get-mode-prefix');
+const REDIS_PREFIX = MODE_PREFIX;
 
 const OPEN_TRADES_SET = `${REDIS_PREFIX}:open_trades`;
 
