@@ -30,7 +30,7 @@ const CONFIG = {
 };
 
 // [LEY 1] Mode detection — uses CONFIG.EXECUTOR_MODE for PropFirm dual-mode display
-const { MODE_PREFIX } = require('./get-mode-prefix');
+const { MODE_PREFIX } = require('./get-mode-prefix.cjs');
 const REDIS_PREFIX = MODE_PREFIX;
 
 const OPEN_TRADES_SET = `${REDIS_PREFIX}:open_trades`;

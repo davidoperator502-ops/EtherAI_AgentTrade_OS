@@ -122,12 +122,12 @@ for (const file of scriptFiles) {
 check('No hardcoded executor:paper in scripts/', scriptViolations.length === 0,
   `${scriptViolations.length} violations found:\n    ${scriptViolations.join('\n    ')}`);
 
-// ━━ CHECK 3: get-mode-prefix.js exports correct pattern ━━
-console.log(`\n${BOLD}[CHECK 3] get-mode-prefix.js canonical pattern (LEY 1)${RESET}`);
-const modePrefixContent = getFileContent(path.join(SCRIPTS_DIR, 'get-mode-prefix.js'));
-check('get-mode-prefix.js exports EXECUTOR_MODE', modePrefixContent.includes('EXECUTOR_MODE'));
-check('get-mode-prefix.js exports MODE_PREFIX', modePrefixContent.includes('MODE_PREFIX'));
-check('get-mode-prefix.js uses .trim().toUpperCase()', modePrefixContent.includes('.trim()') && modePrefixContent.includes('.toUpperCase()'));
+// ━━ CHECK 3: get-mode-prefix.js/.cjs exports correct pattern ━━
+console.log(`\n${BOLD}[CHECK 3] get-mode-prefix canonical pattern (LEY 1)${RESET}`);
+const modePrefixContent = getFileContent(path.join(SCRIPTS_DIR, 'get-mode-prefix.cjs')) || getFileContent(path.join(SCRIPTS_DIR, 'get-mode-prefix.js'));
+check('get-mode-prefix exports EXECUTOR_MODE', modePrefixContent.includes('EXECUTOR_MODE'));
+check('get-mode-prefix exports MODE_PREFIX', modePrefixContent.includes('MODE_PREFIX'));
+check('get-mode-prefix uses .trim().toUpperCase()', modePrefixContent.includes('.trim()') && modePrefixContent.includes('.toUpperCase()'));
 
 // ━━ CHECK 4: Math.max used in analyst sector count (LEY 1) ━━
 console.log(`\n${BOLD}[CHECK 4] Math.max in analyst sector barrier (LEY 1)${RESET}`);

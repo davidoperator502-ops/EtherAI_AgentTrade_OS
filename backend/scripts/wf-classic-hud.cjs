@@ -50,7 +50,7 @@ async function fetchJSON(k, d) { try { const x = await redis.get(k); return x ? 
 process.on('uncaughtException', (e) => console.error('ERR:', e.message));
 
 // === GLOBAL MODE (LEY 1 — centralized via get-mode-prefix) ===
-const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix');
+const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix.cjs');
 
 // === DATA FETCHERS ===
 async function getSniper() {

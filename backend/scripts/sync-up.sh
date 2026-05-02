@@ -42,7 +42,7 @@ AGENTS=(
 SCRIPTS=(
   "scripts/omni-v7-redis-init.js"
   "scripts/omni-v7-atr-backfill.js"
-  "scripts/get-mode-prefix.js"
+  "scripts/get-mode-prefix.cjs"
   "ecosystem.config.cjs"
   ".env.local"
 )

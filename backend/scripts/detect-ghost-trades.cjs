@@ -25,7 +25,7 @@ const MODE = args.includes('--live') ? 'LIVE' : 'PAPER';
 const JSON_OUTPUT = args.includes('--json');
 const PURGE = args.includes('--purge');
 
-const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix');
+const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix.cjs');
 const PREFIX = MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';

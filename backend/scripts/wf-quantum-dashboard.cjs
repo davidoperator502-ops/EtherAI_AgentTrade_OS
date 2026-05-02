@@ -26,7 +26,7 @@ const C = {
 const BOX = { tl: '+', tm: '+', tr: '+', bl: '+', bm: '+', br: '+', v: '|', h: '-' };
 
 // === GLOBAL MODE (LEY 1 — centralized via get-mode-prefix) ===
-const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix');
+const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix.cjs');
 
 // === FORCE BAR ===
 const forceBar = (n) => { const f = Math.min(n, 10); return F.gold + '🟧'.repeat(Math.round(f/2)).padEnd(6) + F.gray + '⬜'.repeat(5-Math.round(f/2)) + F.reset; };
