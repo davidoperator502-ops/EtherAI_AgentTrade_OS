@@ -55,8 +55,8 @@ async function getCapitalData() {
     try {
         const cap = JSON.parse(await redis.get('capital:allocation') || '{}');
         const modeData = EXECUTOR_MODE === 'LIVE' ? cap.live : cap.paper;
-        return { doctrine: cap.doctrine || 'N/A', open: modeData?.openTrades || 0, max: 3, exposure: cap.totalExposure || 0, capital: cap.totalCapital || 10000 };
-    } catch { return { doctrine: 'N/A', open: 0, max: 3, exposure: 0, capital: 10000 }; }
+        return { doctrine: cap.doctrine || 'N/A', open: modeData?.openTrades || 0, max: 8, exposure: cap.totalExposure || 0, capital: cap.totalCapital || 10000 };
+    } catch { return { doctrine: 'N/A', open: 0, max: 8, exposure: 0, capital: 10000 }; }
 }
 async function getAudit() { try { return (await fetchJSON(MODE_PREFIX + ':resolved_trades_list', [])).slice(0,6).map(r=>({s:r.symbol||'---',r:r.signal||r.reason||'CLOSE',p:r.pnl||0,st:Number(r.pnl)>=0?'HIT':'MISS'})); } catch { return []; }}
 async function getSMC() {

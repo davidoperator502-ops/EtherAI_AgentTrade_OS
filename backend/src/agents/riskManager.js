@@ -311,15 +311,21 @@ function calculateTitaniumPositionSize(config) {
   const smartFeeRate = getSmartFeeRate(symbol, false); // assume taker
   const totalFriction = (smartFeeRate * 2) + TITANIUM_CONFIG.FIXED_SLIPPAGE;
 
-  // 4. Calcular riesgo adaptativo basado en HWM
+  // 4. Calcular riesgo adaptativo basado en HWM (con Fractional Kelly)
   const adaptiveRisk = calculateAdaptiveRisk(effectiveCapital, highWaterMark);
-  const riskUSD = effectiveCapital * adaptiveRisk;
+  const KELLY_FRACTION = parseFloat(process.env.KELLY_FRACTION) || 0.5;
+  const riskUSD = effectiveCapital * adaptiveRisk * KELLY_FRACTION;
 
   // 5. Size: RiskUSD / (SL_Distance + TotalFriction)
   const slPlusFriction = slDistance + totalFriction;
   if (slPlusFriction <= 0) return { error: 'Invalid SL distance', positionSizeUSD: 0 };
 
   let positionSizeUSD = riskUSD / slPlusFriction;
+
+  // 5b. [v10.15 OMEGA-ALPHA] Dual-Mode Margin Shield: cap at 80% of balance
+  const MAX_MARGIN_RATIO = 0.80;
+  const maxAllowed = effectiveCapital * MAX_MARGIN_RATIO * TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM;
+  positionSizeUSD = Math.min(positionSizeUSD, maxAllowed);
 
   // 6. VERIFICACIÓN CRÍTICA: ¿El margen cabe en el balance real?
   // Margen = positionSizeUSD / leverage; Balance debe cubrir margen + fricción
@@ -349,6 +355,7 @@ function calculateTitaniumPositionSize(config) {
     positionSizeUSD,
     riskUSD,
     adaptiveRisk,
+    kellyFraction: KELLY_FRACTION,
     slDistance,
     totalFriction,
     requiredLeverage: maxLeverage,
@@ -1549,9 +1556,17 @@ function getLeverageForSymbol(symbol) {
   return isFuture ? MAX_LEVERAGE : 1;
 }
 
-function calculatePositionSize(capital, price, distanceToSL, symbol) {
+// [v10.15 OMEGA-ALPHA] Fractional Kelly position sizing — volatility-adjusted
+function calculatePositionSize(capital, price, distanceToSL, symbol, atrValue = 0, avgATR14 = 0) {
   const leverage = getLeverageForSymbol(symbol);
-  const riskAmount = capital * RISK_PARAMS.maxRiskPerTrade;
+  const KELLY_FRACTION = parseFloat(process.env.KELLY_FRACTION) || 0.5;
+  const BASE_RISK_FACTOR = 0.08;
+  
+  const atrFactor = avgATR14 > 0 && atrValue > 0 
+    ? Math.max(0.5, Math.min(3.0, atrValue / avgATR14))
+    : 1.0;
+  
+  const riskAmount = capital * (BASE_RISK_FACTOR * (1 / atrFactor)) * KELLY_FRACTION;
   return (riskAmount * leverage) / (distanceToSL / price);
 }
 
@@ -1646,6 +1661,36 @@ async function calculateRiskLevels(signal) {
     target = price - (atr * tp_mult * strength);
   }
 
+  // ━━ [v10.15 OMEGA-ALPHA] FRACTIONAL KELLY POSITION SIZING ━━
+  const availableBalance = currentBalance > 0 ? currentBalance : TITANIUM_CONFIG.INITIAL_CAPITAL;
+  
+  let avgATR14 = atr;
+  try {
+    const avgATRFromRedis = await redis.get(`atr:avg14:${symbol}`);
+    if (avgATRFromRedis && parseFloat(avgATRFromRedis) > 0) {
+      avgATR14 = parseFloat(avgATRFromRedis);
+    }
+  } catch (_) {}
+  
+  const atrFactor = avgATR14 > 0 ? atr / avgATR14 : 1.0;
+  const atrFactorCapped = Math.max(0.5, Math.min(3.0, atrFactor));
+  
+  const BASE_RISK_CAPITAL_FACTOR = 0.08;
+  const KELLY_FRACTION = parseFloat(process.env.KELLY_FRACTION) || 0.5;
+  
+  let finalPositionSizeUSD = availableBalance * (BASE_RISK_CAPITAL_FACTOR * (1 / atrFactorCapped)) * KELLY_FRACTION;
+  
+  const MAX_POSITION_PCT = 0.80;
+  finalPositionSizeUSD = Math.min(finalPositionSizeUSD, availableBalance * MAX_POSITION_PCT);
+  finalPositionSizeUSD = Math.max(10, finalPositionSizeUSD);
+  
+  if (!process.env.KELLY_FRACTION) {
+    finalPositionSizeUSD = parseFloat(process.env.POSITION_SIZE_USD) || 50;
+  }
+  
+  const qty = finalPositionSizeUSD / (parseFloat(entry) > 0 ? parseFloat(entry) : 1);
+  const qtyRounded = parseFloat(qty.toFixed(6));
+
   const refined = {
     ...signal,
     direction: direction,
@@ -1657,7 +1702,13 @@ async function calculateRiskLevels(signal) {
     slDistance: Math.abs(price - stopLoss).toFixed(pricePrecision),
     tpDistance: Math.abs(target - price).toFixed(pricePrecision),
     volatilityRank: Math.round(strength * 100),
-    timestamp: Date.now()
+    timestamp: Date.now(),
+    positionSizeUSD: finalPositionSizeUSD,
+    qty: qtyRounded,
+    kellyFraction: KELLY_FRACTION,
+    atrFactor: parseFloat(atrFactorCapped.toFixed(3)),
+    availableBalance: parseFloat(availableBalance.toFixed(2)),
+    qtyCalculationInfo: `Kelly: $${availableBalance.toFixed(2)} * (0.08 / ${atrFactorCapped.toFixed(2)}) * ${KELLY_FRACTION} = $${finalPositionSizeUSD.toFixed(2)} | Qty = ${qtyRounded} coins`
   };
 
   await redis.set(`signal_entry:${symbol}`, refined.entry);

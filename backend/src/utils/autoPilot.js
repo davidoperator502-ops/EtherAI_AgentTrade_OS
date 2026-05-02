@@ -730,13 +730,14 @@ async function decideTier(symbol, currentPrice, confidence, fundBalance = null, 
         mode = global.fleetConfig.mode || 'Balanced';
     }
     
-    // ━━ OMNI-VOLATILITY v7.0 — MUNICIÓN PERFORANTE ━━
-    // Posición fija: $100 USD por trade (inyectado por ecosystem.config.cjs)
-    const POSITION_SIZE_USD = parseFloat(process.env.POSITION_SIZE_USD || '100');
+    // ━━ DOCTRINA MAESTRA — MUNICIÓN PERFORANTE ━━
+    // Posición fija inyectada por .env. Sin fallback peligroso.
+    const POSITION_SIZE_USD = parseFloat(process.env.POSITION_SIZE_USD);
+    if (isNaN(POSITION_SIZE_USD)) throw new Error('[AUTOPILOT] Falta configuración crítica: POSITION_SIZE_USD');
     let finalTierSize = POSITION_SIZE_USD;
 
     const state = global.shadowState || { bank: { balance: 100 }, positions: [] };
-    const maxPortfolioExposure = state.bank.balance * ((Number(process.env.MAX_PORTFOLIO_EXPOSURE_PERCENT) || 10) / 100);
+    const maxPortfolioExposure = state.bank.balance * ((Number(process.env.MAX_PORTFOLIO_EXPOSURE_PERCENT) || 100) / 100);
     const currentExposure = (state.positions || []).reduce((sum, p) => sum + (p.usdMargin || 0), 0);
 
     if (currentExposure + finalTierSize > maxPortfolioExposure) {

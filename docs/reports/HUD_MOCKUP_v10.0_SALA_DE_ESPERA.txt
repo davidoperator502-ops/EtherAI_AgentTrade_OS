@@ -1,0 +1,211 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                    ETHERAI QUANTUM v10.0 COMBAT HUD                            ║
+║              2026-04-29 12:34:56 | 🔴 LIVE-FIRE | BERLÍN FRANKFURT             ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+────────────────────────────────────────────────────────────────────────────────
+
+  🏹 SETUP SNIPER (SMC) | 3 trades
+┌──────────┬─────────┬──────────┬──────────┬──────────┬──────────┬──────────┐
+│ ACTIVO   │ SIGNAL  │ DIRECCIÓN│ ENTRY    │ TP       │ SL       │ ETA      │
+├──────────┼─────────┼──────────┼──────────┼──────────┼──────────┼──────────┤
+│ BTC      │ ⚡ FVG  │ ▲ LONG   │ $94,250  │ $96,850  │ $92,100  │ 1m        │
+│ ETH      │ 🧱 OB   │ ▼ SHORT  │ $3,680   │ $3,420   │ $3,950   │ 2m       │
+│ SOL      │ ⚡ FVG  │ ▲ LONG   │ $142.50  │ $156.30  │ $128.70  │ 45s       │
+└──────────┴─────────┴──────────┴──────────┴──────────┴──────────┴──────────┘
+
+  ⏳ SALA DE ESPERA TÁCTICA (PENDING ENTRIES) | 4 francotiradores preparados
+┌────────┬────────┬──────────────────┬──────────────────┬──────────────────┬──────────────────┬────────────┬──────────┐
+│ ACTIVO │ LADO   │ PRECIO ENTRADA   │ TARGET           │ STOP LOSS        │ QTY ($20)        │ DISTANCIA %│ EDAD     │
+├────────┼────────┼──────────────────┼──────────────────┼──────────────────┼──────────────────┼────────────┼──────────┤
+│ XRP    │ ▲ BUY  │ $1.3700          │ ↑$1.4290         │ ↓$1.2480         │ 14.6090 coins    │ 0.12%      │ 2m       │
+│ LINK   │ ▼ SELL │ $18.420          │ ↑$16.890         │ ↓$20.150         │ 1.0858 coins     │ 0.38%      │ 5m       │
+│ AVAX   │ ▲ BUY  │ $48.650          │ ↑$53.280         │ ↓$43.920         │ 0.4112 coins     │ 0.89%      │ 8m       │
+│ ATOM   │ ▼ SELL │ $12.480          │ ↑$11.240         │ ↓$13.620         │ 1.6026 coins     │ 1.45%      │ 12m      │
+└────────┴────────┴──────────────────┴──────────────────┴──────────────────┴──────────────────┴────────────┴──────────┘
+
+  ⚖️ AUDITORÍA (RESOLVED) | 24 trades
+┌──────────┬──────────┬──────────┬────────┬────────┐
+│ ACTIVO   │ RESULT   │ PNL      │ STATUS │ WIN%   │
+├──────────┼──────────┼──────────┼────────┼────────┤
+│ BTC      │ TP       │ +$187.25 │ ✅     │ 87%    │
+│ ETH      │ SL       │ -$45.10  │ ❌     │ 87%    │
+│ SOL      │ TP       │ +$62.80  │ ✅     │ 87%    │
+│ XRP      │ TP       │ +$23.40  │ ✅     │ 87%    │
+│ LINK     │ SL       │ -$12.50  │ ❌     │ 87%    │
+└──────────┴──────────┴──────────┴────────┴────────┘
+
+  ⚔️ POSICIONES ACTIVAS (EN COMBATE) | 2 vivas  [COL/EST]
+┌──────────────┬──────────────┬──────────────────────────────────┬────────────┬───────────────────┬──────────┐
+│ ACTIVO/ID    │ LADO         │ ENTRADA (PRECIO - HORA - EDAD)   │ ACTUAL     │ TP / SL           │ PNL %    │
+├──────────────┼──────────────┼──────────────────────────────────┼────────────┼───────────────────┼──────────┤
+│ BTC/P        │ ▲ LONG       │ $94,100 @ 09:47:23 [2h 15m]      │ $94,850    │ ↑$97,400 / ↓$91,9│ +0.80%   │
+│ ETH/L        │ ▼ SHORT      │ $3,720 @ 11:23:15 [58m]          │ $3,650     │ ↑$3,280 / ↓$4,050│ +1.90%   │
+└──────────────┴──────────────┴──────────────────────────────────┴────────────┴───────────────────┴──────────┘
+
+  🎯 RADAR DE PRÓXIMOS OBJETIVOS (ACECHO) | Top 5 🔥
+┌────────────┬────────────────────────┬──────────────────┬──────────┬──────────────────┐
+│ SÍMBOLO    │ RÉGIMEN (ORACLE)       │ CONFIANZA        │ VOL (ATR)│ STATUS           │
+├────────────┼────────────────────────┼──────────────────┼──────────┼──────────────────┤
+│ BTC        │ 📈 BULLISH             │ █████ 94%        │ 2.8%     │ 🔥 APUNTANDO     │
+│ SOL        │ ⚠️ HIGH_VOLATILITY     │ ████░ 82%        │ 4.1%     │ ⚡ ACERCANDO     │
+│ MATIC      │ 😴 LOW_VOL_RANGE       │ ███░░ 68%        │ 0.9%     │ 👁️ OBSERVANDO   │
+│ LINK       │ 📉 BEARISH             │ ██░░░ 45%        │ 1.5%     │ 💤 DORMIDO       │
+│ AVAX       │ 📉 BEARISH             │ ██░░░ 38%        │ 2.1%     │ 💤 DORMIDO       │
+└────────────┴────────────────────────┴──────────────────┴──────────┴──────────────────┘
+
+────────────────────────────────────────────────────────────────────────────────
+  Refresco: 3s | Redis: 127.0.0.1:6379 | CPU: 2.4 | Engine: wf-classic-hud.cjs | Status: ONLINE
+  BERS: ON | Doctrine: TITANIUM_V3.0 | Trades: 2/5 | Resolved: 24 | PnL: +$284.15
+────────────────────────────────────────────────────────────────────────────────
+
+════════════════════════════════════════════════════════════════════════════════
+                          ⏳ EXPLICACIÓN DE LA NUEVA TABLA ⏳
+════════════════════════════════════════════════════════════════════════════════
+
+TABLA: "SALA DE ESPERA TÁCTICA (PENDING ENTRIES)" — Los 10 Francotiradores
+
+Esta es la tabla que añadimos en v10.0. Muestra todos los setups que el RiskManager
+ha calculado y cachéado en Redis (clave: titanium:pending_setups), pero que AÚN
+no se han ejecutado porque el precio no ha tocado el entry price.
+
+COLUMNAS EXPLICADAS:
+
+1. ACTIVO
+   - Símbolo de trading: BTC, XRP, LINK, AVAX, ATOM, etc.
+   - Es la KEY en el hash Redis
+
+2. LADO (BUY/SELL)
+   - ▲ BUY  (en verde) = orden de compra esperando bajar
+   - ▼ SELL (en rojo)  = orden de venta esperando subir
+
+3. PRECIO ENTRADA
+   - El precio exacto donde el Executor disparará la orden
+   - Cachéado desde riskManager.js línea 2059
+   - Ej: XRP espera a $1.37 para comprar
+
+4. TARGET
+   - Precio objetivo (TP) calculado por ATR * 3
+   - En verde (ganancia esperada)
+   - Ej: Si compra a $1.37, cierra en $1.429 (+5.8%)
+
+5. STOP LOSS
+   - SL calculado por ATR * 1.5
+   - En rojo (riesgo máximo permitido)
+   - Ej: Si compra a $1.37, corta en $1.248 (-8.9%)
+
+6. QTY ($20)
+   - Cantidad de monedas a comprar/vender
+   - Siempre basado en $20 USD de capital por trade
+   - Fórmula: qty = 20 / entry_price
+   - Ej: XRP a $1.37 → 14.6090 monedas
+
+7. DISTANCIA %
+   - Porcentaje que el precio ACTUAL está del entry price
+   - VERDE (< 0.1%)  = MUY CERCA → disparo inminente
+   - AMARILLO (0.1-1%) = CERCA → se espera el disparo en minutos
+   - ROJO (> 1%)    = LEJOS → falta tiempo/movimiento
+   
+   FÓRMULA:
+   - Para LONG:  distancia = ((entry - current) / current) * 100
+   - Para SHORT: distancia = ((current - entry) / entry) * 100
+   
+   Ej: XRP actual $1.3696, entry $1.37, distancia 0.12% (muy muy cerca)
+
+8. EDAD
+   - Cuánto tiempo lleva el setup en espera
+   - Ej: "2m" = 2 minutos esperando que baje 1 céntimo
+   - Si > 1 hora → automáticamente eliminado (limpieza de caché)
+
+════════════════════════════════════════════════════════════════════════════════
+                             FLUJO DE OPERACIÓN v10.0
+════════════════════════════════════════════════════════════════════════════════
+
+1️⃣ ANÁLISIS (Analyst Agent)
+   └─> "Si BTC baja de $94.100, hay OB bullish"
+
+2️⃣ RIESGO (RiskManager)
+   ├─> Calcula: Entry=$94.100, TP=$97.400, SL=$91.900, Qty=0.2125 coins
+   ├─> Publica: RISK_DECISION (para Executor)
+   └─> CACHEA: titanium:pending_setups{'BTCUSDT': {...}}  ← NUEVA LÍNEA
+
+3️⃣ VISIBILIDAD (CEO/Trader)
+   ├─> Abre: wf-classic-hud.cjs
+   ├─> Lee: titanium:pending_setups de Redis
+   └─> VE: "🎯 BTC en espera a $94.100, distancia 0.05%, edad 3m"
+
+4️⃣ EJECUCIÓN (Executor Agent)
+   ├─> Recibe: RISK_DECISION
+   └─> Si precio toca $94.100 → compra 0.2125 BTC
+
+5️⃣ LIMPIEZA (RiskManager Cleanup Loop)
+   ├─> Cada 30s: cleanExpiredPendingSetups()
+   ├─> Si setup > 1 hora → hdel('titanium:pending_setups', 'BTCUSDT')
+   └─> Cuando se ejecuta (registerPosition) → hdel automático
+
+════════════════════════════════════════════════════════════════════════════════
+                              VENTAJAS PARA EL CEO
+════════════════════════════════════════════════════════════════════════════════
+
+✅ TRANSPARENCIA TOTAL
+   - Ya no preguntarás "¿qué está haciendo el bot?"
+   - Ves exactamente qué 10 francotiradores están preparados
+
+✅ CONFIANZA EN EL SISTEMA
+   - Si ves BTC a 0.05% de distancia, sabes que el disparo ocurrirá en SEGUNDOS
+   - No es magia negra, es un caché Redis simple y auditable
+
+✅ PREDICCIÓN TÁCTICA
+   - Abres TradingView, ves BTC en $94.100
+   - Miras el HUD: "XRP espera en $1.3700, distancia 0.12%"
+   - SABES que el bot está a punto de disponer en MINUTOS
+
+✅ DEBUGGING RÁPIDO
+   - Si algo no se ejecuta: mira la tabla PENDING → está esperando el precio?
+   - Si desaparece rápido: se ejecutó o se canceló por lógica SWARM
+
+✅ INTEGRACIÓN CON EL WORKFLOW
+   - El HUD que YA TENÍAS (wf-classic-hud.cjs) ahora es más poderoso
+   - No necesitas dashboard nuevo, solo una línea de código por tabla
+
+════════════════════════════════════════════════════════════════════════════════
+                              DEPLOYMENT FRANKFURT
+════════════════════════════════════════════════════════════════════════════════
+
+1. Upload archivos modificados a Frankfurt:
+   ├─ backend/src/engine/riskManager.js (cacheo + limpieza)
+   └─ backend/scripts/wf-classic-hud.cjs (nuevas funciones + tabla)
+
+2. Restart procesos:
+   └─ pm2 restart EtherAI-RiskManager
+
+3. Verificar en terminal Frankfurt:
+   ssh ubuntu@158.180.47.254
+   cd /home/davicho/EtherAI_AgentTrade_OS/backend
+   node scripts/wf-classic-hud.cjs
+
+4. Esperado en pantalla (cada 3 segundos):
+   ├─ Tabla SNIPER (actualizaciones vivas de órdenes en ejecución)
+   ├─ Tabla ⏳ SALA DE ESPERA ← NUEVA (10 setups máx, ordenados por cercanía)
+   ├─ Tabla AUDITORÍA (trades cerramos)
+   └─ Tabla POSICIONES ACTIVAS (PnL en vivo)
+
+════════════════════════════════════════════════════════════════════════════════
+                              MONITOREO EN VIVO
+════════════════════════════════════════════════════════════════════════════════
+
+COMANDO: Verificar contenido de Redis en tiempo real
+
+  redis-cli
+  > HGETALL titanium:pending_setups
+  
+  1) "BTCUSDT"
+  2) "{\"symbol\":\"BTCUSDT\",\"direction\":\"buy\",\"entry\":94100,...}"
+  3) "XRPUSDT"
+  4) "{\"symbol\":\"XRPUSDT\",\"direction\":\"buy\",\"entry\":1.37,...}"
+
+COMANDO: Ver edad de setups
+
+  > TTL titanium:pending_setups
+  (integer) 3580   ← 59min 40s hasta expiración automática
+
+════════════════════════════════════════════════════════════════════════════════

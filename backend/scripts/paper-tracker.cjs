@@ -26,7 +26,7 @@ const QUARANTINE_HOURS = 72;
 const SLIPPAGE_PERCENT = 0.001; // 0.1% simulated slippage
 
 let sessionStartTime = null;
-let initialBalance = 10000; // USD virtual
+let initialBalance = 1000; // USD virtual
 
 function getRedisData(command) {
     return new Promise((resolve) => {

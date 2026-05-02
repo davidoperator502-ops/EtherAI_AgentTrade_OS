@@ -1,0 +1,252 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║          v10.0 - COLUMNA "DISTANCIA %" EXPLICADA A DETALLE                    ║
+║   ¿A qué porcentaje exacto está el precio actual del entry price?              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+════════════════════════════════════════════════════════════════════════════════
+                           LA PREGUNTA DEL CEO
+════════════════════════════════════════════════════════════════════════════════
+
+"¿A qué porcentaje exacto (%) está el precio actual de tocar la zona de entrada?"
+
+RESPUESTA: Eso es exactamente lo que muestra la columna "DISTANCIA %" en 
+la nueva tabla SALA DE ESPERA TÁCTICA.
+
+════════════════════════════════════════════════════════════════════════════════
+                         DEFINICIÓN MATEMÁTICA
+════════════════════════════════════════════════════════════════════════════════
+
+Para ÓRDENES LONG (BUY):
+━━━━━━━━━━━━━━━━━━━━━
+Cuando el bot está esperando COMPRAR a un precio, necesita que EL PRECIO BAJE.
+
+  distancia_percent = ((entry_price - current_price) / current_price) * 100
+
+Interpretación:
+  • distancia_percent > 0  = El precio está ARRIBA del entry (esperando bajar)
+  • distancia_percent = 0  = El precio TOCA el entry (¡DISPARO!)
+  • distancia_percent < 0  = El precio pasó el entry (entrada perdida)
+
+Ejemplo 1: XRP
+  ├─ Entry: $1.3700
+  ├─ Current: $1.3696
+  ├─ Diferencia: 1.3700 - 1.3696 = $0.0004
+  ├─ distancia_percent = (0.0004 / 1.3696) * 100 = 0.029%
+  └─ RESULTADO: 0.03% (MUY CERCA - DISPARO INMINENTE EN SEGUNDOS)
+
+Ejemplo 2: LINK
+  ├─ Entry: $18.420
+  ├─ Current: $18.580
+  ├─ Diferencia: 18.420 - 18.580 = -$0.160 (NEGATIVA = pasó el entry)
+  ├─ distancia_percent = (-0.160 / 18.580) * 100 = -0.86%
+  └─ RESULTADO: -0.86% (ENTRADA PERDIDA - PERO SETUP SIGUE EN CACHÉ)
+
+Ejemplo 3: BTC
+  ├─ Entry: $94,100
+  ├─ Current: $94,850
+  ├─ Diferencia: 94,100 - 94,850 = -$750
+  ├─ distancia_percent = (-750 / 94,850) * 100 = -0.79%
+  └─ RESULTADO: -0.79% (Ya pasó, pero Executor aún intentará si baja otra vez)
+
+
+Para ÓRDENES SHORT (SELL):
+━━━━━━━━━━━━━━━━━━━━━━
+Cuando el bot está esperando VENDER a un precio, necesita que EL PRECIO SUBA.
+
+  distancia_percent = ((current_price - entry_price) / entry_price) * 100
+
+Interpretación:
+  • distancia_percent > 0  = El precio está ARRIBA del entry (esperando subir)
+  • distancia_percent = 0  = El precio TOCA el entry (¡DISPARO!)
+  • distancia_percent < 0  = El precio pasó el entry (entrada perdida)
+
+Ejemplo: LINK SHORT
+  ├─ Entry: $18.420
+  ├─ Current: $18.320
+  ├─ Diferencia: 18.320 - 18.420 = -$0.100
+  ├─ distancia_percent = (-0.100 / 18.420) * 100 = -0.54%
+  └─ RESULTADO: -0.54% (Ya pasó el entry, precio bajó más de la cuenta)
+
+════════════════════════════════════════════════════════════════════════════════
+                              IMPLEMENTACIÓN
+════════════════════════════════════════════════════════════════════════════════
+
+En getPendingSetups() del HUD (wf-classic-hud.cjs, línea ~262):
+
+  // Calcular distancia al precio de entrada
+  let distancePercent = 0;
+  if (entryPrice > 0 && currentPrice > 0) {
+    const isLong = setup.direction === 'buy' || setup.direction === 'LONG';
+    if (isLong) {
+      // Para compra: distancia = cuánto falta para bajar al precio de entrada
+      distancePercent = ((entryPrice - currentPrice) / currentPrice) * 100;
+    } else {
+      // Para venta: distancia = cuánto falta para subir al precio de entrada
+      distancePercent = ((currentPrice - entryPrice) / entryPrice) * 100;
+    }
+  }
+
+  // Color de distancia: rojo si muy alejado, amarillo si cerca, verde si MUY cerca
+  let distanceColor;
+  if (distancePercent > 1.0) {
+    distanceColor = C.r(distancePercent.toFixed(2) + '%');  // ROJO (lejano)
+  } else if (distancePercent > 0.1) {
+    distanceColor = C.y(distancePercent.toFixed(2) + '%');  // AMARILLO (cerca)
+  } else if (distancePercent > 0) {
+    distanceColor = C.gr(distancePercent.toFixed(2) + '%'); // VERDE (MUY cerca)
+  } else {
+    // Negativo = entrada pasada
+    distanceColor = C.gy(distancePercent.toFixed(2) + '%'); // GRIS (perdida)
+  }
+
+════════════════════════════════════════════════════════════════════════════════
+                         ESCALA DE COLORES EN EL HUD
+════════════════════════════════════════════════════════════════════════════════
+
+PARA LONG:
+  ┌─────────────────────────────────────────────────────────────────┐
+  │ DISTANCIA %  │ COLOR    │ SIGNIFICADO                           │
+  ├─────────────────────────────────────────────────────────────────┤
+  │ > 1.00%      │ 🔴 ROJO  │ Muy lejos. Entry price a > 1% arriba │
+  │              │          │ Necesitará caida significativa        │
+  │ 0.50-1.00%   │ 🟡 ORO   │ Lejos. Entry a ~0.5-1% arriba        │
+  │              │          │ Caida moderada esperada              │
+  │ 0.10-0.50%   │ 🟡 AMARİ │ Cerca. Entry a ~0.1-0.5% arriba      │
+  │              │          │ Poca caida falta → Disparo pronto    │
+  │ 0.01-0.10%   │ 🟢 VERDE │ MUY CERCA. Entry a <0.1% arriba      │
+  │              │          │ Disparo INMINENTE (minutos)          │
+  │ ≈ 0.00%      │ ⚪ BLANCO │ TOCA ENTRY. ¡DISPARO AHORA!         │
+  │ < 0.00%      │ ⚫ GRIS   │ Entrada pasada. Precio bajó el entry │
+  │              │          │ Setup aún en caché pero entrada-lost │
+  └─────────────────────────────────────────────────────────────────┘
+
+PARA SHORT:
+  ┌─────────────────────────────────────────────────────────────────┐
+  │ DISTANCIA %  │ COLOR    │ SIGNIFICADO                           │
+  ├─────────────────────────────────────────────────────────────────┤
+  │ > 1.00%      │ 🔴 ROJO  │ Muy lejos. Entry price a > 1% abajo  │
+  │              │          │ Necesitará subida significativa       │
+  │ 0.50-1.00%   │ 🟡 ORO   │ Lejos. Entry a ~0.5-1% abajo        │
+  │              │          │ Subida moderada esperada             │
+  │ 0.10-0.50%   │ 🟡 AMARÍ │ Cerca. Entry a ~0.1-0.5% abajo      │
+  │              │          │ Poca subida falta → Disparo pronto   │
+  │ 0.01-0.10%   │ 🟢 VERDE │ MUY CERCA. Entry a <0.1% abajo      │
+  │              │          │ Disparo INMINENTE (minutos)          │
+  │ ≈ 0.00%      │ ⚪ BLANCO │ TOCA ENTRY. ¡DISPARO AHORA!         │
+  │ < 0.00%      │ ⚫ GRIS   │ Entrada pasada. Precio subió entrada │
+  │              │          │ Setup aún en caché pero entrada-lost │
+  └─────────────────────────────────────────────────────────────────┘
+
+════════════════════════════════════════════════════════════════════════════════
+                        COMPORTAMIENTO EN VIVO (EJEMPLO)
+════════════════════════════════════════════════════════════════════════════════
+
+ESCENARIO: XRP BUY a $1.3700, Current $1.3750
+
+  Timestamp  │ Current │ Distance % │ Color   │ Estado / Acción
+  ───────────┼─────────┼────────────┼─────────┼────────────────────────
+  12:34:00   │ $1.3750 │ -0.37%     │ GRIS    │ Entrada pasada, precio arriba
+  12:34:15   │ $1.3740 │ +0.07%     │ VERDE   │ ¡MUY CERCA! Disparo en 10-30s
+  12:34:20   │ $1.3710 │ +0.07%     │ VERDE   │ ¡MUY CERCA! Esperando bajar 1 céntimo
+  12:34:25   │ $1.3700 │ +0.00%     │ BLANCO  │ ¡¡¡TOCA ENTRY!!! Executor compra
+  [Setup desaparece de SALA DE ESPERA]
+  12:34:26   │ $1.3699 │ ---        │ ---     │ Posición OPEN → pasa a POSICIONES ACTIVAS
+
+
+ESCENARIO: BTC SHORT a $94,100, Current $93,500
+
+  Timestamp  │ Current │ Distance % │ Color   │ Estado / Acción
+  ───────────┼─────────┼────────────┼─────────┼─────────────────────────
+  12:35:00   │ $93,500 │ -0.64%     │ GRIS    │ Entrada pasada, precio bajó
+  12:35:30   │ $93,800 │ -0.32%     │ GRIS    │ Subiendo lentamente
+  12:36:00   │ $94,000 │ +0.11%     │ AMARILLO│ Cerca del entry, subiendo
+  12:36:30   │ $94,090 │ +0.01%     │ VERDE   │ ¡¡MUY CERCA!! Falta $10 para tocar
+  12:36:45   │ $94,100 │ +0.00%     │ BLANCO  │ ¡¡¡TOCA ENTRY!!! Executor vende
+  [Setup desaparece de SALA DE ESPERA]
+  12:36:46   │ $94,101 │ ---        │ ---     │ Posición OPEN → pasa a POSICIONES ACTIVAS
+
+
+════════════════════════════════════════════════════════════════════════════════
+                            CASOS ESPECIALES
+════════════════════════════════════════════════════════════════════════════════
+
+CASO 1: Entrada pasada pero sigue en caché (entrada-lost)
+  ├─ Setup: BTC LONG a $94,100
+  ├─ Current: $94,500 (subió)
+  ├─ Distance: -0.43%
+  ├─ Color: GRIS
+  ├─ Acción: Setup sigue en caché, Executor NO intentará entrar
+  └─ Expira: Automáticamente en 1 hora
+
+CASO 2: Gap overnight
+  ├─ Setup cached: XRP LONG a $1.37
+  ├─ Overnight gap: $1.37 → $1.45 (subió 5.8%)
+  ├─ Current: $1.4501
+  ├─ Distance: -5.8%
+  ├─ Color: GRIS (muy NEGATIVO)
+  ├─ Acción: Entrada COMPLETAMENTE perdida
+  └─ Nota: Setup sigue en HUD hasta expiración, pero Executor no entra
+
+CASO 3: Pump-and-dump (toca entry 3 veces)
+  ├─ Setup: LINK SHORT a $18.42
+  ├─ 12:00:00 → Toca, Executor falla por volatilidad
+  ├─ 12:10:00 → Toca again, Executor ejecuta ✅
+  ├─ Setup desaparece de caché
+  └─ Posición ABIERTA en HUD
+
+CASO 4: Volatilidad extrema, nunca toca
+  ├─ Setup: DOGE SHORT a $0.0892
+  ├─ Price: oscila entre $0.0894 - $0.0880
+  ├─ Entry $0.0892: NUNCA se alcanza exactamente
+  ├─ Cada 3s: Distance recalculado (sigue mostrando en HUD)
+  ├─ Después 1 hora: Automáticamente limpiado
+  └─ Nota: Executor intentó múltiples veces pero falló por slippage
+
+════════════════════════════════════════════════════════════════════════════════
+                         INTEGRACIÓN CON LA TABLA PRINCIPAL
+════════════════════════════════════════════════════════════════════════════════
+
+En el HUD cada fila muestra:
+
+┌──────┬────────┬──────────────┬──────────┬──────────┬──────┬───────┬────────┐
+│ACTIVO│ LADO   │PRECIO ENTRADA│ TARGET   │STOP LOSS │  QTY │DISTANCIA%│ EDAD  │
+├──────┼────────┼──────────────┼──────────┼──────────┼──────┼───────┼────────┤
+│ XRP  │ ▲ BUY  │    $1.3700   │ $1.4290  │ $1.2480  │14.609│ 0.03% │  2m   │
+│      │        │              │          │          │      │  ↑    │        │
+│      │        │              │          │          │      │  │    │        │
+│      │        │              │          │          │      │  └──── VERDE: MUY CERCA
+└──────┴────────┴──────────────┴──────────┴──────────┴──────┴───────┴────────┘
+
+CEO ENTIENDE INSTANTÁNEAMENTE:
+  "XRP está esperando bajar 0.03 centavos ($0.00003) de $1.3700 para entrar.
+   Distancia: 0.03% = prácticamente tocando. Disparo en SEGUNDOS."
+
+════════════════════════════════════════════════════════════════════════════════
+                              MONITOREO EN VIVO
+════════════════════════════════════════════════════════════════════════════════
+
+MIENTRAS VES EL HUD CADA 3 SEGUNDOS:
+
+  Si ves:
+  ├─ VERDE (< 0.1%)  → Espera 1-2m más. Pasa por el precio.
+  ├─ AMARILLO (0.1-1%) → Espera 5-10m más. Eventual ejecución.
+  └─ ROJO (> 1%)     → Espera 20m+ o que baje significativamente.
+
+  Si el porcentaje BAJA:
+  ├─ 0.50% → 0.40% → 0.20% → 0.05% = Acercándose al precio → MUY PRONTO
+  └─ En ese momento → Si toca 0.00% → ¡EJECUTA!
+
+  Si el porcentaje SUBE o SE HACE NEGATIVO:
+  ├─ 0.50% → 0.75% → 1.20% = Alejándose del precio → Setup perdido
+  └─ Setup sigue en caché pero entrada prácticamente imposible
+
+════════════════════════════════════════════════════════════════════════════════
+
+✅ DISTANCIA % ESTÁ 100% IMPLEMENTADA EN LA FUNCIÓN getPendingSetups()
+✅ COLORES CODIFICADOS: ROJO/AMARILLO/VERDE SEGÚN PROXIMIDAD
+✅ ACTUALIZA EN VIVO CADA 3 SEGUNDOS DEL HUD
+
+Ahora el CEO tiene VISIBILIDAD TOTAL de qué tan cerca está cada franco-
+tirador del momento de disparo.
+
+════════════════════════════════════════════════════════════════════════════════

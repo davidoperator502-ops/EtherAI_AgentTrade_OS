@@ -19,6 +19,7 @@
 
 import ccxt from 'ccxt';
 import Redis from 'ioredis';
+import { calculateDynamicLeverage } from './leverageEngine.js'; // [v10.15 OMEGA-ALPHA]
 
 // ═══════════════════════════════════════════════════════════════════════════
 // CONFIGURACIÓN DE EXCHANGE
@@ -299,7 +300,7 @@ class MultiExchangeEngine {
    * @param {number} takeProfit - Precio de take profit (opcional)
    * @returns {Promise<Object>} Resultado de la orden
    */
-  async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null) {
+  async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null, atrValue = 0, avgATR14 = 0) {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // [LEY 4] BLACKLIST SHIELD v1.0 — Capa 3: rechazo final en ejecución
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -366,9 +367,15 @@ class MultiExchangeEngine {
         await this.muscle.loadMarkets();
       }
 
-      // Set leverage dynamically (required by Bybit before order)
-      const leverage = parseInt(process.env.MAX_LEVERAGE);
-      if (isNaN(leverage)) throw new Error('[MULTI-EX ENGINE] Falta configuración crítica: MAX_LEVERAGE');
+      // [v10.15 OMEGA-ALPHA] Set leverage dynamically (required by Bybit before order)
+      // Uses Leverage Regime Engine: 10x low vol, 6x elevated, 3x extreme
+      const maxLeverage = parseInt(process.env.MAX_LEVERAGE) || 10;
+      let dynamicLeverage = maxLeverage;
+      if (atrValue > 0 && avgATR14 > 0) {
+        dynamicLeverage = calculateDynamicLeverage(atrValue, avgATR14);
+        console.log(`[MULTI-EX ENGINE] 📐 Dynamic Leverage: ${dynamicLeverage}x | ATR: ${atrValue.toFixed(6)} | Avg14: ${avgATR14.toFixed(6)} | Symbol: ${normalizedSymbol}`);
+      }
+      const leverage = Math.min(dynamicLeverage, maxLeverage);
       try {
         await this.muscle.setLeverage(leverage, normalizedSymbol);
       } catch (leErr) {

@@ -337,15 +337,21 @@ function calculateTitaniumPositionSize(config) {
   const smartFeeRate = getSmartFeeRate(symbol, false); // assume taker
   const totalFriction = (smartFeeRate * 2) + TITANIUM_CONFIG.FIXED_SLIPPAGE;
 
-  // 4. Calcular riesgo adaptativo basado en HWM
+  // 4. Calcular riesgo adaptativo basado en HWM (con Fractional Kelly)
   const adaptiveRisk = calculateAdaptiveRisk(effectiveCapital, highWaterMark);
-  const riskUSD = effectiveCapital * adaptiveRisk;
+  const KELLY_FRACTION = parseFloat(process.env.KELLY_FRACTION) || 0.5;
+  const riskUSD = effectiveCapital * adaptiveRisk * KELLY_FRACTION;
 
   // 5. Size: RiskUSD / (SL_Distance + TotalFriction)
   const slPlusFriction = slDistance + totalFriction;
   if (slPlusFriction <= 0) return { error: 'Invalid SL distance', positionSizeUSD: 0 };
 
   let positionSizeUSD = riskUSD / slPlusFriction;
+
+  // 5b. [v10.15 OMEGA-ALPHA] Dual-Mode Margin Shield: cap at 80% of balance
+  const MAX_MARGIN_RATIO = 0.80;
+  const maxAllowed = effectiveCapital * MAX_MARGIN_RATIO * TITANIUM_CONFIG.MAX_LEVERAGE_TITANIUM;
+  positionSizeUSD = Math.min(positionSizeUSD, maxAllowed);
 
   // 6. VERIFICACIÓN CRÍTICA: ¿El margen cabe en el balance real?
   // Margen = positionSizeUSD / leverage; Balance debe cubrir margen + fricción
@@ -372,6 +378,7 @@ function calculateTitaniumPositionSize(config) {
     positionSizeUSD,
     riskUSD,
     adaptiveRisk,
+    kellyFraction: KELLY_FRACTION,
     slDistance,
     totalFriction,
     requiredLeverage: maxLeverage,
@@ -1567,14 +1574,27 @@ async function saveTradeReceipt(position, exitPrice, reason) {
   }
 }
 
+// [v10.15 OMEGA-ALPHA] Leverage now dynamic — leverageEngine.js used in multiExchangeEngine.js
+// MAX_LEVERAGE is the ceiling (10x); actual leverage computed per-symbol at execution time
+
 function getLeverageForSymbol(symbol) {
   const isFuture = COMMODITY_FUTURES.some(c => symbol.includes(c));
   return isFuture ? MAX_LEVERAGE : 1;
 }
 
-function calculatePositionSize(capital, price, distanceToSL, symbol) {
+// [v10.15 OMEGA-ALPHA] Fractional Kelly position sizing — volatility-adjusted
+// Replaces fixed risk% with Kelly-based adaptive sizing
+function calculatePositionSize(capital, price, distanceToSL, symbol, atrValue = 0, avgATR14 = 0) {
   const leverage = getLeverageForSymbol(symbol);
-  const riskAmount = capital * RISK_PARAMS.maxRiskPerTrade;
+  const KELLY_FRACTION = parseFloat(process.env.KELLY_FRACTION) || 0.5;
+  const BASE_RISK_FACTOR = 0.08;
+  
+  // ATR factor adjusts position size down in high volatility
+  const atrFactor = avgATR14 > 0 && atrValue > 0 
+    ? Math.max(0.5, Math.min(3.0, atrValue / avgATR14))
+    : 1.0;
+  
+  const riskAmount = capital * (BASE_RISK_FACTOR * (1 / atrFactor)) * KELLY_FRACTION;
   return (riskAmount * leverage) / (distanceToSL / price);
 }
 
@@ -1669,14 +1689,53 @@ async function calculateRiskLevels(signal) {
     target = price - (atr * tp_mult * strength);
   }
 
-  // ━━ v10.3: CÁLCULO DE CANTIDAD (QTY) — La bala que faltaba en la recámara ━━
-  // El bot sabe cuántos dólares debe usar ($20), pero debe calcular exactamente
-  // cuántas monedas equivalen a esos dólares al precio de entrada.
-  // Fórmula: qty = positionSizeUSD / entryPrice
-  const POSITION_SIZE_USD = parseFloat(process.env.POSITION_SIZE_USD);
-  if (isNaN(POSITION_SIZE_USD)) throw new Error('RiskManager: Missing POSITION_SIZE_USD');
-  const qty = POSITION_SIZE_USD / (parseFloat(entry) > 0 ? parseFloat(entry) : 1);
-  const qtyRounded = parseFloat(qty.toFixed(6)); // Precisión a 6 decimales
+  // ━━ [v10.15 OMEGA-ALPHA] FRACTIONAL KELLY POSITION SIZING ━━
+  // Replaces fixed $50 position size with volatility-adjusted Fractional Kelly.
+  // Formula: position_size_usd = available_balance * (0.08 * (1 / atr_factor)) * KELLY_FRACTION
+  // Dual-Mode Margin Shield: capped at 80% of account balance.
+  // [LEY 1] Uses Titanium balance (mode-separated) — no cross-mode leakage.
+  // [LEY 6] Mitigación Data Bleed: reads only single-mode Titanium balance key.
+
+  // Step 1: Resolve available balance (Titanium-synced or fallback to VAULT_CAPITAL)
+  const availableBalance = currentBalance > 0 ? currentBalance : parseFloat(process.env.VAULT_CAPITAL) || 438;
+  
+  // Step 2: Calculate ATR factor (current volatility / baseline)
+  // Baseline avgATR14: try Redis key or fallback to current ATR as baseline
+  let avgATR14 = atr; // fallback: assume current = baseline
+  try {
+    const avgATRFromRedis = await redis.get(`atr:avg14:${symbol}`);
+    if (avgATRFromRedis && parseFloat(avgATRFromRedis) > 0) {
+      avgATR14 = parseFloat(avgATRFromRedis);
+    }
+  } catch (_) { /* fallback to currentATR */ }
+  
+  const atrFactor = avgATR14 > 0 ? atr / avgATR14 : 1.0;
+  // Cap ATR factor between 0.5 and 3.0 to prevent extreme position sizes
+  const atrFactorCapped = Math.max(0.5, Math.min(3.0, atrFactor));
+  
+  // Step 3: Calculate position size using Fractional Kelly
+  const BASE_RISK_CAPITAL_FACTOR = 0.08; // 8% of capital at risk
+  const KELLY_FRACTION = parseFloat(process.env.KELLY_FRACTION) || 0.5;
+  
+  let positionSizeUSDKelly = availableBalance * (BASE_RISK_CAPITAL_FACTOR * (1 / atrFactorCapped)) * KELLY_FRACTION;
+  
+  // Step 4: Dual-Mode Margin Shield — cap at 80% of account
+  const MAX_POSITION_PCT_OF_BALANCE = 0.80;
+  const maxAllowedPosition = availableBalance * MAX_POSITION_PCT_OF_BALANCE;
+  positionSizeUSDKelly = Math.min(positionSizeUSDKelly, maxAllowedPosition);
+  
+  // Step 5: Floor at minimum exchang level ($10 for most Bybit linear contracts)
+  const MIN_POSITION_SIZE = 10;
+  let finalPositionSizeUSD = Math.max(MIN_POSITION_SIZE, positionSizeUSDKelly);
+  
+  // Legacy fixed size override (if KELLY_FRACTION not configured, use env POSITION_SIZE_USD)
+  if (!process.env.KELLY_FRACTION) {
+    const fixedSize = parseFloat(process.env.POSITION_SIZE_USD);
+    finalPositionSizeUSD = isNaN(fixedSize) ? finalPositionSizeUSD : fixedSize;
+  }
+  
+  const qty = finalPositionSizeUSD / (parseFloat(entry) > 0 ? parseFloat(entry) : 1);
+  const qtyRounded = parseFloat(qty.toFixed(6));
 
   const refined = {
     ...signal,
@@ -1690,10 +1749,13 @@ async function calculateRiskLevels(signal) {
     tpDistance: Math.abs(target - price).toFixed(pricePrecision),
     volatilityRank: Math.round(strength * 100),
     timestamp: Date.now(),
-    // ━━ v10.3: NUEVA VARIABLE — Cantidad de monedas a comprar/vender ━━
-    positionSizeUSD: POSITION_SIZE_USD,
+    // ━━ [v10.15 OMEGA-ALPHA] Fractional Kelly position size ━━
+    positionSizeUSD: finalPositionSizeUSD,
     qty: qtyRounded,
-    qtyCalculationInfo: `Qty = ${POSITION_SIZE_USD} USD / ${entry} entry price = ${qtyRounded} monedas`
+    kellyFraction: KELLY_FRACTION,
+    atrFactor: parseFloat(atrFactorCapped.toFixed(3)),
+    availableBalance: parseFloat(availableBalance.toFixed(2)),
+    qtyCalculationInfo: `Kelly: $${availableBalance.toFixed(2)} * (0.08 / ${atrFactorCapped.toFixed(2)}) * ${KELLY_FRACTION} = $${finalPositionSizeUSD.toFixed(2)} | Qty = ${qtyRounded} coins`
   };
 
   await redis.set(`signal_entry:${symbol}`, refined.entry);
@@ -1916,16 +1978,17 @@ async function processSignalDetected(message) {
     }
 
 // ═══════════════════════════════════════════════════════════════════════
-// [LEY 7] TITANIUM LEASH v10.10 — HARD LIMIT ABSOLUTO: MAX 3 OPERACIONES
+// [LEY 7] TITANIUM LEASH v10.15 — HARD LIMIT ABSOLUTO: MAX 8 OPERACIONES
     // ═══════════════════════════════════════════════════════════════════════
     // ANTES de evaluar NINGUNA señal, consultar cuántas posiciones abiertas
-    // existen. Si >= 3, abortar INMEDIATAMENTE. Sin excepciones.
+    // existen. Si >= 8, abortar INMEDIATAMENTE. Sin excepciones.
+    // [v10.15 OMEGA-ALPHA] Subido de 3 → 8 para doctrina de diversificación.
     // Este bloqueo es la PRIMERA barrera — antes de Neural Filter, antes de
     // SWARM, antes de todo. Es el bozal de titanio del CEO.
     // ═══════════════════════════════════════════════════════════════════════
     // [LEY 1] Fix: Uso estricto de MODE_PREFIX para evitar Data Bleed
     const TITANIUM_LEASH_NSMODE_PREFIX = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase() === 'LIVE' ? 'executor:live' : 'executor:paper';
-    const TITANIUM_LEASH_MAX = 3;
+    const TITANIUM_LEASH_MAX = 8;
     try {
       const openTradesMembers = await redis.smembers(`${TITANIUM_LEASH_NSMODE_PREFIX}:open_trades`).catch(() => []);
       const openTradesCount = openTradesMembers?.length || 0;

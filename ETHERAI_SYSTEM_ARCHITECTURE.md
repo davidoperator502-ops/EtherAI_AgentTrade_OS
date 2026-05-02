@@ -41,14 +41,18 @@ The architecture prioritizes **mode separation** (PAPER/LIVE), **data bleed prev
 **Core Doctrine:**
 | Parameter | PAPER | LIVE |
 |---|---|---|
-| Position Size | $50 USD | $50 USD |
-| Max Concurrent Trades | 50 | 15 |
-| Max Leverage | 3x | 3x |
-| Stop Loss | 1.5% | 1.5% |
-| Take Profit | 3.5% | 3.5% |
+| Position Size | Kelly dinámico | Kelly dinámico |
+| Max Concurrent Trades | 8 | 8 |
+| Max Leverage | 10x/6x/3x dinámico | 10x/6x/3x dinámico |
+| Stop Loss | 1.5% (ATR dinámico) | 1.5% (ATR dinámico) |
+| Take Profit | 3.5% (ATR dinámico) | 3.5% (ATR dinámico) |
 | Confidence Threshold | 73% | 73% |
-| Sector Max Concurrent | 3 | 3 |
-| Titanium Leash | — | 3 trades hard cap |
+| Kelly Fraction | 0.5 | 0.5 |
+| Sector Max Concurrent | 2 | 2 |
+| Titanium Leash | 8 trades | 8 trades |
+| Profit Lock | +2.5% levered → BE+0.8% | +2.5% levered → BE+0.8% |
+| Time-Decay Paranoico | 12min / 0.4×ATR | 12min / 0.4×ATR |
+| Correlation Tsunami | mean corr > 0.65 | mean corr > 0.65 |
 
 ---
 
@@ -86,7 +90,7 @@ Binance WebSocket (!miniTicker@arr + depth shards x4)
               ▼
 ┌──────────────────────────────────────────────────────────────┐
 │  RISK MANAGER (riskManager.js / engine/riskManager.js)       │
-│  • Stage 1: Titanium Leash (hard 3-trade cap) [engine]      │
+│  • Stage 1: Titanium Leash (hard 8-trade cap) [engine]      │
 │  • Stage 2: Ghost Signal Filter                             │
 │  • Stage 3: Bybit Blacklist (Layer 2)                        │
 │  • Stage 4: ATR Gate (>0.1% of price)                        │
@@ -275,7 +279,7 @@ const [liveTrades, paperTrades] = await Promise.all([
 sectorCount.set(sec, Math.max(count, paperC));
 ```
 
-This prevents PAPER mode (50 trades) from blocking LIVE mode (15 trades) in the same sector.
+This prevents PAPER mode (8 trades) from blocking LIVE mode (8 trades) in the same sector.
 
 ---
 
@@ -289,7 +293,7 @@ This prevents PAPER mode (50 trades) from blocking LIVE mode (15 trades) in the 
 #### 9-Stage Approval Pipeline
 
 ```
-Signal → Titanium Leash (3) → Ghost Filter → Blacklist → ATR Gate
+Signal → Titanium Leash (8) → Ghost Filter → Blacklist → ATR Gate
   → Volatility Pause → Neural Consensus → Volatility Shield
   → SWARM Checks → Margin Shield → APPROVED (RISK_DECISION)
 ```
@@ -311,7 +315,7 @@ Veto gates: Confidence ≥ 73%, Regime must be in allowed set, at least 1 SMC si
 
 | Check | Function | Block Condition |
 |---|---|---|
-| Max Positions | `checkSwarmMaxPositions()` | ≥ `MAX_CONCURRENT_TRADES` (50/15) |
+| Max Positions | `checkSwarmMaxPositions()` | ≥ `MAX_CONCURRENT_TRADES` (8/8) |
 | Cooldown | `checkSwarmCooldown()` | < 30 min since last close on symbol |
 | Correlation | `checkSwarmCorrelation()` | SHORT_BIAS enforced, max 2 same-direction |
 | Vault | `checkSwarmVault()` | PnL ≥ +4% or ≤ -5% daily |
@@ -517,7 +521,7 @@ Where `MODE_PREFIX` = `executor:live` or `executor:paper` (canonical pattern fro
 | `mode:current` | STRING | Runtime mode indicator |
 | `Kill_Switch:*` | STRING | Emergency kill switch state |
 | `system:version` | STRING | Current system version |
-| `system:defcon_config` | STRING (JSON) | Risk parameters (sectorMaxConcurrent: 3) |
+| `system:defcon_config` | STRING (JSON) | Risk parameters (sectorMaxConcurrent: 2) |
 | `vault:daily_date` / `vault:daily_pnl` | STRING | SWARM vault PnL tracking |
 | `cooldown:{SYMBOL}` | STRING (TTL 1800s) | Per-asset cooldown |
 | `analyst:sector_cooldown:{SYMBOL}` | STRING (TTL 300s) | Sector rejection cooldown |
@@ -643,15 +647,22 @@ Includes: Agent files, engine files, `get-mode-prefix.js`, `omni-v7-redis-init.j
 
 | Component | Version | Status |
 |---|---|---|
-| EtherAI AgentTrade OS | v10.13 | Production Ready |
+| EtherAI AgentTrade OS | **v10.15** | Production Ready — Doctrina Omega-Alpha |
+| Dynamic Leverage Engine | v1.0 | Deployed — 10x/6x/3x by ATR ratio |
+| Fractional Kelly | v1.0 | Deployed — balance × 0.08/ATR_factor × 0.5 |
+| Correlation Tsunami | v1.0 | Deployed — mean corr > 0.65 blocks all signals |
+| Profit Lock | v1.0 | Deployed — +2.5% levered → BE+0.8% |
+| Time-Decay Paranoico | v1.0 | Deployed — 12min / 0.4×ATR |
 | Data Bleed Fix | v10.13 | Deployed — Math.max sector counts |
 | Ghost Trade Fix | v10.3 | Deployed — SREM with exact string match |
 | Silver Bullet SL/TP | v10.9 | Deployed — Native Bybit V5 Trading Stop |
 | TITANIUM MUTEX | v10.11 | Deployed — Redis INCR atomic counter |
-| Titanium Leash | v10.10 | Deployed — Hard 3-trade cap |
-| OMNI-EXIT V3.0 | v10.4+ | Deployed — ATR Shield + SMC + Oracle Veto |
+| Titanium Leash | v10.15 | Deployed — Hard 8-trade cap |
+| OMNI-EXIT V4.0 | v10.15 | Deployed — ATR Shield + Paranoic + Profit Lock + Oracle Veto |
 | LEY Compliance Automation | v1.0 | Deployed — 3 scripts + pre-commit hook |
-| Codex | v10.13-codex.1 | Deployed — 5 fases + 3 apéndices |
+| Codex | v10.15-codex | Deployed — 5 fases + 3 apéndices + FASE 1.5/1.6 |
+| avgATR14 Baseline | v1.0 | Deployed — omni-v10.15-atr-avg14-backfill.js |
+| ATR Historical | v1.0 | Deployed — omni-v10.15-atr-avg14-history.js |
 | PM2 Logrotate | v1.0 | Script ready — `setup-pm2-logrotate.sh` |
 
 **Compliance Status:** ALL 7 LEY COMPLIANT — 0 violations, 0 warnings (verified by `ley-compliance-lint.cjs`)  

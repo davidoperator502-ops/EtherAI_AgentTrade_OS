@@ -11,12 +11,14 @@ const MAX_CORRELATION_PAIRS = 20;
 const SECTOR_DEFAULT = 'Uncategorized';
 
 const SECTOR_MAX_CONCURRENT = (() => {
-  // v10.4 FIX: Read sector max from DEFCON config in Redis, default to 3
-  // Previously was set to MAX_CONCURRENT_TRADES (50/15) which made the barrier useless
-  const DEFAULT_SECTOR_MAX = 3;
+  // [v10.15 OMEGA-ALPHA] Sector cap reduced 3→2 to force diversification with 8 concurrent trades
+  // v10.4 FIX: Read sector max from DEFCON config in Redis, default to 2
+  const DEFAULT_SECTOR_MAX = 2;
   return DEFAULT_SECTOR_MAX;
-})(); // Máximo trades del mismo sector
+})(); // Máximo trades del mismo sector (v10.15: 2)
 const CORRELATION_PEER_LIMIT = 2; // Máximo 2 peers altamente correlacionados (Pearson >0.75) abiertos
+// [v10.15 OMEGA-ALPHA] Correlation Tsunami Threshold: mean corr > 0.65 → block ALL new signals
+const CORRELATION_TSUNAMI_THRESHOLD = 0.65;
 
 // ━━ SECTOR REJECTION COOLDOWN v10.4 ━━
 // When a symbol is rejected by the sector/correlation barrier, put it to sleep
@@ -93,6 +95,7 @@ class AnalystAgent {
 
     this.isRunning = false;
     this.isInitialized = false;
+    this.lastRejectionReason = null; // [v10.15 OMEGA-ALPHA] Correlation Tsunami tracking
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -150,7 +153,7 @@ class AnalystAgent {
   // ═══════════════════════════════════════════════════════════════════
   // 🛡️ BARRERA ANTI-CORRELACIÓN v7.1 — Doble Capa:
   //
-  // CAPA 1: Sector (max 3 trades del mismo sector)
+  // CAPA 1: Sector (max 2 trades del mismo sector — v10.15)
   // CAPA 2: Correlación Numérica (max 2 peers con Pearson >0.75 abiertos)
   //
   // Lee correlations:peers:${symbol} de Redis — escrito por CorrelationEngine
@@ -252,6 +255,66 @@ class AnalystAgent {
         log(`🚫 [RECHAZO SECTOR] ${symbol} → ${currentSector} (${currentSectorCount}/${SECTOR_MAX_CONCURRENT})`);
         log(`   📊 Sectores abiertos: ${[...sectorCount.entries()].map(([s, c]) => `${s}:${c}`).join(', ')}`);
         return false;
+      }
+
+      // ━━ [v10.15 OMEGA-ALPHA] CORRELATION TSUNAMI KILL-SWITCH ━━
+      // If the mean Pearson correlation among open trades exceeds 0.65,
+      // block ALL new signals — the market is in a monolithic risk regime
+      // where diversification is impossible. Single-asset cascade risk.
+      if (openSymbols.length >= 3) {
+        try {
+          // Read BTC correlation for each open symbol (fast Redis pipeline)
+          const corrPipeline = this.redis.pipeline();
+          for (const sym of openSymbols) {
+            corrPipeline.get(`correlations:peers:${sym}`);
+          }
+          const corrResults = await corrPipeline.exec();
+          
+          let totalCorr = 0;
+          let corrCount = 0;
+          for (const [err, data] of corrResults) {
+            if (!err && data) {
+              try {
+                const peers = JSON.parse(data);
+                // Find BTCUSDT correlation from peers list
+                const btcPeer = peers.find(p => p.symbol === 'BTCUSDT');
+                if (btcPeer && typeof btcPeer.correlation === 'number') {
+                  totalCorr += Math.abs(btcPeer.correlation);
+                  corrCount++;
+                }
+              } catch (_) {}
+            }
+          }
+          
+          if (corrCount >= 2) {
+            const meanCorr = totalCorr / corrCount;
+            if (meanCorr > CORRELATION_TSUNAMI_THRESHOLD) {
+              log(`🌊 [TSUNAMI] CORRELATION TSUNAMI DETECTED — Mean BTC corr: ${meanCorr.toFixed(3)} > ${CORRELATION_TSUNAMI_THRESHOLD} across ${corrCount} open trades`);
+              log(`   🛑 Blocking ALL new signals. Market in monolithic risk regime.`);
+              await this.redis.incr('metrics:correlation_tsunami_blocked');
+              // [v10.15] Publish CRITICAL alert to Panopticon → Telegram
+              if (this.publisher?.status === 'ready') {
+                await this.publisher.publish('panopticon:alerts', JSON.stringify({
+                  timestamp: Date.now(),
+                  severity: 'CRITICAL',
+                  count: 1,
+                  items: [{
+                    severity: 'CRITICAL',
+                    type: 'CORRELATION_TSUNAMI',
+                    message: `Mean BTC correlation ${meanCorr.toFixed(3)} > ${CORRELATION_TSUNAMI_THRESHOLD} across ${corrCount} open trades. ALL new signals blocked.`,
+                  }]
+                }));
+              }
+              this.lastRejectionReason = 'CORRELATION_TSUNAMI_DETECTED';
+              return false;
+            }
+            if (meanCorr > 0.55) {
+              log(`⚠️ [TSUNAMI-WATCH] Elevated correlation: ${meanCorr.toFixed(3)} — near tsunami threshold ${CORRELATION_TSUNAMI_THRESHOLD}`);
+            }
+          }
+        } catch (_) {
+          // Non-blocking — if correlation data unavailable, allow signal through
+        }
       }
 
       // ━━ CAPA 2: Correlación numérica (Pearson >0.75) ━━
@@ -436,29 +499,34 @@ class AnalystAgent {
       return rejected;
     }
 
-    // Barrera 2: Anti-Correlación — Máx 3 del mismo sector
+    // Barrera 2: Anti-Correlación — Máx 2 del mismo sector + Tsunami Kill-Switch
     const passesCorrelation = await this.antiCorrelationBarrier(symbol);
     if (!passesCorrelation) {
+      // Determine rejection reason: sector limit vs correlation tsunami
+      const rejectionReason = this.lastRejectionReason || 'LIMITE_SECTOR_ALCANZADO';
+      // Clear for next call
+      this.lastRejectionReason = null;
+
       // ━━ Sector rejection cooldown: silence this symbol for 5 minutes ━━
       try {
         await this.redis.set(`${SECTOR_COOLDOWN_PREFIX}${symbol}`, Date.now().toString(), 'EX', SECTOR_COOLDOWN_SECONDS);
-        log(`💤 [COOLDOWN] ${symbol} silenced for ${SECTOR_COOLDOWN_SECONDS}s — sector limit reached`);
+        log(`💤 [COOLDOWN] ${symbol} silenced for ${SECTOR_COOLDOWN_SECONDS}s — ${rejectionReason}`);
       } catch (_) { /* non-blocking */ }
 
       const rejected = {
         tradeId: tradeId || `trade-${Date.now()}`,
         symbol,
         confirmed: false,
-        rejectionReason: 'LIMITE_SECTOR_ALCANZADO',
+        rejectionReason,
         confidenceScore: 0,
         timestamp: Date.now(),
         processingTimeMs: Date.now() - startTime
       };
       await this.publish(CHANNELS.OUTPUT, rejected);
       await this.logAnalysis(rejected);
-      // ━━ Métrica: Contar rechazos por barrera de sector ━━
+      // ━━ Métrica: Contar rechazos por barrera de sector/correlación ━━
       await this.redis.incr('metrics:barrier_sector_rejected');
-      log(`🚫 RECHAZADO [CORRELACIÓN]: ${symbol} — Límite de sector alcanzado`);
+      log(`🚫 RECHAZADO [CORRELACIÓN]: ${symbol} — ${rejectionReason}`);
       return rejected;
     }
 

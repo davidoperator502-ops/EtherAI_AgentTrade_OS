@@ -4,6 +4,24 @@
 
 **Before making ANY changes to this codebase, you MUST read `ETHERAI_CODEX.md`** at the repository root. It contains the architectural laws (LEY 1-7), post-mortems, and operational protocols that govern this system. Violating these laws causes data bleed, ghost trades, and exchange errors.
 
+---
+
+## Doctrina Activa: OMEGA-ALPHA v10.15
+
+| Parámetro | Valor | Fuente |
+|---|---|---|
+| Leverage | **10x/6x/3x** dinámico por ATR | `engine/leverageEngine.js` |
+| Position Size | **Fractional Kelly** (`balance × 0.08/ATR_factor × 0.5`) | `engine/riskManager.js` |
+| Max Concurrent | **8** (PAPER y LIVE simétricos) | `ecosystem.config.cjs` |
+| Sector Max | **2** trades/sector | `analystAgent.js` |
+| Kelly Fraction | **0.5** | `ecosystem.config.cjs` |
+| Correlation Tsunami | Bloquea todo si mean corr > **0.65** | `analystAgent.js` |
+| Time-Decay Paranoico | SL → 0.4×ATR tras **12 min** sin PnL | `executorAgent.js` |
+| Profit Lock | SL → BE + 0.8% si PnL > **+2.5%** levered | `executorAgent.js` |
+| avgATR14 Baseline | ATR(14) en 1h, cada 30min | `scripts/omni-v10.15-atr-avg14-backfill.js` |
+
+---
+
 ### Ley Labels in Code
 
 All critical code sections are tagged with `[LEY X]` comments. These mark compliance points with the Immutable Laws:
@@ -238,6 +256,32 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 **Run these before every deploy or after any code change touching:**
 - `analystAgent.js`, `riskManager.js`, `executorAgent.js`
 - `multiExchangeEngine.js`, any script using `MODE_PREFIX`
+
+---
+
+## Recent Changes (v10.15) — Mejoras Finales
+
+### v10.15.1 Patch — LIVE Sync + Telegram + Analytics (2026-05-02)
+- **`engine/executorAgent.js`** — Profit Lock + Paranoic empujan SL a Bybit via `updateTradingStop()` en modo LIVE
+- **`agents/analystAgent.js`** — Tsunami publica CRITICAL a `panopticon:alerts` → Telegram vía panopticon-alerts.js
+- **`engine/executorAgent.js`** — Profit Lock publica a `TRAILING_ALERT` → Telegram vía alertAgent.js
+- **`scripts/panopticon-alerts.js`** — Nuevo emoji 🌊 para `CORRELATION_TSUNAMI`
+- **`telemetry-api.js`** — Nuevo campo `omegaAlpha` en stream: tsunamiBlockedCount, kellyFraction, balances
+- **`scripts/omni-v10.15-atr-avg14-history.js`** — NEW: Backfill 7 días de ATR diario (20 símbolos)
+- **`ETHERAI_SYSTEM_ARCHITECTURE.md`** — Tabla de parámetros y versiones actualizada a v10.15
+- **Frontend** — CombatHUD v10.15 Ω, columna LEV, doctrina Omega-Alpha. QuantAudit grid v10.15 en filas expandidas
+
+### OMEGA-ALPHA Doctrine (v10.15 — 2026-05-02)
+- **`engine/leverageEngine.js`** — NEW: Dynamic leverage regime engine (10x/6x/3x by ATR ratio)
+- **`engine/riskManager.js`** — Fractional Kelly position sizing. Margin Shield 80%. Titanium Leash 3→8.
+- **`agents/riskManager.js`** — Mirrored Kelly + Titanium changes for standalone PM2 process.
+- **`agents/analystAgent.js`** — Sector cap 3→2. Correlation Tsunami Kill-Switch (mean corr > 0.65).
+- **`engine/executorAgent.js`** — Time-Decay Paranoico (12min/0.4×ATR). Profit Lock (+2.5% → BE+0.8%).
+- **`engine/multiExchangeEngine.js`** — Dynamic leverage in Bybit `setLeverage()`.
+- **`scripts/omni-v10.15-atr-avg14-backfill.js`** — NEW: Populates `atr:avg14:{symbol}` for Kelly baseline.
+- **`ETHERAI_CODEX.md`** — Updated to v10.15-codex with FASE 1.5, 1.6, Apéndice C.
+- **`ecosystem.config.cjs` / `.local.cjs`** — `MAX_LEVERAGE=10`, `KELLY_FRACTION=0.5` all agents.
+- **Frontend** — CombatHUD v10.15 Ω label. QuantAudit expande métricas de riesgo. Fallback defaults actualizados.
 
 ---
 

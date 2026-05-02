@@ -7837,7 +7837,7 @@ async function proxyPanopticon(panopticonPath, req, res) {
     }
 }
 
-const panopticonLimiter = createCustomLimiter(60 * 1000, 120, 'panopticon');
+const panopticonLimiter = createCustomLimiter(60 * 1000, 10000, 'panopticon');
 
 app.get('/api/panopticon/health', panopticonLimiter, async (req, res) => proxyPanopticon('/api/health', req, res));
 app.get('/api/panopticon/redis-state', panopticonLimiter, async (req, res) => proxyPanopticon('/api/redis-state', req, res));
@@ -9038,9 +9038,9 @@ app.get('/api/v7/status', async (req, res) => {
                 reason: killSwitchData?.reason || null,
                 since: killSwitchData?.timestamp || null
             },
-            defcon: defconConfig ? JSON.parse(defconConfig) : { liquidationDelayMs: 150, flashCrashThreshold: -0.09, sectorMaxConcurrent: 3 },
-            paperTrades: { open: paperOpen || 0, max: 3, positionSizeUSD: 100 },
-            liveTrades: { open: liveOpen || 0, max: 3, positionSizeUSD: 100 },
+            defcon: defconConfig ? JSON.parse(defconConfig) : { liquidationDelayMs: 150, flashCrashThreshold: -0.09, sectorMaxConcurrent: 2 },
+            paperTrades: { open: paperOpen || 0, max: 8, positionSizeUSD: 50 },
+            liveTrades: { open: liveOpen || 0, max: 8, positionSizeUSD: 50 },
             atrTop10: atrRanked ? atrRanked.reduce((acc, val, i) => {
                 if (i % 2 === 0 && atrRanked[i + 1]) acc[val] = parseFloat(atrRanked[i + 1]);
                 return acc;
@@ -9160,7 +9160,7 @@ app.get('/api/v7/barrier-metrics', async (req, res) => {
                 rejected: barrierRejected ? parseInt(barrierRejected) : 0
             },
             sectorBarrier: {
-                maxConcurrent: 3,
+                maxConcurrent: 2,
                 sectors,
                 rejected: sectorRejected ? parseInt(sectorRejected) : 0
             },

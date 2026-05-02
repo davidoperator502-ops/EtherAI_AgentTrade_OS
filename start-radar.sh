@@ -1,26 +1,42 @@
 #!/bin/bash
 
-cd "$(dirname "$0")/frontend"
+FRANKFURT="ubuntu@158.180.47.254"
+TUNNEL_LOG="/tmp/ssh-tunnels.log"
 
-if ! curl -s http://localhost:8080 > /dev/null 2>&1; then
-  echo "Starting frontend server..."
-  npm run dev > /dev/null 2>&1 &
-  sleep 5
+# Check if tunnels already exist
+if ss -tlnp 2>/dev/null | grep -q ':3001.*ssh\|:3099.*ssh'; then
+  echo "✅ Tunnels already active, skipping creation."
+else
+  echo "🔌 Establishing SSH tunnels to Frankfurt..."
+  nohup ssh -N -o StrictHostKeyChecking=no \
+    -o ServerAliveInterval=60 \
+    -o ServerAliveCountMax=3 \
+    -L 3001:localhost:3001 \
+    -L 3099:localhost:3099 \
+    $FRANKFURT > $TUNNEL_LOG 2>&1 &
+  sleep 2
 fi
 
-BROWSER=""
-if command -v chromium &> /dev/null; then
-  BROWSER="chromium"
-elif command -v chromium-browser &> /dev/null; then
-  BROWSER="chromium-browser"
-elif command -v google-chrome &> /dev/null; then
-  BROWSER="google-chrome"
-elif command -v brave-browser &> /dev/null; then
-  BROWSER="brave-browser"
+# Verify tunnels
+if ss -tlnp 2>/dev/null | grep -q ':3001' && ss -tlnp 2>/dev/null | grep -q ':3099'; then
+  echo "✅ Tunnels active: localhost:3001 → Frankfurt:3001, localhost:3099 → Frankfurt:3099"
 else
-  echo "No supported browser found. Install Chromium or Chrome."
+  echo "❌ Failed to establish tunnels. Check SSH key auth to $FRANKFURT"
   exit 1
 fi
 
-echo "Launching radar in kiosk mode..."
-$BROWSER --kiosk --incognito --start-fullscreen "http://localhost:8080/stream-hud"
+# Kill any existing local PM2 processes to free RAM
+pm2 kill 2>/dev/null || true
+
+# Start Frontend in background
+echo "🚀 Starting Frontend on :3000..."
+cd frontend
+nohup npm run dev > /tmp/frontend-radar.log 2>&1 &
+sleep 5
+
+if ss -tlnp 2>/dev/null | grep -q ':3000'; then
+  echo "✅ Frontend ready at http://localhost:3000"
+  echo "📊 Panopticon: http://localhost:3000/panopticon"
+else
+  echo "❌ Frontend failed to start. Check /tmp/frontend-radar.log"
+fi

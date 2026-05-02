@@ -434,7 +434,7 @@ class SentinelAgent extends EventEmitter {
           timestamp: Date.now(),
           status: this.killSwitchEngaged 
             ? '🔴 KILL SWITCH ACTIVO — Trading pausado' 
-            : `🛡️ Monitoreando ${AGENTS.length} agentes | PAPER:${systemMetrics.paperOpen}/50 | LIVE:${systemMetrics.liveOpen}/15`,
+            : `🛡️ Monitoreando ${AGENTS.length} agentes | PAPER:${systemMetrics.paperOpen}/8 | LIVE:${systemMetrics.liveOpen}/8`,
           metrics: systemMetrics
         });
       }

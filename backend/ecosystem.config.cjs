@@ -20,14 +20,15 @@ module.exports = {
         PORT: 3001,
         SUPABASE_URL: 'https://agagjyeedkacydgyctwf.supabase.co',
         SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFnYWdqeWVlZGthY3lkZ3ljdHdmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3OTc0OTEsImV4cCI6MjA5MDM3MzQ5MX0.rYWau0S7UmGf3KOyuo1wiA684yyBc4PAVKE4oaJW73Y',
-        // ═══ DOCTRINA MAESTRA — SINGLE SOURCE OF TRUTH ($50/3x/8 trades/73% confidence) ═══
+        // ═══ DOCTRINA MAESTRA — v10.15 OMEGA-ALPHA (50 USD / 10x max / 8 trades / 73% conf) ═══
         POSITION_SIZE_USD: 50,
         MAX_CONCURRENT_TRADES: 8,
         PAPER_MAX_CONCURRENT_TRADES: 8,
         LIVE_MAX_CONCURRENT_TRADES: 8,
-        MAX_LEVERAGE: 3,
-        LIVE_MAX_LEVERAGE: 3,
-        PAPER_MAX_LEVERAGE: 3,
+        MAX_LEVERAGE: 10,
+        LIVE_MAX_LEVERAGE: 10,
+        PAPER_MAX_LEVERAGE: 10,
+        KELLY_FRACTION: 0.5,
         STOP_LOSS_PCT: 0.015,
         TAKE_PROFIT_PCT: 0.035,
         CONFIDENCE_THRESHOLD: 73,
@@ -62,9 +63,10 @@ module.exports = {
         REST_POLL_INTERVAL: '60000',
         WS_POLL_INTERVAL: '30000',
         SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,MATICUSDT,ARBUSDT,OPUSDT,INJUSDT,RNDRUSDT,NEARUSDT,ATOMUSDT,SUIUSDT,APTUSDT,PEPEUSDT,WIFUSDT',
-        MAX_LEVERAGE: 3,
+        MAX_LEVERAGE: 10,
         RISK_PER_TRADE: 0.02,
-        VAULT_CAPITAL: 438.00
+        VAULT_CAPITAL: 438.00,
+        KELLY_FRACTION: 0.5
       }
     },
     {
@@ -82,7 +84,7 @@ module.exports = {
     // ═══════════════════════════════════════════════════════════════════
 // SIMETRÍA TOTAL v10.0 — GEMELOS IDÉNTICOS (PAPER = LIVE Clone)
 // Ambos ejecutores usan exactamente la misma doctrina de riesgo.
-// $50 USD por trade | 8 trades max | 3x leverage | $438 capital | 70% SHORT bias | 0.055% taker fee
+// $50 USD por trade | 8 trades max | 10x leverage max (dynamic) | $438 capital | 70% SHORT bias | 0.055% taker fee
     // ═══════════════════════════════════════════════════════════════════
     {
       name: 'EtherAI-Executor-PAPER',
@@ -105,9 +107,10 @@ module.exports = {
         POSITION_SIZE_USD: 50,
         PAPER_MAX_CONCURRENT_TRADES: 8,
         LIVE_MAX_CONCURRENT_TRADES: 8,
-        MAX_LEVERAGE: 3,
-        LIVE_MAX_LEVERAGE: 3,
-        PAPER_MAX_LEVERAGE: 3,
+        MAX_LEVERAGE: 10,
+        LIVE_MAX_LEVERAGE: 10,
+        PAPER_MAX_LEVERAGE: 10,
+        KELLY_FRACTION: 0.5,
         STOP_LOSS_PCT: 0.015,
         TAKE_PROFIT_PCT: 0.035,
         CONFIDENCE_THRESHOLD: 73,
@@ -144,9 +147,10 @@ module.exports = {
         POSITION_SIZE_USD: 50,
         PAPER_MAX_CONCURRENT_TRADES: 8,
         LIVE_MAX_CONCURRENT_TRADES: 8,
-        MAX_LEVERAGE: 3,
-        LIVE_MAX_LEVERAGE: 3,
-        PAPER_MAX_LEVERAGE: 3,
+        MAX_LEVERAGE: 10,
+        LIVE_MAX_LEVERAGE: 10,
+        PAPER_MAX_LEVERAGE: 10,
+        KELLY_FRACTION: 0.5,
         STOP_LOSS_PCT: 0.015,
         TAKE_PROFIT_PCT: 0.035,
         CONFIDENCE_THRESHOLD: 73,
@@ -235,7 +239,7 @@ name: 'EtherAI-RiskManager',
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_back_off_restart_delay: 1000,
-      env: { NODE_ENV: 'production', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true', MAX_CONCURRENT_TRADES: 8, POSITION_SIZE_USD: 50, MAX_LEVERAGE: 3, LIVE_MAX_LEVERAGE: 3, STOP_LOSS_PCT: 0.015, TAKE_PROFIT_PCT: 0.035, CONFIDENCE_THRESHOLD: 73, TRADE_FEE_TAKER: 0.00055, TRADE_FEE_MAKER: 0.0002, TRADE_SLIPPAGE: 0.0005, SHORT_BIAS: 0.70, VAULT_CAPITAL: 438.00, RISK_PER_TRADE: 0.02 }
+      env: { NODE_ENV: 'production', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true', MAX_CONCURRENT_TRADES: 8, POSITION_SIZE_USD: 50, MAX_LEVERAGE: 10, LIVE_MAX_LEVERAGE: 10, KELLY_FRACTION: 0.5, STOP_LOSS_PCT: 0.015, TAKE_PROFIT_PCT: 0.035, CONFIDENCE_THRESHOLD: 73, TRADE_FEE_TAKER: 0.00055, TRADE_FEE_MAKER: 0.0002, TRADE_SLIPPAGE: 0.0005, SHORT_BIAS: 0.70, VAULT_CAPITAL: 438.00, RISK_PER_TRADE: 0.02 }
     },
     {
       name: 'EtherAI-SelfLearning',
@@ -463,6 +467,30 @@ name: 'EtherAI-RiskManager',
       max_restarts: 10,
       min_uptime: '10s',
       cron_restart: '0 */30 * * * *',
+      autorestart: false,
+      exp_backoff_restart_delay: 5000,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
+    // ⛽ v10.15 ATR AVG14 BASELINE — Línea base para Kelly + Leverage
+    // Calcula ATR(14) en velas de 1h y la persiste como atr:avg14:{symbol}
+    // Sin esto, atrFactor=1.0 siempre y el Kelly no ajusta por volatilidad
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-ATR-Avg14',
+      script: './scripts/omni-v10.15-atr-avg14-backfill.js',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '300M',
+      max_restarts: 10,
+      min_uptime: '10s',
+      cron_restart: '*/30 * * * *',
       autorestart: false,
       exp_backoff_restart_delay: 5000,
       env: {

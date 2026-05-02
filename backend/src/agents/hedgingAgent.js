@@ -32,7 +32,7 @@ const symbolPairs = new Map([
   ['SOLUSDT', { hedge: 'RAYUSDT', correlation: 0.72 }],
   ['BNBUSDT', { hedge: 'ETHUSDT', correlation: 0.58 }],
   ['LINKUSDT', { hedge: 'ETHUSDT', correlation: 0.62 }],
-  ['AVAXUSDT', { hedge: 'SOLUSDT', correlation: 0.68 }]
+  ['AVAXUSDT', { hedge: 'SOLUSDT', correlation: 0.75 }]
 ]);
 
 async function calculateCorrelation(prices1, prices2) {

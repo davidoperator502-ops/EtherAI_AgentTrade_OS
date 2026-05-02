@@ -62,7 +62,8 @@ let activeTradeWrites = 0;
 // Using Distributed Atomic Lock via Redis INCR instead of RAM
 
 // Función para backoff exponencial
-async function executeWithRetry(symbol, direction, qty, price, type, isLive, maxRetries = 5, sl = null, tp = null) {
+// [v10.15 OMEGA-ALPHA] atrValue, avgATR14 for dynamic leverage engine
+async function executeWithRetry(symbol, direction, qty, price, type, isLive, maxRetries = 5, sl = null, tp = null, atrValue = 0, avgATR14 = 0) {
   let attempt = 0;
   let delay = 1000;
   
@@ -89,7 +90,7 @@ async function executeWithRetry(symbol, direction, qty, price, type, isLive, max
         return result;
       }
       
-      const result = await multiExchangeEngine.executeOrder(symbol, direction, qty, price, type, sl, tp);
+      const result = await multiExchangeEngine.executeOrder(symbol, direction, qty, price, type, sl, tp, atrValue, avgATR14);
       
       // ━━ BLINDAJE: Si el motor devuelve null, absorber ━━
       if (result === null) {
@@ -561,6 +562,9 @@ class ExecutorAgent {
         const trailingSLPipeline = this.redisCmd.pipeline();
         let trailingSLWrites = 0;
 
+        // [v10.15] Collect LIVE mode Trading Stop updates to push to Bybit
+        const liveSLUpdates = [];
+
         // ───── PHASE C: Iterate trades with ZERO Redis calls ─────
         for (let idx = 0; idx < parsedTrades.length; idx++) {
           try {
@@ -646,7 +650,98 @@ class ExecutorAgent {
               if (trailingSLUpdated) {
                 trailingSLPipeline.set(trailingSLKey, currentSL.toString(), 'EX', OMNI_EXIT_TRAILING_SL_TTL);
                 trailingSLWrites++;
+                // [v10.15] LIVE mode: queue Trading Stop sync to Bybit
+                if (EXECUTOR_MODE === 'LIVE') {
+                  liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL });
+                }
                 log(`📐 [OMEGA-TRAIL] ${symbol} | ${side} | SL: ${stopLoss.toFixed(4)} → ${currentSL.toFixed(6)} | Price: ${currentPrice.toFixed(4)} | α: ${shieldResult.alpha.toFixed(3)} | ATR: ${atr.toFixed(4)}`);
+              }
+            }
+
+            // ━━━ [v10.15 OMEGA-ALPHA] DIRECTIVE 2.2: TIME-DECAY PARANOICO ━━━
+            // If trade > 12 min open AND PnL hasn't surpassed 1.2 * ATR,
+            // aggressively tighten SL to 0.4 * ATR from entry to release margin fast.
+            if (!shouldClose && atr > 0 && entryPrice > 0) {
+              const ageMs = now - (trade.openedAt || now);
+              const ageMin = ageMs / 60000;
+              const TIME_DECAY_PARANOIC_MIN = 12; // minutes
+              
+              if (ageMin > TIME_DECAY_PARANOIC_MIN) {
+                const isLong = side === 'buy' || side === 'LONG';
+                const pnlAbsolute = isLong
+                  ? (currentPrice - entryPrice) * (order.positionSizeUSD / entryPrice)
+                  : (entryPrice - currentPrice) * (order.positionSizeUSD / entryPrice);
+                
+                const atrThresholdUSD = 1.2 * atr;
+                
+                if (pnlAbsolute <= atrThresholdUSD) {
+                  // PnL hasn't surpassed 1.2 * ATR in 12+ min → paranoid tighten
+                  const paranoidSL = isLong
+                    ? entryPrice - (0.4 * atr)
+                    : entryPrice + (0.4 * atr);
+                  
+                  // Only ratchet SL in protective direction
+                  const slImproved = isLong
+                    ? paranoidSL > currentSL
+                    : paranoidSL < currentSL;
+                  
+                  if (slImproved) {
+                    currentSL = paranoidSL;
+                    trailingSLUpdated = true;
+                    trailingSLPipeline.set(trailingSLKey, currentSL.toString(), 'EX', OMNI_EXIT_TRAILING_SL_TTL);
+                    trailingSLWrites++;
+                    // [v10.15] LIVE mode: queue Trading Stop sync to Bybit
+                    if (EXECUTOR_MODE === 'LIVE') {
+                      liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL });
+                    }
+                    log(`⏰ [PARANOIC-DECAY] ${symbol} | ${ageMin.toFixed(0)}min | PnL: $${pnlAbsolute.toFixed(4)} < 1.2*ATR ($${atrThresholdUSD.toFixed(4)}) | SL→0.4*ATR: ${currentSL.toFixed(6)}`);
+                  }
+                } else {
+                  log(`✅ [PARANOIC-SURVIVED] ${symbol} | ${ageMin.toFixed(0)}min | PnL $${pnlAbsolute.toFixed(4)} > 1.2*ATR ($${atrThresholdUSD.toFixed(4)}) | Paranoic disarmed`);
+                }
+              }
+            }
+
+            // ━━━ [v10.15 OMEGA-ALPHA] DIRECTIVE 2.3: PROFIT LOCK ━━━
+            // If unrealized PnL crosses +2.5% (leverage-adjusted), move SL to
+            // Breakeven + 0.8% guaranteed profit. Locks in gains aggressively.
+            if (!shouldClose && entryPrice > 0 && order.positionSizeUSD > 0) {
+              const LEVERAGE = parseFloat(order.leverage) || MAX_LEVERAGE || 10;
+              const PROFIT_LOCK_PNL_PCT = 0.025; // 2.5% unlevered PnL threshold
+              const PROFIT_LOCK_BE_BONUS = 0.008; // Breakeven + 0.8% bonus
+              
+              const isLong = side === 'buy' || side === 'LONG';
+              const pnlPct = isLong
+                ? ((currentPrice - entryPrice) / entryPrice) * LEVERAGE
+                : ((entryPrice - currentPrice) / entryPrice) * LEVERAGE;
+              
+              if (pnlPct >= PROFIT_LOCK_PNL_PCT) {
+                const profitLockSL = isLong
+                  ? entryPrice * (1 + PROFIT_LOCK_BE_BONUS)
+                  : entryPrice * (1 - PROFIT_LOCK_BE_BONUS);
+                
+                // Only ratchet in protective direction (never loosen)
+                const slImproved = isLong
+                  ? profitLockSL > currentSL
+                  : profitLockSL < currentSL;
+                
+                if (slImproved) {
+                  currentSL = profitLockSL;
+                  trailingSLUpdated = true;
+                  trailingSLPipeline.set(trailingSLKey, currentSL.toString(), 'EX', OMNI_EXIT_TRAILING_SL_TTL);
+                  trailingSLWrites++;
+                  // [v10.15] LIVE mode: queue Trading Stop sync to Bybit
+                  if (EXECUTOR_MODE === 'LIVE') {
+                    liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL });
+                  }
+                  // [v10.15] Telegram alert via TRAILING_ALERT
+                  try {
+                    await this.redisPubOut.publish('TRAILING_ALERT', JSON.stringify({
+                      message: `🔒 <b>PROFIT LOCK</b>\n\n<b>${symbol}</b> | <b>${side?.toUpperCase()}</b>\nPnL: <b>+${(pnlPct * 100).toFixed(2)}%</b> (lev-adj)\nSL → BE + 0.8%: ${currentSL.toFixed(6)}\nEntry: ${entryPrice.toFixed(4)}\n\n<i>Ganancias aseguradas. Omega-Alpha v10.15</i>`
+                    }));
+                  } catch (_) { /* non-blocking */ }
+                  log(`🔒 [PROFIT-LOCK] ${symbol} | PnL: ${(pnlPct * 100).toFixed(2)}% (lev-adj) | SL→BE+0.8%: ${currentSL.toFixed(6)} | Entry: ${entryPrice.toFixed(4)}`);
+                }
               }
             }
 
@@ -782,6 +877,18 @@ class ExecutorAgent {
         // ───── Execute batched trailing SL writes ─────
         if (trailingSLWrites > 0) {
           await trailingSLPipeline.exec();
+        }
+
+        // ───── [v10.15] Sync LIVE Trading Stops to Bybit ─────
+        if (liveSLUpdates.length > 0 && EXECUTOR_MODE === 'LIVE' && multiExchangeEngine.muscle) {
+          for (const update of liveSLUpdates) {
+            try {
+              await multiExchangeEngine.updateTradingStop(update.symbol, update.side, update.stopLoss);
+              log(`🔗 [BYBIT-SYNC] Trading Stop actualizado en exchange: ${update.symbol} SL→${update.stopLoss.toFixed(6)}`);
+            } catch (e) {
+              log(`⚠️ [BYBIT-SYNC] Fallo al actualizar ${update.symbol}: ${e.message}`);
+            }
+          }
         }
       } catch (e) {
         log(`⚠️ [OMNI-EXIT] Error: ${e.message}`);
@@ -1260,15 +1367,15 @@ class ExecutorAgent {
            }
          } else {
            log(`🔥 [BERSERKER] ⚠️ Ninguna orden límite llena → MARKET + SL`);
-           result = await executeWithRetry(symbol, direction, dynamicQuantity, useStopLoss, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit);
-           if (!result) {
-             log(`[RISK] ⚠️ Ejecución BERSERKER fallida para ${symbol}. Ignorando señal.`);
-             return;
-           }
+            result = await executeWithRetry(symbol, direction, dynamicQuantity, useStopLoss, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit, parseFloat(atrValue) || 0, 0);
+            if (!result) {
+              log(`[RISK] ⚠️ Ejecución BERSERKER fallida para ${symbol}. Ignorando señal.`);
+              return;
+            }
          }
-       } else {
-         // STOP_LOSS type: entry is MARKET (price=null), SL/TP passed as sl/tp params
-         result = await executeWithRetry(symbol, direction, dynamicQuantity, null, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit);
+        } else {
+          // STOP_LOSS type: entry is MARKET (price=null), SL/TP passed as sl/tp params
+          result = await executeWithRetry(symbol, direction, dynamicQuantity, null, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit, parseFloat(atrValue) || 0, 0);
          if (!result) {
            log(`[RISK] ⚠️ Ejecución fallida para ${symbol}. Ignorando señal.`);
            return;

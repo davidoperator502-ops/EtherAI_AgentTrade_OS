@@ -73,10 +73,10 @@ module.exports = {
     },
 
     // ═══════════════════════════════════════════════════════════════════
-    // OMNI-VOLATILITY ASIMÉTRICA v7.0
-    // Brazo Izquierdo: ASPIRADORA MASIVA — 50 trades PAPER
-    // Brazo Derecho: FRANCOTIRADOR ÉLITE — 15 trades LIVE
-    // Munición Perforante: $100 USD fijos por trade
+    // SIMETRÍA TOTAL v10.15 OMEGA-ALPHA — GEMELOS IDÉNTICOS (PAPER = LIVE Clone)
+    // Ambos ejecutores usan exactamente la misma doctrina de riesgo.
+    // Kelly dinámico | 8 trades max | 10x dynamic leverage | $438 capital
+    // Si LIVE rechaza una señal, PAPER también la rechaza.
     // ═══════════════════════════════════════════════════════════════════
     {
       name: 'EtherAI-Executor-PAPER',
@@ -90,11 +90,12 @@ module.exports = {
         NODE_ENV: 'production',
         EXECUTOR_MODE: 'PAPER',
         REDIS_PREFIX: 'executor:paper',
-        VAULT_CAPITAL: 5000,
+        VAULT_CAPITAL: 438,
         MAX_CONCURRENT_TRADES: 5,
-        POSITION_SIZE_USD: 100,
+        POSITION_SIZE_USD: 20,
         MAX_LEVERAGE: 2,
-        LIVE_TRADING_ENABLED: 'false'
+        LIVE_TRADING_ENABLED: 'false',
+        USE_SMC: 'true'
       },
       error_file: '/tmp/etherai-executor-paper-error.log',
       out_file: '/tmp/etherai-executor-paper-out.log',
@@ -102,7 +103,7 @@ module.exports = {
       merge_logs: true
     },
     {
-      name: 'EtherAI-Executor-SHADOW-LIVE',
+      name: 'EtherAI-Executor-LIVE',
       script: './src/agents/executorAgent.js',
       cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
       max_memory_restart: '200M',
@@ -111,16 +112,18 @@ module.exports = {
       exp_backoff_restart_delay: 100,
       env: {
         NODE_ENV: 'production',
-        EXECUTOR_MODE: 'LIVE_SIMULATED',
-        REDIS_PREFIX: 'executor:live_simulated',
-        VAULT_CAPITAL: 10000,
+        EXECUTOR_MODE: 'LIVE',
+        REDIS_PREFIX: 'executor:live',
+        VAULT_CAPITAL: 438,
         MAX_CONCURRENT_TRADES: 5,
-        POSITION_SIZE_USD: 100,
+        POSITION_SIZE_USD: 20,
         MAX_LEVERAGE: 2,
-        LIVE_TRADING_ENABLED: 'false'
+        LIVE_TRADING_ENABLED: 'true',
+        LIVE_SHADOW_MODE: 'false',
+        USE_SMC: 'true'
       },
-      error_file: '/tmp/etherai-executor-shadow-live-error.log',
-      out_file: '/tmp/etherai-executor-shadow-live-out.log',
+      error_file: '/tmp/etherai-executor-live-error.log',
+      out_file: '/tmp/etherai-executor-live-out.log',
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       merge_logs: true
     },

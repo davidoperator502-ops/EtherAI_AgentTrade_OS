@@ -1,0 +1,367 @@
+╔════════════════════════════════════════════════════════════════════════════════╗
+║                  ETHERAI v10.0 - SALA DE ESPERA TÁCTICA                         ║
+║           EXPANSIÓN DE TELEMETRÍA: LA VISIBILIDAD DEFINITIVA (29-Apr-2026)      ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+
+ESTADO: ✅ IMPLEMENTADO Y LISTO PARA FRANKFURT
+
+════════════════════════════════════════════════════════════════════════════════
+                            CAMBIOS REALIZADOS v10.0
+════════════════════════════════════════════════════════════════════════════════
+
+📝 ARCHIVO 1: backend/src/engine/riskManager.js
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+CAMBIO #1: Cacheo de Setups Pending (Línea ~2059)
+  Ubicación: Inmediatamente después de `await redis.publish('RISK_DECISION', ...)`
+  
+  CÓDIGO AÑADIDO:
+  ───────────────
+  // 🛡️ v10.0: SALA DE ESPERA TÁCTICA - Cache pending setups en Redis
+  const pendingSetup = {
+    symbol: refined.symbol,
+    direction: refined.direction,
+    entry: refined.entry,
+    target: refined.target,
+    stopLoss: refined.stopLoss,
+    qty: refined.qty,
+    positionSizeUSD: refined.positionSizeUSD,
+    timestamp: Date.now(),
+    atr: refined.atr,
+    riskPercentage: refined.riskPercentage || 0
+  };
+  try {
+    await redis.hSet('titanium:pending_setups', refined.symbol, JSON.stringify(pendingSetup));
+    await redis.expire('titanium:pending_setups', 3600); // Expire en 1 hora
+    console.log(`[WAITING ROOM] Setup cached for ${refined.symbol}`);
+  } catch (err) {
+    console.error('[WAITING ROOM] Error caching setup:', err.message);
+  }
+  
+  IMPACTO: Cada setup de riesgo refinado ahora se guarda en Redis con TTL de 1h
+
+CAMBIO #2: Limpieza en registerPosition (Línea ~2200)
+  Ubicación: Función que se ejecuta cuando se abre una posición
+  
+  CÓDIGO AÑADIDO:
+  ───────────────
+  // 🛡️ v10.0: SALA DE ESPERA - Limpiar setup de pending cuando se ejecuta
+  try {
+    await redis.hdel('titanium:pending_setups', pos.symbol);
+    log(`[WAITING ROOM] ✅ Setup removido de espera para ${pos.symbol} (ORDEN EJECUTADA)`);
+  } catch (err) {
+    log(`[WAITING ROOM] ⚠️ Error limpiando setup: ${err.message}`);
+  }
+  
+  IMPACTO: Cuando una orden se ejecuta → se elimina del caché de espera
+
+CAMBIO #3: Limpieza Automática de Setups Expirados (Línea ~2345)
+  Ubicación: Nueva función cleanExpiredPendingSetups() + loop principal
+  
+  CÓDIGO AÑADIDO:
+  ───────────────
+  async function cleanExpiredPendingSetups() {
+    try {
+      const allSetups = await redis.hgetall('titanium:pending_setups') || {};
+      const now = Date.now();
+      const expirThresholdMs = 3600000; // 1 hora
+      let expired = 0;
+      for (const [symbol, setupJson] of Object.entries(allSetups)) {
+        try {
+          const setup = JSON.parse(setupJson);
+          const setupAge = now - (setup.timestamp || now);
+          if (setupAge > expirThresholdMs) {
+            await redis.hdel('titanium:pending_setups', symbol);
+            log(`[WAITING ROOM] ⏱️ Setup expirado para ${symbol}...`);
+            expired++;
+          }
+        } catch (e) { await redis.hdel('titanium:pending_setups', symbol); }
+      }
+      if (expired > 0) log(`[WAITING ROOM] 🧹 Limpieza: ${expired} setups expirados`);
+    } catch (e) { log(`[WAITING ROOM] ⚠️ Error: ${e.message}`); }
+  }
+  
+  + Llamada en main() loop cada 30s:
+  await cleanExpiredPendingSetups();
+  
+  IMPACTO: Setups viejos (> 1h) se limpian automáticamente
+
+
+📝 ARCHIVO 2: backend/scripts/wf-classic-hud.cjs
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+CAMBIO #1: Nueva Función getPendingSetups() (Línea ~225)
+  Ubicación: Después de getActivePositions(), antes de getRadarTargets()
+  
+  FUNCIONALIDAD:
+  ──────────────
+  - Lee Redis key: titanium:pending_setups (hash)
+  - Para cada setup:
+    * Calcula DISTANCIA % (cuánto falta para tocar entry price)
+    * Colorea según distancia: ROJO (>1%) | AMARILLO (0.1-1%) | VERDE (<0.1%)
+    * Obtiene precio actual desde Redis
+    * Calcula AGE (cuánto tiempo lleva esperando)
+  - Ordena por distancia (más cercanos primero)
+  - Retorna top 10 setups
+  
+  COLUMNAS DEVUELTAS:
+  ───────────────────
+  - symbol: Ej "BTC"
+  - side: "▲ BUY" o "▼ SELL" con colores
+  - entry: Precio de entrada en color cyan
+  - target: TP en verde
+  - stopLoss: SL en rojo
+  - qty: Cantidad de monedas
+  - distance: Porcentaje en rojo/amarillo/verde
+  - age: Tiempo en espera
+
+CAMBIO #2: Nueva Tabla en render() (Línea ~550)
+  Ubicación: Después de tabla SNIPER, antes de AUDIT
+  
+  CÓDIGO AÑADIDO:
+  ───────────────
+  // ═══ v10.0 SALA DE ESPERA TÁCTICA (PENDING ENTRIES) ═══
+  try {
+    const pending = await getPendingSetups();
+    const tWaiting = new Table({
+      head: [B+'ACTIVO', B+'LADO', B+'PRECIO ENTRADA', B+'TARGET', 
+             B+'STOP LOSS', B+'QTY ($20)', B+'DISTANCIA %', B+'EDAD'],
+      chars: BOX,
+      style: { head: [], border: [GRY], padding: 1 },
+      colWidths: [10, 10, 16, 16, 16, 18, 14, 8]
+    });
+    const pendingCount = pending[0].symbol && pending[0].symbol.toString()
+                         .includes('SIN ESPERAS') ? 0 : pending.length;
+    pending.slice(0, 10).forEach(x => tWaiting.push([x.symbol, x.side, x.entry, 
+                                                       x.target, x.stopLoss, x.qty, 
+                                                       x.distance, x.age]));
+    console.log('\n' + C.b(C.y('  ⏳ SALA DE ESPERA TÁCTICA (PENDING ENTRIES)')) + 
+                C.w(' | ' + pendingCount + ' francotiradores preparados'));
+    console.log(tWaiting.toString());
+  } catch { console.log('⏳ SALA DE ESPERA TÁCTICA | ⚠️ Error'); }
+  
+  IMPACTO: Nueva tabla en el HUD que renderiza cada 3 segundos
+
+
+════════════════════════════════════════════════════════════════════════════════
+                           DIAGRAMA DE FLUJO COMPLETO
+════════════════════════════════════════════════════════════════════════════════
+
+    ┌─────────────────┐
+    │   Analyst       │ → "Si BTC baja de $94.1k, hay OB"
+    │   (Signals)     │
+    └────────┬────────┘
+             │ ANALYSIS_COMPLETE
+             ▼
+    ┌─────────────────┐
+    │ RiskManager     │ ← Recibe señal, calcula riesgo
+    │ v10.0 NUEVO:    │
+    │ + Cachea setup  │
+    │ + TTL 1 hora    │
+    └────────┬────────┘
+             │ RISK_DECISION
+             │ + titanium:pending_setups
+             ├─────────────────────────────────────────────────┐
+             │                                                 │
+             ▼                                                 ▼
+    ┌─────────────────┐                             ┌──────────────────────┐
+    │   Executor      │                             │  CEO/Monitor (HUD)   │
+    │   (Exec Order)  │                             │  wf-classic-hud.cjs  │
+    │                 │ ← Recibe RISK_DECISION      │                      │
+    │  Si precio      │                             │  Lee Redis:          │
+    │  toca entry:    │                             │  titanium:pending_   │
+    │  COMPRA         │                             │  setups (cada 3s)    │
+    │  + Limpia caché │                             │                      │
+    └────────┬────────┘                             │  VE: "⏳ SALA DE     │
+             │ POSITION_OPEN                        │  ESPERA TÁCTICA"     │
+             │ + hdel pending                        │  - 4 francotiradores │
+             │                                       │  - BTC a 0.05% dist  │
+             ▼                                       │  - XRP a 0.12% dist  │
+    Posición abierta                                └──────────────────────┘
+    ✅ Actualiza HUD
+
+
+════════════════════════════════════════════════════════════════════════════════
+                              EJEMPLO OPERACIONAL
+════════════════════════════════════════════════════════════════════════════════
+
+TIMESTAMP: 12:34:45 UTC
+
+▶️ PASO 1: RiskManager calcula setup para XRP
+   ├─ Señal: XRP OB bullish
+   ├─ Entry: $1.3700
+   ├─ Target: $1.4290 (ATR*3)
+   ├─ SL: $1.2480 (ATR*1.5)
+   ├─ Qty: 14.6090 monedas ($20)
+   ├─ Publica: RISK_DECISION
+   └─ CACHEA: titanium:pending_setups['XRPUSDT'] = {...}
+   
+   Redis hSet: ✅
+   TTL: 3600s
+
+▶️ PASO 2: CEO abre HUD en Frankfurt
+   ssh ubuntu@158.180.47.254 "cd backend && node scripts/wf-classic-hud.cjs"
+   
+   Pantalla (cada 3s):
+   ┌─────────────────────────────────────────────────────────┐
+   │ ⏳ SALA DE ESPERA TÁCTICA | 1 francotirador preparado   │
+   ├─────────────────────────────────────────────────────────┤
+   │ XRP │ ▲ BUY │ $1.3700 │ $1.4290 │ $1.2480 │ 14.6090 coins │
+   │     │       │         │         │         │  0.12%  │ 3m │
+   └─────────────────────────────────────────────────────────┘
+   
+   CEO: "⚡ XRP está a 0.12% del entry. Disparo en segundos."
+
+▶️ PASO 3: Precio de XRP cae a $1.3700
+   Executor: "BUY 14.6090 XRP @ $1.3700" ✅
+   
+   Redis hdel: ✅ (setup eliminado de espera)
+   
+   HUD (siguiente refresco):
+   └─> XRP desaparece de SALA DE ESPERA
+   └─> Aparece en POSICIONES ACTIVAS
+
+▶️ PASO 4: Setups old (>1h)
+   cleanExpiredPendingSetups() cada 30s
+   
+   Si XRP hubiese estado esperando > 1h:
+   └─> Automáticamente eliminado
+   └─> Log: "[WAITING ROOM] ⏱️ Setup expirado para XRPUSDT (62min de espera)"
+
+
+════════════════════════════════════════════════════════════════════════════════
+                         MONITOREO Y DEBUGGING FRANKFURT
+════════════════════════════════════════════════════════════════════════════════
+
+📊 VER TODOS LOS SETUPS EN ESPERA (Redis CLI):
+
+  ssh ubuntu@158.180.47.254
+  redis-cli
+  
+  > HGETALL titanium:pending_setups
+  
+  Retorna:
+  1) "BTCUSDT"
+  2) "{\"symbol\":\"BTCUSDT\",\"direction\":\"buy\",\"entry\":94100,...}"
+  3) "XRPUSDT"
+  4) "{\"symbol\":\"XRPUSDT\",\"direction\":\"buy\",\"entry\":1.37,...}"
+  5) "LINKUSDT"
+  6) "{\"symbol\":\"LINKUSDT\",\"direction\":\"sell\",\"entry\":18.42,...}"
+
+
+📊 VER TIEMPO DE EXPIRACIÓN:
+
+  > TTL titanium:pending_setups
+  (integer) 3580   ← Segundos restantes (59min 40s)
+
+
+📊 LIMPIAR MANUALMENTE TODOS LOS SETUPS (si es necesario):
+
+  > DEL titanium:pending_setups
+  (integer) 1
+
+
+📊 LOGS DE RISKMANAGER (verificar cacheo):
+
+  pm2 logs EtherAI-RiskManager | grep "WAITING ROOM"
+  
+  Esperado:
+  [WAITING ROOM] Setup cached for BTCUSDT
+  [WAITING ROOM] ✅ Setup removido de espera para BTCUSDT (ORDEN EJECUTADA)
+  [WAITING ROOM] 🧹 Limpieza: 2 setups expirados eliminados
+
+
+════════════════════════════════════════════════════════════════════════════════
+                        VERIFICACIÓN POST-DEPLOYMENT
+════════════════════════════════════════════════════════════════════════════════
+
+CHECKLIST FRANKFURT (158.180.47.254):
+
+☐ 1. Upload archivos:
+      ├─ backend/src/engine/riskManager.js ✅
+      └─ backend/scripts/wf-classic-hud.cjs ✅
+
+☐ 2. Restart RiskManager:
+      pm2 restart EtherAI-RiskManager
+      pm2 logs EtherAI-RiskManager | grep WAITING
+
+☐ 3. Ejecutar HUD:
+      node backend/scripts/wf-classic-hud.cjs
+      
+      VER EN PANTALLA:
+      └─> Nueva tabla "⏳ SALA DE ESPERA TÁCTICA"
+
+☐ 4. Generar trade para validar flujo:
+      - Enviar señal al RiskManager
+      - Verificar Redis: HGETALL titanium:pending_setups
+      - Verificar HUD: aparece en SALA DE ESPERA?
+      - Ejecutar trade: desaparece?
+
+☐ 5. Validar limpieza:
+      - Esperar 1 hora de setup en caché
+      - Verificar logs: "[WAITING ROOM] ⏱️ Setup expirado"
+
+☐ 6. Performance check:
+      - CPU: wf-classic-hud.cjs usa negligible (<0.5%)
+      - Redis: operaciones H* son muy rápidas (<1ms)
+      - HUD refresh: sigue siendo 3s (sin impacto)
+
+
+════════════════════════════════════════════════════════════════════════════════
+                              PREGUNTAS Y RESPUESTAS
+════════════════════════════════════════════════════════════════════════════════
+
+P: ¿Qué pasa si el Executor no recibe la orden?
+R: El setup sigue en caché. Se expira automáticamente en 1 hora.
+   Si el precio sigue bajando (LONG), el Executor intentará entrar en próximos ciclos.
+
+P: ¿Qué pasa si el precio salta rápido (gap)?
+R: Si jump over entry → Executor no entra.
+   Setup se expira después de 1 hora. RiskManager calcula nuevo setup cuando hay nueva señal.
+
+P: ¿Puedo ver la distancia en tiempo real?
+R: SÍ. El HUD recalcula cada 3 segundos leyendo current_price desde Redis.
+   DISTANCIA % se actualiza en vivo.
+
+P: ¿Afecta a la latencia de ejecución?
+R: NO. El cacheo es lectura/escritura a Redis (ultra-rápido).
+   La ejecución sigue igual de rápida (200ms de latencia forex).
+
+P: ¿Puedo ver cuántas monedas tiene cada setup?
+R: SÍ. La columna QTY ($20) muestra exactamente qty = 20 / entry_price.
+
+P: ¿El TTL de 1 hora es configurable?
+R: SÍ. En riskManager.js línea 2070:
+      await redis.expire('titanium:pending_setups', 3600); // cambiar 3600
+      
+   Ej: 1800 = 30 minutos, 7200 = 2 horas
+
+════════════════════════════════════════════════════════════════════════════════
+                             PRÓXIMOS PASOS
+════════════════════════════════════════════════════════════════════════════════
+
+INMEDIATOS (Hoy):
+  1. Deploy a Frankfurt
+  2. Verificar cacheo en Redis
+  3. Probar tabla en HUD
+  4. Validar limpieza de expirados
+
+CORTO PLAZO (Esta semana):
+  1. Añadir persistencia de setups en base de datos (para auditoría histórica)
+  2. Integrar webhooks para alertas (Telegram) cuando setup se ejecuta
+  3. Dashboard web para ver setups desde navegador (no solo terminal)
+
+MEDIANO PLAZO (Este mes):
+  1. Machine Learning: predecir cuáles setups "nunca se ejecutarán" por volatilidad
+  2. Estadísticas: % de setups que llegan a entrada vs que expiran
+  3. Optimización: ajustar multiplicadores ATR basado en tasa de ejecución
+
+════════════════════════════════════════════════════════════════════════════════
+
+✅ IMPLEMENTACIÓN COMPLETA - LISTA PARA FRANKFURT
+
+Fecha: 29 de abril de 2026
+Arquitecto: Comandante Davicho
+Mentor táctico: Candor Quant v10.0
+
+════════════════════════════════════════════════════════════════════════════════

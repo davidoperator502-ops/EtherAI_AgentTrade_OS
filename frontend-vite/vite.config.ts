@@ -7,8 +7,8 @@ const BACKEND_URL = process.env.VITE_BACKEND_URL || 'http://158.180.47.254:3001'
 export default defineConfig({
   base: './',
   server: {
-    host: "::",
-    port: 8081,
+    host: "0.0.0.0",
+    port: 8082,
     hmr: {
       overlay: false,
     },

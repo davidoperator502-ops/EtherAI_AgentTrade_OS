@@ -20,15 +20,19 @@ ssh ubuntu@158.180.47.254 "cd /home/davicho/EtherAI_AgentTrade_OS/backend && nod
 ### Verificación Post-Recovery
 
 ```bash
-# Verificar límites de executors
-ssh ubuntu@158.180.47.254 "pm2 env 52 | grep MAX_CONCURRENT_TRADES"  # PAPER → debe ser 50
-ssh ubuntu@158.180.47.254 "pm2 env 53 | grep MAX_CONCURRENT_TRADES"  # LIVE → debe ser 15
+# v10.15 OMEGA-ALPHA: PAPER y LIVE simétricos a 8
+ssh ubuntu@158.180.47.254 "pm2 env 52 | grep MAX_CONCURRENT_TRADES"  # Debe ser 8
+ssh ubuntu@158.180.47.254 "pm2 env 52 | grep MAX_LEVERAGE"           # Debe ser 10
+ssh ubuntu@158.180.47.254 "pm2 env 52 | grep KELLY_FRACTION"         # Debe ser 0.5
 
-# Verificar Redis
+# Verificar Redis — v10.15 keys
 ssh ubuntu@158.180.47.254 "redis-cli GET system:version"
 ssh ubuntu@158.180.47.254 "redis-cli GET system:defcon_config"
+ssh ubuntu@158.180.47.254 "redis-cli GET atr:avg14:BTCUSDT"          # Baseline debe existir
+ssh ubuntu@158.180.47.254 "redis-cli GET atr:avg14:history:BTCUSDT | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); print(d[-1])'"  # Último día histórico
 
-# Verificar procesos
+# Verificar procesos — debe incluir EtherAI-ATR-Avg14
+ssh ubuntu@158.180.47.254 "pm2 list | grep -E 'Executor|RiskManager|Analyst|ATR-Avg14|Panopticon'"
 ssh ubuntu@158.180.47.254 "pm2 list"
 ```
 

@@ -6,7 +6,7 @@
 # ═══════════════════════════════════════════════════════════════
 # RULE 1: READ ARCHITECTURE FIRST
 # ═══════════════════════════════════════════════════════════════
-# Before suggesting ANY code change, read OMNI_ARCHITECTURE_V9.md completely.
+# Before suggesting ANY code change, read docs/architecture/OMNI_ARCHITECTURE_V9.md completely.
 # This document contains the master architecture, Redis key registry,
 # and immutable safety zones.
 

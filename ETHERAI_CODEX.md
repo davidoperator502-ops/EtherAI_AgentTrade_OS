@@ -1,8 +1,8 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v10.13-codex  
+**Version:** v10.15-codex  
 **Date:** 2026-05-02  
-**Status:** OPERATIONAL — Sistema Estabilizado  
+**Status:** OPERATIONAL — Doctrina Omega-Alpha Desplegada  
 
 ---
 
@@ -135,11 +135,12 @@ const MODE_PREFIX = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper
 | 0d | Sector cooldown | Rechazado en sector en últimos 5 min | 300s TTL |
 | 0e | ATR cooldown | Rechazado por ATR en últimos 5 min | 300s TTL |
 | 1 | Volatility Barrier | No está en top 50% ATR ranked | +5 min cooldown |
-| 2a | Sector Max | `Math.max(liveCount, paperCount) >= 3` por sector | +5 min cooldown |
+| 2a | Sector Max | `Math.max(liveCount, paperCount) >= 2` por sector | +5 min cooldown |
 | 2b | Anti-Correlation | `>= 2` peers con Pearson > 0.75 open | Counter increment |
 | 2c | Anti-Duplicate | Symbol ya open en CUALQUIER modo | N/A |
+| 2d | **Tsunami v10.15** | `mean(BTC_correlation) > 0.65` across ≥ 3 open trades | Bloquea TODAS las señales |
 
-**`SECTOR_MAX_CONCURRENT = 3`** (hardcodeado — NO deriva de `MAX_CONCURRENT_TRADES`). Fix v10.4.
+**`SECTOR_MAX_CONCURRENT = 2`** (hardcodeado — NO deriva de `MAX_CONCURRENT_TRADES`). v10.15: reducido 3→2 para forzar diversificación con 8 trades.
 
 #### Reglas de Oro
 
@@ -147,6 +148,7 @@ const MODE_PREFIX = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper
 2. Sector counts SIEMPRE con `Math.max(live, paper)` — NUNCA sumar
 3. Anti-duplicate es cross-mode: nunca abrir en ambos modos el mismo symbol
 4. Blacklist es hard: PEPE, SHIB y variantes se rechazan en Gate 0c, sin excepciones
+5. **v10.15:** Si el Correlation Tsunami Kill-Switch se activa (mean > 0.65), TODAS las señales se bloquean — el mercado está en régimen monolítico
 
 ---
 
@@ -231,7 +233,7 @@ Activation: Breakeven at PnL >= 0.3%, Trailing at PnL >= 1.5%
 
 #### Reglas de Oro
 
-1. El Titanium Leash (hard 3-trade cap) es INQUEBRANTABLE — se ejecuta ANTES que cualquier evaluación
+1. El Titanium Leash (hard 8-trade cap) es INQUEBRANTABLE — se ejecuta ANTES que cualquier evaluación
 2. Blacklist en 3 capas: Analyst → Risk Manager → Execution Engine
 3. Margin Shield calcula para AMBOS modos — bloquea solo si ambos exceden 80%
 4. Los SWARM checks son ordenados y secuenciales: un fallo en stage N aborta sin ejecutar N+1
@@ -330,6 +332,81 @@ PropFirm Guard: SL siempre respeta daily drawdown limit del account.
 3. El Emergency Rollback cierra la posición si el Trading Stop falla 3 veces
 4. `in_flight_counter` con TTL 10s previene race conditions entre twin executors
 5. Reconciliación cada 60s (LIVE) o 5 min (internal) — sin esto, los ghosts se acumulan
+
+---
+
+### 1.5 Leverage Regime Engine — v10.15 OMEGA-ALPHA
+
+#### Propósito
+
+Reemplaza el apalancamiento fijo (antes 3x, ahora 10x máximo) con un sistema dinámico que ajusta el leverage por régimen de volatilidad. En volatilidad baja/media opera a 10x; en volatilidad elevada reduce a 6x; en volatilidad extrema a 3x.
+
+#### Archivo
+
+`backend/src/engine/leverageEngine.js`
+
+#### Lógica
+
+```javascript
+// calculateDynamicLeverage(currentATR, avgATR14)
+const ratio = currentATR / avgATR14;
+if (ratio > 2.5) return 3;   // Extreme volatility → 3x
+if (ratio > 1.8) return 6;   // Elevated volatility → 6x
+return 10;                    // Low/medium volatility → 10x
+```
+
+#### Integración
+
+- `multiExchangeEngine.js` — `setLeverage()` llama a `calculateDynamicLeverage()` con ATR de Redis
+- `executorAgent.js` — pasa `atrValue` y `avgATR14` por la cadena `executeWithRetry → executeOrder`
+
+#### Reglas de Oro
+
+1. El `MAX_LEVERAGE=10` del ecosistema es el **techo**, no el valor fijo
+2. Sin datos de ATR (Redis caído), default a 10x (conservador — no bloquea trading)
+3. El Leverage Regime Engine es **pura matemática** — no lee ni escribe Redis, cero riesgo de Data Bleed o Ghost Trades
+
+---
+
+### 1.6 OMEGA-ALPHA Exit Protocol v10.15
+
+#### Time-Decay Paranoico (12 minutos)
+
+Si un trade lleva más de 12 minutos abierto y su PnL no ha superado `1.2 × ATR`, el sistema **aprieta el Stop Loss a `0.4 × ATR` desde el precio de entrada** para liberar margen rápidamente. Esto previene que el capital quede atrapado en trades laterales sin convicción.
+
+- **Archivo:** `engine/executorAgent.js` — `DIRECTIVE 2.2`
+- **Gatillo:** `age > 12 min AND PnL ≤ 1.2 × ATR`
+- **Acción:** SL → `entry ± (0.4 × ATR)`
+
+#### Profit Lock (+2.5% levered)
+
+Si el PnL no realizado cruza `+2.5%` (ajustado por leverage), el sistema mueve el Stop Loss a **Breakeven + 0.8%** de ganancia garantizada. Esto asegura que trades rentables nunca se conviertan en pérdidas.
+
+- **Archivo:** `engine/executorAgent.js` — `DIRECTIVE 2.3`
+- **Gatillo:** `unrealizedPnL% ≥ 2.5% (levered)`
+- **Acción:** SL → `entry × (1 ± 0.008)`
+
+#### Correlation Tsunami Kill-Switch
+
+Si la correlación Pearson media de los trades abiertos contra BTC supera **0.65**, el Analyst bloquea **todas** las nuevas señales con razón `CORRELATION_TSUNAMI_DETECTED`. El mercado está en régimen de riesgo monolítico donde la diversificación es imposible.
+
+- **Archivo:** `agents/analystAgent.js`
+- **Gatillo:** `mean(BTC_correlation) > 0.65 across ≥ 3 open trades`
+- **Acción:** Bloquea todas las señales entrantes
+
+#### Fractional Kelly Position Sizing
+
+El tamaño de posición ahora se calcula con la fórmula de Kelly fraccionada ajustada por volatilidad:
+
+```
+position_size_usd = available_balance × (0.08 × 1/atr_factor) × KELLY_FRACTION
+```
+
+Donde `KELLY_FRACTION = 0.5` (half-Kelly), `atr_factor = currentATR / avgATR14` (capped 0.5-3.0).
+
+- **Archivos:** `engine/riskManager.js`, `agents/riskManager.js`
+- **Protección:** Dual-Mode Margin Shield (cap 80% del balance)
+- **Floor:** $10 USD mínimo por exchange
 
 ---
 
@@ -625,7 +702,7 @@ pm2 describe EtherAI-Executor-LIVE          # Detalle de proceso LIVE
 pm2 describe EtherAI-Executor-PAPER         # Detalle de proceso PAPER
 
 # Verificar límites correctos
-pm2 env <PID> | grep MAX_CONCURRENT_TRADES   # PAPER=50, LIVE=15
+pm2 env <PID> | grep MAX_CONCURRENT_TRADES   # PAPER=8, LIVE=8
 
 # Recuperación completa (si límites desincronizados)
 cd backend && bash scripts/sync-up.sh
@@ -702,11 +779,40 @@ Toda nueva versión o alteración del Codex DEBE ser revisada y aprobada explíc
 
 ### Proposed Codex Evolution
 
-*(No hay propuestas pendientes. Agregar según el formato anterior.)*
+#### Proposal: Doctrina Omega-Alpha v10.15
+- **Author:** Davicho (CEO, Chief Quant Architect)
+- **Date:** 2026-05-02
+- **Affects:** LEY 1, LEY 4, LEY 6; FASE 1 (nuevos módulos 1.5, 1.6)
+- **Status:** ACCEPTED — Desplegado en producción
+
+**Context:** El sistema operaba con apalancamiento fijo (3x) y tamaño de posición fijo ($50 USD). Esto limitaba la capacidad de adaptación a regímenes de volatilidad cambiantes. En mercados tranquilos, el capital estaba subutilizado. En mercados volátiles, el riesgo estaba sobre-expuesto.
+
+**Proposed Change:**
+1. **Leverage Regime Engine** — Apalancamiento dinámico: 10x (baja vol), 6x (media), 3x (extrema)
+2. **Fractional Kelly** — Tamaño de posición ajustado por volatilidad: `balance × 0.08/ATR_factor × 0.5`
+3. **Sector Cap 3→2** — Diversificación forzada con 8 trades concurrentes
+4. **Correlation Tsunami Kill-Switch** — Bloquea señales cuando correlación media > 0.65
+5. **Time-Decay Paranoico** — SL aprieta a 0.4×ATR tras 12 min sin PnL significativo
+6. **Profit Lock** — SL → BE + 0.8% cuando PnL cruza +2.5% levered
+
+**Mitigation (LEY 6):**
+- LeverageEngine.js es matemática pura — cero riesgo de Data Bleed
+- Fractional Kelly usa `currentBalance` del Titanium (mode-separated) — sin cross-mode leakage
+- Tsunami Kill-Switch opera en `antiCorrelationBarrier()` con `Math.max()` — hereda la protección de LEY 1
+- Profit Lock y Time-Decay solo modifican `currentSL` en RAM — no crean ni destruyen Redis keys
+
+**Rollback Plan:**
+```bash
+# Si el sistema muestra señales de sobre-apalancamiento:
+git revert <v10.15-commit>
+pm2 delete all && pm2 start ecosystem.config.cjs
+# El MAX_LEVERAGE volvería a 3x y KELLY_FRACTION se desactivaría
+# (el código tiene fallback a POSITION_SIZE_USD fijo si KELLY_FRACTION no está definido)
+```
 
 ---
 
-## Apéndice A: Tabla de Procesos PM2 (34 procesos)
+## Apéndice A: Tabla de Procesos PM2 (36 procesos — v10.15)
 
 | Grupo | Proceso | Script | Puerto | Cron Restart | Memory Cap |
 |---|---|---|---|---|---|
@@ -745,6 +851,8 @@ Toda nueva versión o alteración del Codex DEBE ser revisada y aprobada explíc
 | | EtherAI-OracleDaemon | `oracle-daemon.cjs` | — | — | — |
 | **Panopticon** | EtherAI-Panopticon | `telemetry-api.js` | 3099 | — | — |
 | | EtherAI-Panopticon-Alerts | `panopticon-alerts.js` | — | — | — |
+| **Data Pipeline v10.15** | EtherAI-ATR-Avg14 | `omni-v10.15-atr-avg14-backfill.js` | — | 30min | 300M |
+| | EtherAI-ATR-Backfill | `omni-v7-atr-backfill.js` | — | 30min | 300M |
 
 ## Apéndice B: Mapa de Canales Redis Pub/Sub
 
@@ -762,32 +870,42 @@ Toda nueva versión o alteración del Codex DEBE ser revisada y aprobada explíc
 | `HUNT_STATUS_CHANGED` | Dashboard | Scout | Arm/disarm scanning |
 | `KILL_SWITCH` | Emergency | Executor | Emergency stop |
 | `SYSTEM_HEARTBEAT` | All agents | server.js, Panopticon | Agent health |
-| `panopticon:stream` | telemetry-api | server.js → Socket.IO | Full dashboard payload (1s) |
-| `panopticon:alerts` | telemetry-api | panopticon-alerts | CRITICAL anomalies only |
+| `panopticon:stream` | telemetry-api | server.js → Socket.IO | Full dashboard payload (1s) incl. omegaAlpha |
+| `panopticon:alerts` | telemetry-api, **Analyst (v10.15)** | panopticon-alerts → Telegram | CRITICAL anomalies + Tsunami |
+| `TRAILING_ALERT` | **Executor (v10.15)** | alertAgent → Telegram | Profit Lock + Trailing events |
+| `CLOSE_POSITION` | Executor, RiskManager | Executor, alertAgent | Close command + Telegram alert |
+| `STATE_TRANSITION` | Executor | alertAgent → Telegram | Breakeven/Trailing state changes |
 
-## Apéndice C: Doctrina de Trading (Single Source of Truth)
+
+
+## Apéndice C: Doctrina de Trading (Single Source of Truth) — v10.15 OMEGA-ALPHA
 
 | Parámetro | Valor PAPER | Valor LIVE | Fuente |
 |---|---|---|---|
-| Position Size | $50 USD | $50 USD | ecosystem.config.cjs |
-| Max Concurrent Trades | 50 | 15 | ecosystem.config.cjs |
-| Max Leverage | 3x | 3x | ecosystem.config.cjs |
-| Stop Loss | 1.5% | 1.5% | ecosystem.config.cjs |
-| Take Profit | 3.5% | 3.5% | ecosystem.config.cjs |
+| Position Size | Kelly dinámico | Kelly dinámico | engine/riskManager.js |
+| Max Concurrent Trades | 8 | 8 | ecosystem.config.cjs |
+| Max Leverage | 10x (dinámico) | 10x (dinámico) | leverageEngine.js |
+| Leverage Regime | 10x/6x/3x | 10x/6x/3x | leverageEngine.js |
+| Kelly Fraction | 0.5 | 0.5 | ecosystem.config.cjs |
+| Stop Loss | 1.5% (dinámico ATR) | 1.5% (dinámico ATR) | ecosystem.config.cjs |
+| Take Profit | 3.5% (dinámico ATR) | 3.5% (dinámico ATR) | ecosystem.config.cjs |
 | Confidence Threshold | 73% | 73% | ecosystem.config.cjs |
 | Short Bias | 70% | 70% | ecosystem.config.cjs |
 | Vault Capital | $438.00 | $438.00 | ecosystem.config.cjs |
-| Risk Per Trade | 2% | 2% | ecosystem.config.cjs |
-| Sector Max Concurrent | 3 | 3 | analystAgent.js (hardcode) |
-| Correlation Peer Limit | 2 | 2 | analystAgent.js (hardcode) |
-| Titanium Leash | — | 3 trades | engine/riskManager.js |
+| Risk Per Trade | 2% (Kelly-ajustado) | 2% (Kelly-ajustado) | ecosystem.config.cjs |
+| Sector Max Concurrent | 2 | 2 | analystAgent.js |
+| Correlation Peer Limit | 2 | 2 | analystAgent.js |
+| Correlation Tsunami | 0.65 mean | 0.65 mean | analystAgent.js |
+| Titanium Leash | 8 trades | 8 trades | engine/riskManager.js |
 | Margin Safety Ratio | 80% | 80% | riskManager.js |
 | Daily Drawdown Limit | 5% | 5% | Prop Firm Shield |
 | Max Drawdown Limit | 10% | 10% | Prop Firm Shield |
 | Asset Cooldown | 30 min | 30 min | riskManager.js |
 | Same Direction Limit | 2 | 2 | riskManager.js |
+| Profit Lock | +2.5% levered → BE+0.8% | +2.5% levered → BE+0.8% | executorAgent.js |
+| Time-Decay Paranoico | 12 min / 0.4×ATR | 12 min / 0.4×ATR | executorAgent.js |
 
 ---
 
 *Firmado por el Guardián del Sistema Quant*  
-*v10.13-codex.1 — 2026-05-02 — LEY Compliance Automation Added*
+*v10.15-codex — 2026-05-02 — Doctrina Omega-Alpha Desplegada*

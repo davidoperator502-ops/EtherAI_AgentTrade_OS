@@ -8,6 +8,7 @@ import {
     shouldReceiveQuantumSleep,
     PLANS 
 } from '../models/sentinelDb.js';
+import { isInQuantumSleepHours } from '../models/subscribers.js';
 
 let emailSystemHealthy = false;
 let consecutiveEmailFailures = 0;

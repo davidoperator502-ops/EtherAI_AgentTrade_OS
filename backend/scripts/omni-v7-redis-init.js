@@ -136,7 +136,7 @@ async function main() {
   await redis.set('system:defcon_config', JSON.stringify({
     liquidationDelayMs: 150,
     flashCrashThreshold: -0.09,
-    sectorMaxConcurrent: 3
+    sectorMaxConcurrent: 2  // [v10.15 OMEGA-ALPHA] reduced 3→2 for diversification
   }));
 
   console.log('');

@@ -106,7 +106,7 @@ async function reallocateCapital(metrics) {
     return { emergency: true, reason: 'max_drawdown' };
   }
   
-  // ━━ v7.0: Calcular capacidad del sistema con $100 fijos ━━
+  // ━━ v10.15: Calcular capacidad del sistema con Kelly dinámico ━━
   const [paperOpen, liveOpen] = await Promise.all([
     redis.scard('executor:paper:open_trades'),
     redis.scard('executor:live:open_trades')

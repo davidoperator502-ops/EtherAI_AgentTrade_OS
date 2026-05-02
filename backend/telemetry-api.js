@@ -134,6 +134,24 @@ async function getRedisState() {
     metrics[k] = metricsValues[i] ? parseInt(metricsValues[i]) : 0;
   });
 
+  const smcSymbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'ADAUSDT'];
+  const smc = {};
+  for (const sym of smcSymbols) {
+    try {
+      const metaRaw = await redis.get(`smc:meta:${sym}`).catch(() => null);
+      if (metaRaw) {
+        const meta = JSON.parse(metaRaw);
+        smc[sym] = {
+          symbol: sym.replace('USDT', ''),
+          obCount: (meta.bullObsCount || 0) + (meta.bearObsCount || 0),
+          fvgCount: meta.fvgsCount || 0,
+          sweepCount: meta.sweepsCount || 0,
+          strength: Math.min(100, Math.round(((meta.bullObsCount || 0) + (meta.bearObsCount || 0) + (meta.fvgsCount || 0)) / 8 * 100)),
+        };
+      }
+    } catch { /* skip */ }
+  }
+
   return {
     liveTrades: liveOrders,
     paperTrades: paperOrders,
@@ -149,6 +167,7 @@ async function getRedisState() {
       paper: paperAudit.map(s => { try { return JSON.parse(s); } catch { return null; } }).filter(Boolean),
     },
     metrics,
+    smc,
   };
 }
 
@@ -392,10 +411,11 @@ const STREAM_INTERVAL = 1000;
 async function publishPanopticonStream() {
   try {
     const pm2List = await getPM2List();
-    const [redisData, pipelineData, statusData] = await Promise.all([
+    const [redisData, pipelineData, statusData, anomalyData] = await Promise.all([
       getRedisState(),
       (async () => { const keys = await redis.keys('oracle:features:*').catch(() => []); const symbols = keys.map(k => k.replace('oracle:features:', '')); const hotscores = await redis.mget(...symbols.map(s => `hotscore:${s}`)).catch(() => symbols.map(() => null)); const scoutData = {}; for (let i = 0; i < symbols.length; i++) { if (hotscores[i] && parseFloat(hotscores[i]) > 50) { scoutData[symbols[i]] = { hotscore: parseFloat(hotscores[i]) }; } } const metricsKeys = ['metrics:barrier_sector_rejected', 'metrics:barrier_atr_rejected', 'metrics:barrier_correlation_rejected', 'metrics:confidence_veto_count', 'metrics:regime_veto_count', 'metrics:confluence_veto_count']; const metricsValues = await redis.mget(...metricsKeys).catch(() => metricsKeys.map(() => null)); const barriers = {}; metricsKeys.forEach((k, i) => { barriers[k.replace('metrics:', '')] = metricsValues[i] ? parseInt(metricsValues[i]) : 0; }); const liveTrades = await redis.smembers('executor:live:open_trades').catch(() => []); const paperTrades = await redis.smembers('executor:paper:open_trades').catch(() => []); return { scout: { activeAssets: symbols.length, passing: Object.keys(scoutData).length }, analyst: { barriers }, riskManager: { vetoes: { confidence: barriers.confidence_veto_count, regime: barriers.regime_veto_count, confluence: barriers.confluence_veto_count } }, executor: { liveOpen: liveTrades.length, paperOpen: paperTrades.length } }; })(),
       (async () => { const pipeline = redis.pipeline(); pipeline.get('mode:current'); pipeline.get('berserker:active'); pipeline.get('berserker:stairlock:core'); pipeline.get('capital:allocation'); pipeline.get(' Kill_Switch:engaged'); pipeline.get(' Kill_Switch:reason'); pipeline.scard('executor:live:open_trades'); pipeline.scard('executor:paper:open_trades'); pipeline.get('metrics:deadman:status'); pipeline.get('system:version'); const results = await pipeline.exec(); return { timestamp: Date.now(), version: results[9]?.[1] || 'v10.12', mode: results[0]?.[1] || 'PAPER', berserker: results[1]?.[1] === 'true', stairlock: results[2]?.[1] ? parseFloat(results[2][1]) : null, capital: results[3]?.[1] ? JSON.parse(results[3][1]) : null, killSwitch: { engaged: results[4]?.[1] === 'true', reason: results[5]?.[1] || null }, liveOpenTrades: results[6]?.[1] || 0, paperOpenTrades: results[7]?.[1] || 0, deadman: results[8]?.[1] || 'unknown' }; })(),
+      detectAnomalies(pm2List),
     ]);
 
     const healthData = {
@@ -404,18 +424,45 @@ async function publishPanopticonStream() {
       system: { memoryUsedMB: Math.round(process.memoryUsage().heapUsed / 1024 / 1024), rssMB: Math.round(process.memoryUsage().rss / 1024 / 1024), uptime: pm2List.filter(p => p.status === 'online').reduce((min, p) => Math.min(min, p.uptime), Infinity) || 0 },
     };
 
-    const anomalyData = await detectAnomalies(pm2List);
+    // [v10.15 OMEGA-ALPHA] Read v10.15 metrics for dashboard
+    const omegaKeys = ['metrics:correlation_tsunami_blocked', 'titanium:balance', 'titanium:paper_balance'];
+    const omegaValues = await redis.mget(...omegaKeys).catch(() => omegaKeys.map(() => null));
+    const omegaAlpha = {
+      tsunamiBlockedCount: omegaValues[0] ? parseInt(omegaValues[0]) : 0,
+      liveBalance: omegaValues[1] ? parseFloat(omegaValues[1]) : null,
+      paperBalance: omegaValues[2] ? parseFloat(omegaValues[2]) : null,
+      kellyFraction: parseFloat(process.env.KELLY_FRACTION) || 0.5,
+      maxLeverage: parseInt(process.env.MAX_LEVERAGE) || 10,
+      sectorMax: 2,
+      concurrentMax: 8,
+    };
 
     const payload = {
       timestamp: Date.now(),
       health: healthData,
       redisState: redisData,
-      anomalies: anomalyData,
+      anomalies: {
+        anomalyCount: anomalyData.length,
+        systemStable: anomalyData.filter(a => a.severity === 'CRITICAL').length === 0,
+        isCloneArmy: anomalyData.some(a => a.type === 'CLONE_ARMY'),
+        anomalies: anomalyData,
+      },
       pipeline: pipelineData,
       v7Status: statusData,
+      omegaAlpha,  // [v10.15]
     };
 
     await redis.publish('panopticon:stream', JSON.stringify(payload));
+
+    const criticals = anomalyData.filter(a => a.severity === 'CRITICAL');
+    if (criticals.length > 0) {
+      await redis.publish('panopticon:alerts', JSON.stringify({
+        timestamp: Date.now(),
+        severity: 'CRITICAL',
+        count: criticals.length,
+        items: criticals,
+      }));
+    }
   } catch (err) {
     console.error('[TELEMETRY] Stream publish error:', err.message);
   }

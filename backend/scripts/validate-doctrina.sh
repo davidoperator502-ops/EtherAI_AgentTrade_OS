@@ -141,7 +141,7 @@ check_value() {
 
 check_value "POSITION_SIZE_USD" "50"
 check_value "MAX_CONCURRENT_TRADES" "8"
-check_value "MAX_LEVERAGE" "3"
+check_value "MAX_LEVERAGE" "10"
 check_value "STOP_LOSS_PCT" "0.015"
 check_value "TAKE_PROFIT_PCT" "0.035"
 check_value "CONFIDENCE_THRESHOLD" "73"
@@ -150,6 +150,7 @@ check_value "TRADE_FEE_TAKER" "0.00055"
 check_value "TRADE_FEE_MAKER" "0.0002"
 check_value "RISK_PER_TRADE" "0.02"
 check_value "VAULT_CAPITAL" "438.00"
+check_value "KELLY_FRACTION" "0.5"
 echo
 
 echo "════════════════════════════════════════════════════════════"

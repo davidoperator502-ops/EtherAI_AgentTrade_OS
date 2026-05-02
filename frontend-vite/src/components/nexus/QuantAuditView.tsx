@@ -94,7 +94,7 @@ interface Trade {
   sl?: string;
   // ━━ v7.0 Omni-Volatility Asimétrica ━━
   sector?: string;            // Sector del activo (L1_Mayor, Memecoin, DeFi, etc.)
-  positionSizeUSD?: number;   // $100 fijos por trade
+  positionSizeUSD?: number;   // Kelly dinámico (v10.15)
   atrSource?: string;         // 'redis' | 'signal' | 'api' | 'estimated'
   leverage?: number;          // Apalancamiento usado
   marginUsed?: number;        // Margen real utilizado
@@ -598,7 +598,7 @@ const TacticalTooltip = React.memo(({ active, payload }: { active?: boolean; pay
 });
 
 const QuantAuditView: React.FC = () => {
-  const reportContainerRef = useRef<HTMLDivElement>(null);
+  // const reportContainerRef = useRef<HTMLDivElement>(null); // REMOVED: unused variable causing build error
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -623,7 +623,6 @@ const QuantAuditView: React.FC = () => {
   const [showV7Panel, setShowV7Panel] = useState(false);
   const [showCorrelationMatrix, setShowCorrelationMatrix] = useState(false);
   const [selectedCorrelationPair, setSelectedCorrelationPair] = useState<{ s1: string; s2: string; corr: number } | null>(null);
-  const reportContainerRef = useRef<HTMLDivElement>(null);
 
   // ━━ v7.0 Omni-Volatility Metrics: Barreras, Sectores, DEFCON ━━
   const { status: v7Status, sectors: v7Sectors, barrierMetrics: v7Barriers, loading: v7Loading, updateSector, sectorForSymbol, isTop30ATR } = useV7Metrics(30000);
@@ -1399,7 +1398,7 @@ const filteredTrades = useMemo(() => {
           {v7Sectors?.sectors && (
             <div className="bg-[#111] rounded-lg p-2 border border-white/5">
               <div className="text-[9px] text-neutral-500 uppercase tracking-wider mb-2 flex items-center gap-1">
-                <Layers size={10} /> SECTORES ({v7Sectors.totalAssets} activos — máx {v7Barriers?.sectorBarrier?.maxConcurrent ?? 3} trades/sector)
+                <Layers size={10} /> SECTORES ({v7Sectors.totalAssets} activos — máx {v7Barriers?.sectorBarrier?.maxConcurrent ?? 2} trades/sector)
               </div>
               <div className="flex flex-wrap gap-1">
                 {Object.entries(v7Sectors.sectors).sort((a, b) => b[1].length - a[1].length).map(([sector, symbols]: [string, any]) => {
@@ -1841,9 +1840,9 @@ const filteredTrades = useMemo(() => {
                             <td className="px-4 py-3 text-right">
                               <span className="font-mono text-xs text-neutral-300">${parseFloat(trade.entry).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                             </td>
-                            {/* ━━ v7.0: Posición $100 Fijos + Leverage ━━ */}
+                            {/* ━━ v10.15: Kelly dinámico + Leverage ━━ */}
                             <td className="px-3 py-3 text-right">
-                              <span className="font-mono text-xs text-cyan-300">${trade.positionSizeUSD || 100}</span>
+                              <span className="font-mono text-xs text-cyan-300">${trade.positionSizeUSD || 50}</span>
                               <span className="text-[9px] text-neutral-600 ml-1">{trade.leverage || 2}x</span>
                             </td>
                             <td className="px-4 py-3 text-right">
@@ -1912,6 +1911,14 @@ const filteredTrades = useMemo(() => {
                                         PnL: {isTradePositive ? '+' : ''}{tradePnl.toFixed(2)} ({trade.pnlPercent}%)
                                       </span>
                                     </div>
+                                  </div>
+                                  {/* ━━ v10.15 OMEGA-ALPHA: Risk detail ━━ */}
+                                  <div className="grid grid-cols-5 gap-2 mt-2 px-2 text-[10px] text-neutral-400 border-t border-white/5 pt-2">
+                                    <div>LEV: <span className="text-cyan-300">{trade.leverage || 10}x</span></div>
+                                    <div>MARGEN: <span className="text-yellow-400">${(trade.marginUsed || 0).toFixed(2)}</span></div>
+                                    <div>SIZE: <span className="text-emerald-400">${(trade.positionSizeUSD || 50).toFixed(0)}</span></div>
+                                    <div>ATR: <span className="text-violet-400">{trade.atrSource || '—'}</span></div>
+                                    <div>SECTOR: <span className="text-orange-400">{trade.sector || '—'}</span></div>
                                   </div>
                                   
                                   {/* CONTEXTO TÉCNICO */}

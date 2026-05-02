@@ -622,7 +622,7 @@ async function render() {
     const paperPnlStr = paperPnl >= 0 ? '+' + paperPnl.toFixed(2) : '' + paperPnl.toFixed(2);
     const livePnlColored = livePnl >= 0 ? CLR.profit(livePnlStr) : CLR.loss(livePnlStr);
     const paperPnlColored = paperPnl >= 0 ? CLR.profit(paperPnlStr) : CLR.loss(paperPnlStr);
-    const maxTrades = 5;
+    const maxTrades = 3;
     const openSlots = Math.max(0, maxTrades - totalTrades);
     const slotsDisplay = totalTrades >= maxTrades ? CLR.loss(openSlots.toString()) : (openSlots <= 1 ? CLR.profit(openSlots.toString()) : openSlots.toString());
     console.log(CLR.border('║') + CLR.dim('  ' + now + ' | Trades: ' + slotsDisplay + '/' + maxTrades + ' | LIVE: ') + livePnlColored + ' | PAPER: ' + paperPnlColored + '  ' + CLR.border('║'));
