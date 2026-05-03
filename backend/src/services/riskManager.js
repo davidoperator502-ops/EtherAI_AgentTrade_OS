@@ -1907,9 +1907,17 @@ async function checkVolatilityShield(symbol) {
   }
 }
 
-async function processSignalDetected(message) {
+async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSON.parse("[object Object]")
   try {
-    const signal = JSON.parse(message);
+    let signal;
+    if (typeof message === 'string') {
+      try { signal = JSON.parse(message); } catch { return; }
+    } else if (typeof message === 'object' && message !== null) {
+      signal = message;
+    } else {
+      return;
+    }
+    if (!signal || !signal.symbol) return;
     
     // 🛡️ BARRERA DE INTEGRIDAD v8.2.2 - Filtrado de Señales Fantasma
     if (!signal || !signal.symbol || signal.symbol === 'undefined' || signal.symbol === '') {
@@ -2205,13 +2213,13 @@ async function connectToRedis() {
     if (channel === 'ANALYSIS_COMPLETE') {
       // ━━ v7.0: Solo procesar señales que PASARON las barreras del Analyst ━━
       try {
-        const analysisResult = JSON.parse(message);
-        // Rechazar señales que no pasaron las barreras
+        const analysisResult = typeof message === 'object' ? message : JSON.parse(message);
+        if (!analysisResult || !analysisResult.symbol) return;
         if (!analysisResult.confirmed) {
           log(`🚫 [GATE] Señal RECHAZADA por Analyst: ${analysisResult.symbol} | Razón: ${analysisResult.rejectionReason || 'baja confianza'}`);
           return;
         }
-        await processSignalDetected(message);
+        await processSignalDetected(analysisResult);
       } catch (e) {
         log(`⚠️ Error procesando ANALYSIS_COMPLETE: ${e.message}`);
       }

@@ -97,15 +97,29 @@ async function main() {
       throw new Error(`EMA200 inválido: ${ema200}`);
     }
 
+    const currentPrice = closes[closes.length - 1];
+    let regime = 'NEUTRAL';
+    if (currentPrice > ema200) {
+      regime = 'BULLISH';
+    } else if (currentPrice < ema200) {
+      regime = 'BEARISH';
+    }
+
     console.log(
-      `[MACRO-EMA200] 📐 EMA(200) calculado: $${ema200.toFixed(2)}`
+      `[MACRO-EMA200] 📐 EMA(200) calculado: $${ema200.toFixed(2)} | Precio Actual: $${currentPrice.toFixed(2)} | Régimen: ${regime}`
     );
 
     // ━━ Inject into Redis with TTL ━━
     await redis.set(REDIS_KEY, ema200.toString(), 'EX', TTL_SECONDS);
+    await redis.set('regime:BTCUSDT', regime, 'EX', TTL_SECONDS);
+    await redis.set('macro:regime:btc', regime, 'EX', TTL_SECONDS);
+    await redis.set('price:BTCUSDT', currentPrice.toString(), 'EX', TTL_SECONDS);
+
     console.log(
       `[MACRO-EMA200] ✅ Inyectado en Redis: ${REDIS_KEY} = ${ema200.toFixed(2)} (TTL: ${TTL_SECONDS}s)`
     );
+    console.log(`[MACRO-EMA200] ✅ Inyectado en Redis: regime:BTCUSDT = ${regime}`);
+    console.log(`[MACRO-EMA200] ✅ Inyectado en Redis: price:BTCUSDT = ${currentPrice.toFixed(2)}`);
 
     // ━━ Also store some metadata ━━
     await redis.set(

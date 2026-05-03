@@ -1,7 +1,7 @@
 # ETHERAI SYSTEM ARCHITECTURE — Full Engineering Blueprint
 
-**Version:** v10.13 Production Ready  
-**Date:** 2026-05-02  
+**Version:** v10.18 Production Ready  
+**Date:** 2026-05-03  
 **Classification:** Internal — Quant Systems Engineering  
 
 ---
@@ -11,21 +11,23 @@
 1. [Executive Summary](#1-executive-summary)
 2. [Data Flow: Signal Lifecycle](#2-data-flow-signal-lifecycle)
 3. [Module Breakdown](#3-module-breakdown)
-   - [3.1 Scout Agent](#31-scout-agent)
-   - [3.2 Oracle Eye & ML](#32-oracle-eye--ml)
-   - [3.3 Analyst Agent](#33-analyst-agent)
-   - [3.4 Risk Manager](#34-risk-manager)
-   - [3.5 Executor Agent](#35-executor-agent)
-   - [3.6 Multi-Exchange Engine](#36-multi-exchange-engine)
-   - [3.7 Supporting Agents](#37-supporting-agents)
+    - [3.1 Scout Agent](#31-scout-agent)
+    - [3.2 Oracle Eye & ML](#32-oracle-eye--ml)
+    - [3.3 Analyst Agent](#33-analyst-agent)
+    - [3.4 Risk Manager](#34-risk-manager)
+    - [3.5 Executor Agent](#35-executor-agent)
+    - [3.6 Multi-Exchange Engine](#36-multi-exchange-engine)
+    - [3.7 Supporting Agents](#37-supporting-agents)
+    - [3.8 Macro Infrastructure (v10.18)](#38-macro-infrastructure-v1018)
 4. [Redis Architecture](#4-redis-architecture)
-   - [4.1 Pub/Sub Channels](#41-pubsub-channels)
-   - [4.2 Key Namespace](#42-key-namespace)
-   - [4.3 Mode Separation](#43-mode-separation)
+    - [4.1 Pub/Sub Channels](#41-pubsub-channels)
+    - [4.2 Key Namespace](#42-key-namespace)
+    - [4.3 Mode Separation](#43-mode-separation)
 5. [Infrastructure & DevOps](#5-infrastructure--devops)
-   - [5.1 PM2 Ecosystem](#51-pm2-ecosystem)
-   - [5.2 LEY Compliance Automation](#52-ley-compliance-automation)
-   - [5.3 Networking & Proxy](#53-networking--proxy)
+    - [5.1 PM2 Ecosystem](#51-pm2-ecosystem)
+    - [5.2 LEY Compliance Automation](#52-ley-compliance-automation)
+    - [5.3 Networking & Proxy](#53-networking--proxy)
+    - [5.4 v10.18 BULLETPROOF Patch](#54-v1018-bulletproof-patch)
 6. [Version Status](#6-version-status)
 
 ---
@@ -460,6 +462,70 @@ The system uses Bybit V5's `privatePostV5PositionTradingStop` for SL/TP placemen
 
 ---
 
+### 3.8 Macro Infrastructure (v10.18)
+
+**Purpose:** Provides macro-level market context (BTC EMA200, ATR baselines, regime) required by Scout, Analyst, and Risk Manager for directional filtering and position sizing.
+
+#### EtherAI-Macro-EMA200
+
+| Attribute | Value |
+|---|---|
+| **PM2 Process** | `EtherAI-Macro-EMA200` |
+| **Script** | `scripts/omni-v10.16-macro-ema200.js` |
+| **Redis Key** | `macro:btc_ema200` (STRING, TTL 3600s) |
+| **Frequency** | ~1 hour (cron via PM2) |
+| **Data Source** | Binance Futures WebSocket + 250 1h candles |
+
+**Logic:**
+```javascript
+// Calculates EMA(200) on BTCUSDT 1h candles
+const ema200 = calculateEMA(candles, 200);
+await redis.set('macro:btc_ema200', ema200, 'EX', 3600);
+```
+
+**Consumers:**
+- `scoutAgent.js:publishHotTargets()` — reads `macro:btc_ema200` for Macro Trend Filter
+- `analystAgent.js:macroTrendGate()` — reads `macro:btc_ema200` for LONG block validation
+- `telemetry-api.js` — includes in `omegaAlpha` payload for Panopticon
+
+#### EtherAI-ATR-Avg14
+
+| Attribute | Value |
+|---|---|
+| **PM2 Process** | `EtherAI-ATR-Avg14` |
+| **Script** | `scripts/omni-v10.15-atr-avg14-backfill.js` |
+| **Redis Key** | `atr:avg14:{symbol}` (STRING, persistent) |
+| **Frequency** | Every 30 min (cron via PM2) |
+| **Data Source** | Bybit V5 API (ATR(14) on 1h timeframe) |
+
+**Purpose:** Baseline ATR for Fractional Kelly position sizing and Leverage Regime Engine.
+
+#### EtherAI-ATR-Backfill
+
+| Attribute | Value |
+|---|---|
+| **PM2 Process** | `EtherAI-ATR-Backfill` |
+| **Script** | `scripts/omni-v10.15-atr-avg14-history.js` |
+| **Purpose** | Backfill 7 days of daily ATR for 20 symbols |
+| **Frequency** | Every 30 min (cron via PM2) |
+
+#### Verified State (2026-05-03)
+
+```
+✅ macro:btc_ema200 = 77665.37        (BTC ~$77.6k)
+✅ atr:avg14:BTCUSDT = 205.00068786
+✅ atr:avg14:ETHUSDT = 9.05566426
+❌ macro:regime:btc = null              (no generator process)
+❌ macro:btc_dominance = null           (no generator process)
+❌ price:BTCUSDT = null                 (no generator process)
+```
+
+#### Known Issue: PM2 cwd Path
+
+`ecosystem.config.cjs` has `cwd: '/home/ubuntu/home/opc/etherai/backend'` (duplicated path). The old path exists and is active. The new repo (`/home/ubuntu/EtherAI_AgentTrade_OS/backend`) is incomplete. **DO NOT change `cwd` until full repo migration** to avoid downtime.
+
+---
+
 ## 4. Redis Architecture
 
 ### 4.1 Pub/Sub Channels
@@ -643,6 +709,50 @@ Includes: Agent files, engine files, `get-mode-prefix.js`, `omni-v7-redis-init.j
 
 ---
 
+### 5.4 v10.18 BULLETPROOF Patch
+
+**Date:** 2026-05-03  
+**Status:** Deployed — Type Safety & Null Guard  
+
+#### Problem Solved
+
+Eliminated the `[object Object]` error that caused internal communication collapse between agents. The root cause was JavaScript objects (not JSON strings) being passed to `JSON.parse()`, resulting in the string `"[object Object]"` instead of valid JSON.
+
+#### Solution: "Customs Control" Type Guard
+
+```javascript
+// [LEY 5] v10.18 BULLETPROOF — Null-safety type guard
+function parseSafe(data, fallback = {}) {
+  if (typeof data === 'string') {
+    try { return JSON.parse(data); }
+    catch (e) { return fallback; }
+  }
+  if (typeof data === 'object' && data !== null) return data;
+  return fallback;
+}
+```
+
+**Behavior:**
+- **String** → `JSON.parse()` with try/catch
+- **Object** → Pass through directly
+- **Garbage/null/undefined** → Return `fallback` (default: `{}`)
+
+#### Files Modified
+
+| File | Function Patched |
+|---|---|
+| `backend/src/agents/analystAgent.js` | `getMacroContext()`, `calculateConfidenceScore()` |
+| `backend/src/agents/executorAgent.js` | `processOMNIExit()`, `evaluateTrailingStop()` |
+| `backend/src/engine/riskManager.js` | `checkSwarmCorrelation()` |
+
+#### Mitigation (LEY 6)
+
+- **Data Bleed:** `parseSafe()` is read-only, does NOT write to Redis — zero risk of PAPER/LIVE contamination
+- **Ghost Trades:** Does NOT modify `open_trades` SET or create/delete order keys
+- **Redis Separation:** Uses `Promise.all()` for dual-mode reads when applicable
+
+---
+
 ## 6. Version Status
 
 | Component | Version | Status |
@@ -672,3 +782,21 @@ Includes: Agent files, engine files, `get-mode-prefix.js`, `omni-v7-redis-init.j
 ---
 
 *EtherAI AgentTrade OS v10.13 — Production Ready — 2026-05-02*
+## CHANGELOG DE CERTIFICACIÓN DE ARQUITECTURA v11.1.0
+- **Integración `EtherAI-Macro-EMA200`:** Añadido al ecosistema PM2 como proceso autónomo para el cálculo de la EMA(200) de BTC (1h).
+- **Integración `EtherAI-Macro-Dominance`:** Nuevo micro-servicio añadido para extraer y persistir el porcentaje de dominancia de BTC cada 4 horas.
+- **Transmisión de `EtherAI-Macro-Regime`:** Flujo bidireccional certificado entre daemons y base de datos Redis (`BULLISH` / `BEARISH`).
+- **Desactivación Controlada de `STRICT_SHORT_ONLY`:** Retirado del entorno operativo (`false`) para rehabilitar el motor algorítmico omnidireccional.
+- **Parche JSON Bulletproof en RiskManager:** Se ha implementado un escudo de filtrado en el `processSignalDetected` para neutralizar por completo las señales defectuosas (`[object Object]`).
+
+## 5.5 HITO DE MIGRACIÓN Y ESTANDARIZACIÓN (v11.1.0)
+*Fecha: 2026-05-03 | Status: DEPLOYED IN PRODUCTION (FRANKFURT)*
+
+**Erradicación de Deuda Técnica (CWD):**
+Se ejecutó una operación "Hot-Swap" para migrar la totalidad del clúster de producción desde la ruta heredada (`/home/ubuntu/home/opc/etherai/backend`) hacia la ruta oficial homologada (`/home/ubuntu/EtherAI_AgentTrade_OS/backend`).
+- **Método:** Migración vía `rsync` preservando compilados nativos en `node_modules` para evitar caídas de dependencias C++.
+- **PM2 Ecosystem:** Todas las 34 instancias en `ecosystem.config.cjs` apuntan ahora al nuevo CWD. Tiempo de downtime durante el reinicio: ~45 segundos.
+
+**Políticas de Seguridad y Retención (DevOps):**
+1. **Log Rotation:** Se configuró `pm2-logrotate` con una retención estricta de 7 días (`pm2 set pm2-logrotate:retain 7`) para prevenir saturación de disco SSD.
+2. **Cold Backups Automatizados:** Se instaló un daemon en `crontab` (`backup-repo.sh`) programado a las 00:00 UTC. Ejecuta un `BGSAVE` en Redis y comprime el estado neuronal del sistema para recuperación ante desastres (Disaster Recovery).

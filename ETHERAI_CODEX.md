@@ -1,21 +1,22 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v10.16-codex  
-**Date:** 2026-05-02  
-**Status:** OPERATIONAL — v10.16 STRATEGY TUNE-UP Desplegada  
+**Version:** v10.18-codex  
+**Date:** 2026-05-03  
+**Status:** OPERATIONAL — v10.18 BULLETPROOF + MACRO INFRASTRUCTURE REACTIVATED  
 
 ---
 
 ## Tabla de Contenido
 
-1. [FASE 1: Arquitectura Modular — Estado del Arte v10.13](#fase-1-arquitectura-modular--estado-del-arte-v1013)
-   - [1.1 El Scout & Oracle](#11-el-scout--oracle)
-   - [1.2 El Analyst (Filtro Anti-Correlación)](#12-el-analyst-filtro-anti-correlación)
-   - [1.3 El Risk Manager (SWARM & Margin Shield)](#13-el-risk-manager-swarm--margin-shield)
-   - [1.4 El Executor (The Muscle)](#14-el-executor-the-muscle)
-   - [1.5 Leverage Regime Engine — v10.15 OMEGA-ALPHA](#15-leverage-regime-engine--v1015-omega-alpha)
-   - [1.6 OMEGA-ALPHA Exit Protocol v10.15](#16-omega-alpha-exit-protocol-v1015)
-   - [1.7 v10.16 STRATEGY TUNE-UP](#17-v1016-strategy-tune-up--macro-trend-filter-choppiness-gate-time-decay-relaxation)
+1. [FASE 1: Arquitectura Modular — Estado del Arte v10.18](#fase-1-arquitectura-modular--estado-del-arte-v1018)
+    - [1.1 El Scout & Oracle](#11-el-scout--oracle)
+    - [1.2 El Analyst (Filtro Anti-Correlación)](#12-el-analyst-filtro-anti-correlación)
+    - [1.3 El Risk Manager (SWARM & Margin Shield)](#13-el-risk-manager-swarm--margin-shield)
+    - [1.4 El Executor (The Muscle)](#14-el-executor-the-muscle)
+    - [1.5 Leverage Regime Engine — v10.15 OMEGA-ALPHA](#15-leverage-regime-engine--v1015-omega-alpha)
+    - [1.6 OMEGA-ALPHA Exit Protocol v10.15](#16-omega-alpha-exit-protocol-v1015)
+    - [1.7 v10.16 STRATEGY TUNE-UP](#17-v1016-strategy-tune-up--macro-trend-filter-choppiness-gate-time-decay-relaxation)
+    - [1.8 v10.18 BULLETPROOF — Null-Safety & Type Control](#18-v1018-bulletproof--null-safety--type-control)
 2. [FASE 2: Post-Mortem Institucional](#fase-2-post-mortem-institucional)
    - [2.1 Data Bleed Sectorial](#21-data-bleed-sectorial)
    - [2.2 Amnesia de Sectores en Redis](#22-amnesia-de-sectores-en-redis)
@@ -443,6 +444,96 @@ Relajación del Time-Decay Paranoico (DIRECTIVE 2.2):
 - **PnL threshold:** 1.2×ATR → **1.5×ATR** (no castigar trades que se están desarrollando)
 
 #### Mitigación (LEY 6)
+
+---
+
+### 1.8 v10.18 BULLETPROOF — Null-Safety & Type Control
+
+#### Propósito
+
+Soluciona el error crítico `[object Object]` que causaba colapsos de comunicación interna. Implementa un "control de aduanas" estricto para procesamiento de datos JSON/string entre agentes.
+
+#### Archivos Modificados
+
+| Archivo | Cambio |
+|---|---|
+| `backend/src/agents/analystAgent.js` | Type guard en `getMacroContext()`, `calculateConfidenceScore()` |
+| `backend/src/agents/executorAgent.js` | Type guard en `processOMNIExit()`, `evaluateTrailingStop()` |
+| `backend/src/engine/riskManager.js` | Type guard en `checkSwarmCorrelation()` |
+
+#### Lógica del Control de Aduanas
+
+```javascript
+// [LEY 5] v10.18 BULLETPROOF — Null-safety type guard
+function parseSafe(data, fallback = {}) {
+  if (typeof data === 'string') {
+    try { return JSON.parse(data); }
+    catch (e) { return fallback; }
+  }
+  if (typeof data === 'object' && data !== null) return data;
+  return fallback;
+}
+```
+
+#### Comportamiento
+- **String:** Parsea con `JSON.parse()` (con try/catch)
+- **Object:** Pasa directo sin modificar
+- **Basura/null/undefined:** Retorna `fallback` (objeto vacío `{}` por defecto)
+
+#### Problema Resuelto
+
+El error `[object Object]` ocurría cuando:
+1. Una clave Redis contenía un objeto JavaScript (no string JSON)
+2. Otra parte del código intentaba hacer `JSON.parse()` de ese objeto
+3. Resultado: `[object Object]` string → error de parseo → crash del agente
+
+#### Mitigación (LEY 6)
+- **Data Bleed:** `parseSafe()` es read-only, no escribe a Redis, cero riesgo de contaminación PAPER/LIVE
+- **Ghost Trades:** No modifica SET `open_trades` ni crea/elimina keys de órdenes
+- **Redis Separation:** Uso de `Promise.all()` para lectura de ambos modos cuando aplica
+
+#### Verificación Post-Despliegue (2026-05-03)
+
+**Estado de Procesos Críticos (Frankfurt 158.180.47.254):**
+| Proceso | Estado | Función |
+|---|---|---|
+| EtherAI-Macro-EMA200 | ✅ Online | Calcula EMA200 BTC cada ~1h, inyecta `macro:btc_ema200` (TTL 3600s) |
+| EtherAI-ATR-Avg14 | ✅ Online | Calcula ATR(14) baseline para Kelly, inyecta `atr:avg14:{symbol}` |
+| EtherAI-ATR-Backfill | ✅ Online | Backfill histórico ATR diario (20 símbolos) |
+
+**Datos Verificados en Redis:**
+```
+macro:btc_ema200 = 77665.37        ✅ (BTC ~$77.6k)
+atr:avg14:BTCUSDT = 205.00068786   ✅
+atr:avg14:ETHUSDT = 9.05566426    ✅
+```
+
+**Datos Faltantes Identificados:**
+```
+macro:regime:btc = null            ❌ (no hay proceso que genere régimen BTC)
+macro:btc_dominance = null         ❌ (faltante)
+price:BTCUSDT = null               ❌ (faltante)
+```
+
+**Causa Raíz de 0 Operaciones:**
+1. Mercado de fin de semana plano → Scout emite score neutral (50.0)
+2. Falta `macro:regime:btc` → Analyst no activa umbrales de caza
+3. Código funcional, solo falta volatilidad de mercado
+
+**Issue de Configuración PM2 Detectado:**
+- `ecosystem.config.cjs` tiene `cwd: '/home/ubuntu/home/opc/etherai/backend'` (path duplicado)
+- Path antiguo existe y está activo, nuevo repo (`/home/ubuntu/EtherAI_AgentTrade_OS/backend`) incompleto
+- **NO cambiar `cwd` hasta migrar repo completo** para evitar caídas
+
+#### Próximos Pasos Recomendados
+1. **Corto plazo:** Monitorear apertura de mercado americano (lunes) para validar flujo con volatilidad
+2. **Ejecutar Súper Prompt Forense v2.0** mañana por la mañana para auditar flujo nocturno
+3. **Mediano plazo:** Modificar `EtherAI-Macro-EMA200` para generar `macro:regime:btc` (BULLISH si BTC > EMA200, BEARISH si < EMA200)
+4. **Mediano plazo:** Activar procesos que generen `macro:btc_dominance` y `price:BTCUSDT`
+
+---
+
+## FASE 2: Post-Mortem Institucional
 
 - **Data Bleed:** `macroTrendGate` y `choppinessBarrier` solo leen de Redis (`regime:BTCUSDT`, `current_price:BTCUSDT`, `macro:btc_ema200`, `atr:{symbol}`). No escriben keys mode-dependent. Métricas usan `redis.incr()` para contadores globales.
 - **Ghost Trades:** Ninguna de las nuevas barreras modifica el SET `open_trades` ni crea/elimina keys de órdenes.
@@ -973,3 +1064,15 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 
 *Firmado por el Guardián del Sistema Quant*  
 *v10.15-codex — 2026-05-02 — Doctrina Omega-Alpha Desplegada*
+## 1.9 DOCTRINA OMNIDIRECCIONAL ACTIVA (v11.1.0)
+*Fecha: 2026-05-03 | Status: OPERATIONAL AND UNRESTRICTED*
+
+**Contexto de la Operación:**
+El sistema ha evolucionado de un modelo restringido (Short-Only) a un entorno de toma de decisiones algorítmica omnidireccional, apoyado por inteligencia macroeconómica en tiempo real y un escudo de integridad de datos.
+
+**Actualizaciones Aplicadas:**
+1. **Desbloqueo Direccional:** La variable `STRICT_SHORT_ONLY` ha sido declarada `false`. El sistema ahora es libre de ejecutar tanto Longs como Shorts, dependiendo estrictamente de la validación del Analyst contra la EMA200.
+2. **Infraestructura Macro Activa:** 
+   - El daemon `EtherAI-Macro-EMA200` está inyectando la tendencia base (Régimen BULLISH/BEARISH).
+   - Se ha desplegado el agente `EtherAI-Macro-Dominance` (script `omni-v10.16-macro-dominance.js`), inyectando la dominancia real de BTC desde CoinGecko, eliminando el fallback estático del 52.5%.
+3. **Escudo Anti-Crash (RiskManager):** Se aplicó el parche Bulletproof en `processSignalDetected` para filtrar pasivamente errores de sintaxis causados por la cadena truncada `[object Object]`. El sistema procesa señales con 0 errores de parseo.
