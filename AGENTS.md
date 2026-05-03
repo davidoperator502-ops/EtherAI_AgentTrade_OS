@@ -6,7 +6,7 @@
 
 ---
 
-## Doctrina Activa: OMEGA-ALPHA v10.15
+## Doctrina Activa: DOCTRINA OMNIDIRECCIONAL v11.1.0
 
 | Parámetro | Valor | Fuente |
 |---|---|---|
@@ -19,6 +19,9 @@
 | Time-Decay Paranoico | SL → 0.8×ATR tras **25 min** sin PnL | `executorAgent.js` |
 | Profit Lock | SL → BE + 0.8% si PnL > **+2.5%** levered | `executorAgent.js` |
 | avgATR14 Baseline | ATR(14) en 1h, cada 30min | `scripts/omni-v10.15-atr-avg14-backfill.js` |
+| STRICT_SHORT_ONLY | **false** (Omnidireccional) | `scoutAgent.js`, `analystAgent.js` |
+| Macro EMA200 | BTC EMA(200) 1h, cada ~1h | `scripts/omni-v10.16-macro-ema200.js` |
+| Macro Dominance | Dominancia BTC vía CoinGecko, cada 4h | `scripts/omni-v10.16-macro-dominance.js` |
 
 ---
 
@@ -261,11 +264,22 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 
 ## Recent Changes (v10.15) — Mejoras Finales
 
+### v11.1.0 DOCTRINA OMNIDIRECCIONAL — Desbloqueo Total + Macro Infrastructure (2026-05-03)
+- **`scoutAgent.js` / `analystAgent.js`** — `STRICT_SHORT_ONLY = false`. Sistema omnidireccional: Longs y Shorts validados por EMA200 y régimen BTC.
+- **`scripts/omni-v10.16-macro-ema200.js`** — Nuevo daemon `EtherAI-Macro-EMA200`: inyecta `macro:btc_ema200` (TTL 3600s) para filtro macro.
+- **`scripts/omni-v10.16-macro-dominance.js`** — Nuevo agente `EtherAI-Macro-Dominance`: dominancia BTC real desde CoinGecko, elimina fallback 52.5%.
+- **`agents/riskManager.js`** — Parche BULLETPROOF en `processSignalDetected`: filtra errores `[object Object]` pasivamente.
+
 ### v10.16 STRATEGY TUNE-UP — Macro Trend Filter, Choppiness Gate, Time-Decay Relaxation (2026-05-02)
 - **`agents/scoutAgent.js`** — Macro Trend Filter: BTC regime check in `publishHotTargets()`. BEARISH → force all signals to `sell`; BULLISH → threshold 55 for buy; NEUTRAL → threshold 50+SHORT_BIAS×30 ≈ 71 for buy.
 - **`agents/analystAgent.js`** — Macro Trend Gate: blocks `buy` signals when BTC regime is TRENDING_DOWN or BTC price < EMA200×0.99 (reason: `MACRO_BEARISH_LONG_BLOCKED` or `MACRO_BEARISH_EMA_BLOCKED`). Choppiness Barrier: rejects signals in sideways markets where `directionalRatio < 0.3 && ATR > 0.25%` (reason: `CHOPPY_MARKET_DETECTED`).
 - **`engine/executorAgent.js`** — Time-Decay Paranoico relaxed: 12min/0.4×ATR → **25min/0.8×ATR**. PnL threshold raised: 1.2×ATR → **1.5×ATR**. Gives trades room to breathe at 10x leverage.
 - **`ETHERAI_CODEX.md`** — Updated to v10.16-codex with new section 1.7, updated parameters, and Codex Evolution proposal.
+
+### v11.1.0 INFRASTRUCTURE — CWD Migration & DevOps (2026-05-03)
+- **`ecosystem.config.cjs`** — Migración completa: CWD ahora apunta a `/home/ubuntu/EtherAI_AgentTrade_OS/backend` (34 instancias).
+- **`pm2-logrotate`** — Retención 7 días configurada (`pm2 set pm2-logrotate:retain 7`).
+- **`backup-repo.sh`** — Daemon en crontab (00:00 UTC): `BGSAVE` + compresión de estado neuronal.
 
 ### v10.15.1 Patch — LIVE Sync + Telegram + Analytics (2026-05-02)
 - **`engine/executorAgent.js`** — Profit Lock + Paranoic empujan SL a Bybit via `updateTradingStop()` en modo LIVE

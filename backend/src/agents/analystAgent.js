@@ -64,7 +64,7 @@ const REGIMES = {
 
 // [v10.16 STRATEGY TUNE-UP] Macro Trend Gate config
 const MACRO_TREND_CONFIG = {
-  BTC_REGIME_KEY: 'regime:BTCUSDT',
+  BTC_REGIME_KEY: 'macro:regime:btc',
   BTC_PRICE_KEY: 'current_price:BTCUSDT',
   BTC_EMA200_KEY: 'macro:btc_ema200',
   SHORT_BIAS: parseFloat(process.env.SHORT_BIAS) || 0.70,
@@ -751,7 +751,16 @@ class AnalystAgent {
     }
 
     // ━━ Si pasa ambas barreras, análisis completo ━━
-    const regime = await this.detectCurrentRegime(symbol);
+    // [v11.1.0 FIX] Use macro regime from Redis (BULLISH/BEARISH) not internal detection
+    const btcRegimeKey = MACRO_TREND_CONFIG.BTC_REGIME_KEY;
+    let btcRegimeRaw = await this.redis.get(btcRegimeKey);
+    // DEBUG: Force read from correct key if null
+    if (!btcRegimeRaw) {
+      btcRegimeRaw = await this.redis.get('macro:regime:btc');
+    }
+    const regime = btcRegimeRaw ? String(btcRegimeRaw).toUpperCase() : await this.detectCurrentRegime(symbol);
+    // [DEBUG] Log what we actually read
+    log(`[MACRO-DEBUG] symbol=${symbol}, key=${btcRegimeKey}, raw=${btcRegimeRaw}, final_regime=${regime}`);
     const correlations = await this.analyzeCorrelations(symbol);
     const macroContext = await this.getMacroContext();
     // ━━ Leer sector desde Redis (hot-reload) ━━

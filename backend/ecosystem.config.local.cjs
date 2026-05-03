@@ -20,7 +20,7 @@ module.exports = {
         PORT: 3001,
         SUPABASE_URL: 'https://agagjyeedkacydgyctwf.supabase.co',
         SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFnYWdqeWVlZGthY3lkZ3ljdHdmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3OTc0OTEsImV4cCI6MjA5MDM3MzQ5MX0.rYWau0S7UmGf3KOyuo1wiA684yyBc4PAVKE4oaJW73Y',
-        // ═══ DOCTRINA MAESTRA — SINGLE SOURCE OF TRUTH ($50/3x/8 trades/73% confidence) ═══
+        // ═══ DOCTRINA MAESTRA — SINGLE SOURCE OF TRUTH ($50/10x/8 trades/68% confidence) ═══
         POSITION_SIZE_USD: 50,
         MAX_CONCURRENT_TRADES: 8,
         PAPER_MAX_CONCURRENT_TRADES: 8,

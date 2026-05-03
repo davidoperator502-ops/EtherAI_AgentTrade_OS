@@ -1907,16 +1907,18 @@ async function checkVolatilityShield(symbol) {
   }
 }
 
+// [LEY 5] v10.18 BULLETPROOF — Null-safety type guard
+function parseSafe(data, fallback = {}) {
+  if (typeof data === 'string') {
+    try { return JSON.parse(data); } catch (e) { return fallback; }
+  }
+  if (typeof data === 'object' && data !== null) return data;
+  return fallback;
+}
+
 async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSON.parse("[object Object]")
   try {
-    let signal;
-    if (typeof message === 'string') {
-      try { signal = JSON.parse(message); } catch { return; }
-    } else if (typeof message === 'object' && message !== null) {
-      signal = message;
-    } else {
-      return;
-    }
+    const signal = parseSafe(message);
     if (!signal || !signal.symbol) return;
     
     // 🛡️ BARRERA DE INTEGRIDAD v8.2.2 - Filtrado de Señales Fantasma

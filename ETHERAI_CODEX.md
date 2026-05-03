@@ -1,6 +1,6 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v10.18-codex  
+**Version:** v11.1.0-codex  
 **Date:** 2026-05-03  
 **Status:** OPERATIONAL — v10.18 BULLETPROOF + MACRO INFRASTRUCTURE REACTIVATED  
 
@@ -17,6 +17,7 @@
     - [1.6 OMEGA-ALPHA Exit Protocol v10.15](#16-omega-alpha-exit-protocol-v1015)
     - [1.7 v10.16 STRATEGY TUNE-UP](#17-v1016-strategy-tune-up--macro-trend-filter-choppiness-gate-time-decay-relaxation)
     - [1.8 v10.18 BULLETPROOF — Null-Safety & Type Control](#18-v1018-bulletproof--null-safety--type-control)
+    - [1.9 DOCTRINA OMNIDIRECCIONAL ACTIVA (v11.1.0)](#19-doctrina-omnidireccional-activa-v1110)
 2. [FASE 2: Post-Mortem Institucional](#fase-2-post-mortem-institucional)
    - [2.1 Data Bleed Sectorial](#21-data-bleed-sectorial)
    - [2.2 Amnesia de Sectores en Redis](#22-amnesia-de-sectores-en-redis)
@@ -1044,7 +1045,7 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 | Kelly Fraction | 0.5 | 0.5 | ecosystem.config.cjs |
 | Stop Loss | 1.5% (dinámico ATR) | 1.5% (dinámico ATR) | ecosystem.config.cjs |
 | Take Profit | 3.5% (dinámico ATR) | 3.5% (dinámico ATR) | ecosystem.config.cjs |
-| Confidence Threshold | 73% | 73% | ecosystem.config.cjs |
+| Confidence Threshold | 68% | 68% | ecosystem.config.cjs |
 | Short Bias | 70% + Macro Trend Filter | 70% + Macro Trend Filter | scoutAgent.js, analystAgent.js |
 | Vault Capital | $438.00 | $438.00 | ecosystem.config.cjs |
 | Risk Per Trade | 2% (Kelly-ajustado) | 2% (Kelly-ajustado) | ecosystem.config.cjs |
@@ -1063,7 +1064,7 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 ---
 
 *Firmado por el Guardián del Sistema Quant*  
-*v10.15-codex — 2026-05-02 — Doctrina Omega-Alpha Desplegada*
+*v11.1.0-codex — 2026-05-03 — DOCTRINA OMNIDIRECCIONAL ACTIVA Desplegada*
 ## 1.9 DOCTRINA OMNIDIRECCIONAL ACTIVA (v11.1.0)
 *Fecha: 2026-05-03 | Status: OPERATIONAL AND UNRESTRICTED*
 
