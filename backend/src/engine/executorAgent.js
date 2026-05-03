@@ -392,9 +392,11 @@ class ExecutorAgent {
     await this.rebuildSymbolLocks();
     
     // ━━ v7.0 Pipeline: Solo ejecutar trades que pasaron Analyst + RiskManager ━━
-    // SIGNAL_DETECTED → Analyst → ANALYSIS_COMPLETE → RiskManager → RISK_DECISION → Executor
-    await this.redisPub.subscribe('RISK_DECISION', 'CLOSE_POSITION' /* 'KILL_SWITCH' DISABLED FOR STABILITY */);
-    log(`🎯 Suscrito a RISK_DECISION, CLOSE_POSITION (KILL_SWITCH OFF)`);
+    // [LEY 1] Subscribe to mode-specific CLOSE_POSITION channel to prevent data bleed
+    const CLOSE_POSITION_CHANNEL = `CLOSE_POSITION_${EXECUTOR_MODE.toLowerCase()}`;
+    // Also subscribe to legacy channel for backward compatibility during transition
+    await this.redisPub.subscribe('RISK_DECISION', CLOSE_POSITION_CHANNEL, 'CLOSE_POSITION' /* 'KILL_SWITCH' DISABLED FOR STABILITY */);
+    log(`🎯 Suscrito a RISK_DECISION, ${CLOSE_POSITION_CHANNEL}, CLOSE_POSITION (KILL_SWITCH OFF)`);
     
     this.redisPub.on('message', async (ch, msg) => {
       try {
@@ -420,7 +422,8 @@ class ExecutorAgent {
           data._symbolClaimed = true;
           // ━━ ANTI-BURST v10.1: Sequential queue prevents race condition ━━
           await enqueueTradeExecution(this, data);
-        } else if (ch === 'CLOSE_POSITION') {
+        } else if (ch === 'CLOSE_POSITION' || ch === CLOSE_POSITION_CHANNEL) {
+          // [LEY 1] CLOSE_POSITION_CHANNEL takes priority; legacy CLOSE_POSITION handled by mode prefix filter
           await this.handleClosePosition(msg);
         } else if (ch === 'KILL_SWITCH') {
           // ━━ v7.0: Flash Crash Guardian → Pausar trading ━━
@@ -652,7 +655,7 @@ class ExecutorAgent {
                 trailingSLWrites++;
                 // [v10.15] LIVE mode: queue Trading Stop sync to Bybit
                 if (EXECUTOR_MODE === 'LIVE') {
-                  liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL });
+                  liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL, entryPrice });
                 }
                 log(`📐 [OMEGA-TRAIL] ${symbol} | ${side} | SL: ${stopLoss.toFixed(4)} → ${currentSL.toFixed(6)} | Price: ${currentPrice.toFixed(4)} | α: ${shieldResult.alpha.toFixed(3)} | ATR: ${atr.toFixed(4)}`);
               }
@@ -692,7 +695,7 @@ class ExecutorAgent {
                     trailingSLWrites++;
                     // [v10.15] LIVE mode: queue Trading Stop sync to Bybit
                     if (EXECUTOR_MODE === 'LIVE') {
-                      liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL });
+                      liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL, entryPrice });
                     }
                     log(`⏰ [PARANOIC-DECAY] ${symbol} | ${ageMin.toFixed(0)}min | PnL: $${pnlAbsolute.toFixed(4)} < 1.2*ATR ($${atrThresholdUSD.toFixed(4)}) | SL→0.4*ATR: ${currentSL.toFixed(6)}`);
                   }
@@ -702,13 +705,16 @@ class ExecutorAgent {
               }
             }
 
-            // ━━━ [v10.15 OMEGA-ALPHA] DIRECTIVE 2.3: PROFIT LOCK ━━━
-            // If unrealized PnL crosses +2.5% (leverage-adjusted), move SL to
-            // Breakeven + 0.8% guaranteed profit. Locks in gains aggressively.
+            // ━━━ [v10.15.2] DIRECTIVE 2.3: PROFIT LOCK ━━━
+            // If unrealized PnL crosses +2.5% (leverage-adjusted):
+            //   PAPER: Move SL to breakeven + 0.8% (simulated, no Bybit constraint)
+            //   LIVE:  CLOSE the position (Bybit Error 10001 rejects SL > base_price
+            //          for BUY / SL < base_price for SELL — Profit Lock SL is ALWAYS
+            //          on the wrong side of entry, so close instead).
             if (!shouldClose && entryPrice > 0 && order.positionSizeUSD > 0) {
               const LEVERAGE = parseFloat(order.leverage) || MAX_LEVERAGE || 10;
-              const PROFIT_LOCK_PNL_PCT = 0.025; // 2.5% unlevered PnL threshold
-              const PROFIT_LOCK_BE_BONUS = 0.008; // Breakeven + 0.8% bonus
+              const PROFIT_LOCK_PNL_PCT = 0.025;
+              const PROFIT_LOCK_BE_BONUS = 0.008;
               
               const isLong = side === 'buy' || side === 'LONG';
               const pnlPct = isLong
@@ -716,31 +722,35 @@ class ExecutorAgent {
                 : ((entryPrice - currentPrice) / entryPrice) * LEVERAGE;
               
               if (pnlPct >= PROFIT_LOCK_PNL_PCT) {
-                const profitLockSL = isLong
-                  ? entryPrice * (1 + PROFIT_LOCK_BE_BONUS)
-                  : entryPrice * (1 - PROFIT_LOCK_BE_BONUS);
-                
-                // Only ratchet in protective direction (never loosen)
-                const slImproved = isLong
-                  ? profitLockSL > currentSL
-                  : profitLockSL < currentSL;
-                
-                if (slImproved) {
-                  currentSL = profitLockSL;
-                  trailingSLUpdated = true;
-                  trailingSLPipeline.set(trailingSLKey, currentSL.toString(), 'EX', OMNI_EXIT_TRAILING_SL_TTL);
-                  trailingSLWrites++;
-                  // [v10.15] LIVE mode: queue Trading Stop sync to Bybit
-                  if (EXECUTOR_MODE === 'LIVE') {
-                    liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL });
-                  }
-                  // [v10.15] Telegram alert via TRAILING_ALERT
+                if (EXECUTOR_MODE === 'LIVE') {
+                  // [LEY 4][v10.15.2] LIVE: Bybit rejects SL above entry for BUY / below entry for SELL.
+                  // Profit Lock SL (entry * 1.008 for LONG, entry * 0.992 for SHORT) ALWAYS violates
+                  // this constraint. Close the position to lock in profits instead.
+                  shouldClose = true;
+                  closeReason = 'PROFIT_LOCK';
+                  log(`🔒 [PROFIT-LOCK] ${symbol} | PnL: ${(pnlPct * 100).toFixed(2)}% (lev-adj) | CLOSING position — SL above entry rejected by Bybit (Error 10001) | Entry: ${entryPrice.toFixed(4)}`);
                   try {
                     await this.redisPubOut.publish('TRAILING_ALERT', JSON.stringify({
-                      message: `🔒 <b>PROFIT LOCK</b>\n\n<b>${symbol}</b> | <b>${side?.toUpperCase()}</b>\nPnL: <b>+${(pnlPct * 100).toFixed(2)}%</b> (lev-adj)\nSL → BE + 0.8%: ${currentSL.toFixed(6)}\nEntry: ${entryPrice.toFixed(4)}\n\n<i>Ganancias aseguradas. Omega-Alpha v10.15</i>`
+                      message: `🔒 <b>PROFIT LOCK → CLOSE</b>\n\n<b>${symbol}</b> | <b>${side?.toUpperCase()}</b>\nPnL: <b>+${(pnlPct * 100).toFixed(2)}%</b> (lev-adj)\nClosing position (Bybit rejects SL above entry)\nEntry: ${entryPrice.toFixed(4)}\n\n<i>Ganancias aseguradas. Omega-Alpha v10.15.2</i>`
                     }));
                   } catch (_) { /* non-blocking */ }
-                  log(`🔒 [PROFIT-LOCK] ${symbol} | PnL: ${(pnlPct * 100).toFixed(2)}% (lev-adj) | SL→BE+0.8%: ${currentSL.toFixed(6)} | Entry: ${entryPrice.toFixed(4)}`);
+                } else {
+                  // PAPER: Simulated — can set SL anywhere, no Bybit constraint
+                  const profitLockSL = isLong
+                    ? entryPrice * (1 + PROFIT_LOCK_BE_BONUS)
+                    : entryPrice * (1 - PROFIT_LOCK_BE_BONUS);
+                  
+                  const slImproved = isLong
+                    ? profitLockSL > currentSL
+                    : profitLockSL < currentSL;
+                  
+                  if (slImproved) {
+                    currentSL = profitLockSL;
+                    trailingSLUpdated = true;
+                    trailingSLPipeline.set(trailingSLKey, currentSL.toString(), 'EX', OMNI_EXIT_TRAILING_SL_TTL);
+                    trailingSLWrites++;
+                    log(`🔒 [PROFIT-LOCK] ${symbol} | PnL: ${(pnlPct * 100).toFixed(2)}% (lev-adj) | SL→BE+0.8%: ${currentSL.toFixed(6)} | Entry: ${entryPrice.toFixed(4)}`);
+                  }
                 }
               }
             }
@@ -883,7 +893,7 @@ class ExecutorAgent {
         if (liveSLUpdates.length > 0 && EXECUTOR_MODE === 'LIVE' && multiExchangeEngine.muscle) {
           for (const update of liveSLUpdates) {
             try {
-              await multiExchangeEngine.updateTradingStop(update.symbol, update.side, update.stopLoss);
+              await multiExchangeEngine.updateTradingStop(update.symbol, update.side, update.stopLoss, null, update.entryPrice);
               log(`🔗 [BYBIT-SYNC] Trading Stop actualizado en exchange: ${update.symbol} SL→${update.stopLoss.toFixed(6)}`);
             } catch (e) {
               log(`⚠️ [BYBIT-SYNC] Fallo al actualizar ${update.symbol}: ${e.message}`);
@@ -923,6 +933,12 @@ class ExecutorAgent {
     try {
       const data = JSON.parse(message);
       const { symbol, tradeId, reason, exitPrice, pnl } = data;
+      // ━━ [LEY 1] MODE SEPARATION: Skip closes from other executor modes ━━
+      const modePrefix = EXECUTOR_MODE === 'LIVE' ? 'live-' : 'paper-';
+      if (!tradeId.startsWith(modePrefix)) {
+        log(`⏭️ [LEY 1] CIERRE OMITIDO: ${tradeId} pertenece a otro modo (esperaba ${modePrefix}*)`);
+        return;
+      }
       log(`🚨 CIERRE RECIBIDO: ${symbol} | Razón: ${reason} | Exit: ${exitPrice}`);
       
       // ━━ TITANIUM V3.0: Actualizar balance tras cierre ━━

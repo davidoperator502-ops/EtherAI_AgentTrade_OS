@@ -365,9 +365,10 @@ class ExecutorAgent {
     await this.rebuildSymbolLocks();
     
     // ━━ v7.0 Pipeline: Solo ejecutar trades que pasaron Analyst + RiskManager ━━
-    // SIGNAL_DETECTED → Analyst → ANALYSIS_COMPLETE → RiskManager → RISK_DECISION → Executor
-    await this.redisPub.subscribe('RISK_DECISION', 'CLOSE_POSITION', 'KILL_SWITCH');
-    log(`🎯 Suscrito a RISK_DECISION, CLOSE_POSITION (KILL_SWITCH OFF)`);
+    // [LEY 1] Subscribe to mode-specific CLOSE_POSITION channel to prevent data bleed
+    const CLOSE_POSITION_CHANNEL = `CLOSE_POSITION_${EXECUTOR_MODE.toLowerCase()}`;
+    await this.redisPub.subscribe('RISK_DECISION', CLOSE_POSITION_CHANNEL, 'CLOSE_POSITION', 'KILL_SWITCH');
+    log(`🎯 Suscrito a RISK_DECISION, ${CLOSE_POSITION_CHANNEL}, CLOSE_POSITION (KILL_SWITCH OFF)`);
     
     this.redisPub.on('message', async (ch, msg) => {
       try {
@@ -394,7 +395,8 @@ class ExecutorAgent {
             _tradeQueue.push({ executor: this, data, resolve });
             _drainTradeQueue();
           });
-        } else if (ch === 'CLOSE_POSITION') {
+        } else if (ch === 'CLOSE_POSITION' || ch === CLOSE_POSITION_CHANNEL) {
+          // [LEY 1] CLOSE_POSITION_CHANNEL takes priority; legacy CLOSE_POSITION handled by mode prefix filter
           await this.handleClosePosition(msg);
         } else if (ch === 'KILL_SWITCH') {
           // ━━ v7.0: Flash Crash Guardian → Pausar trading ━━
@@ -610,9 +612,9 @@ class ExecutorAgent {
               if (trailingSLUpdated && EXECUTOR_MODE === 'LIVE' && multiExchangeEngine.muscle) {
                 try {
                   const tpToSync = takeProfit > 0 ? takeProfit : null;
-                  trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
-                    symbol, side, currentSL, tpToSync
-                  );
+trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
+                     symbol, side, currentSL, tpToSync, entryPrice
+                   );
                   if (trailingMovedOnBybit) {
                     log(`📐 [TRAILING STOP] Movido a $${currentSL.toFixed(6)} en Bybit para ${symbol} | ${side}`);
                   }
@@ -760,6 +762,12 @@ class ExecutorAgent {
     try {
       const data = JSON.parse(message);
       const { symbol, tradeId, reason, exitPrice, pnl } = data;
+      // ━━ [LEY 1] MODE SEPARATION: Skip closes from other executor modes ━━
+      const modePrefix = EXECUTOR_MODE === 'LIVE' ? 'live-' : 'paper-';
+      if (!tradeId.startsWith(modePrefix)) {
+        log(`⏭️ [LEY 1] CIERRE OMITIDO: ${tradeId} pertenece a otro modo (esperaba ${modePrefix}*)`);
+        return;
+      }
       log(`🚨 CIERRE RECIBIDO: ${symbol} | Razón: ${reason} | Exit: ${exitPrice}`);
       
       // ━━ TITANIUM V3.0: Actualizar balance tras cierre ━━

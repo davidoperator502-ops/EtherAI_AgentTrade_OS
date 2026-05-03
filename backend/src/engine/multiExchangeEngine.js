@@ -701,9 +701,10 @@ class MultiExchangeEngine {
    * @param {number|null} takeProfit - New take-profit price (optional)
    */
   // [LEY 4] updateTradingStop — sync trailing SL a Bybit native Trading Stop
-  // [v10.15 HOTFIX: PROFIT LOCK] — Elimina Error 10001 "StopLoss should lower than base_price"
-  // Valida que el nuevo SL esté en el lado correcto respecto al precio actual antes de llamar a Bybit.
-  async updateTradingStop(symbol, side, stopLoss, takeProfit = null) {
+  // [v10.15.2 HOTFIX] — Elimina Error 10001 "StopLoss should lower than base_price"
+  // Validates against BOTH currentPrice AND entryPrice (base_price).
+  // Bybit compares SL against base_price (entry), not just current price.
+  async updateTradingStop(symbol, side, stopLoss, takeProfit = null, entryPrice = null) {
     if (!this.muscle || this.executorMode !== 'LIVE') {
       console.log(`[${this.executorMode}] 📐 [TRAILING STOP] Simulated update: SL @ ${stopLoss}${takeProfit ? ` | TP @ ${takeProfit}` : ''} | ${symbol}`);
       return true;
@@ -721,19 +722,30 @@ class MultiExchangeEngine {
         slPrice = parseFloat(stopLoss);
       }
 
-      // [v10.15 HOTFIX: PROFIT LOCK] Price-side validation — prevent Bybit Error 10001
-      // Bybit rejects TradingStop modifications when stopLoss is on the wrong side of current price:
-      //   BUY (LONG):  stopLoss MUST be < currentPrice
-      //   SELL (SHORT): stopLoss MUST be > currentPrice
-      // If the market has moved against the desired SL direction, skip the update.
+      // [v10.15.2] Validate SL against BOTH current price AND entry price (base_price)
+      // Bybit Error 10001: "StopLoss should lower than base_price" for BUY positions
+      // Profit Lock can push SL above entry price (BE + 0.8%), which Bybit rejects.
       const currentPrice = await this.getRealPrice(symbol);
-      if (currentPrice && currentPrice > 0) {
-        if (normalizedSide === 'buy' && slPrice >= currentPrice) {
-          console.log(`[MULTI-EX ENGINE] ⚠️ [TRAILING STOP] SKIP: SL $${slPrice} >= current price $${currentPrice} — invalid for BUY position ${rawSymbol}. Bybit rechazaría Error 10001.`);
+      const basePrice = entryPrice ? parseFloat(entryPrice) : null;
+      
+      if (normalizedSide === 'buy') {
+        // BUY/LONG: SL must be < currentPrice AND < basePrice (entry)
+        if (currentPrice && currentPrice > 0 && slPrice >= currentPrice) {
+          console.log(`[MULTI-EX ENGINE] ⚠️ [TRAILING STOP] SKIP: SL $${slPrice} >= current price $${currentPrice} — invalid for BUY ${rawSymbol}.`);
           return false;
         }
-        if (normalizedSide === 'sell' && slPrice <= currentPrice) {
-          console.log(`[MULTI-EX ENGINE] ⚠️ [TRAILING STOP] SKIP: SL $${slPrice} <= current price $${currentPrice} — invalid for SELL position ${rawSymbol}. Bybit rechazaría Error 10001.`);
+        if (basePrice && basePrice > 0 && slPrice >= basePrice) {
+          console.log(`[MULTI-EX ENGINE] ⚠️ [PROFIT-LOCK] SKIP: SL $${slPrice} >= base_price $${basePrice} — Bybit Error 10001 for BUY ${rawSymbol}. Keeping current SL.`);
+          return false;
+        }
+      } else {
+        // SELL/SHORT: SL must be > currentPrice AND > basePrice (entry)
+        if (currentPrice && currentPrice > 0 && slPrice <= currentPrice) {
+          console.log(`[MULTI-EX ENGINE] ⚠️ [TRAILING STOP] SKIP: SL $${slPrice} <= current price $${currentPrice} — invalid for SELL ${rawSymbol}.`);
+          return false;
+        }
+        if (basePrice && basePrice > 0 && slPrice <= basePrice) {
+          console.log(`[MULTI-EX ENGINE] ⚠️ [PROFIT-LOCK] SKIP: SL $${slPrice} <= base_price $${basePrice} — Bybit Error 10001 for SELL ${rawSymbol}. Keeping current SL.`);
           return false;
         }
       }
