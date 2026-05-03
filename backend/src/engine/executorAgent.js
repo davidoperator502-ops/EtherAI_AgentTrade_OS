@@ -671,7 +671,13 @@ class ExecutorAgent {
             if (!shouldClose && atr > 0 && entryPrice > 0) {
               const ageMs = now - (trade.openedAt || now);
               const ageMin = ageMs / 60000;
-              const TIME_DECAY_PARANOIC_MIN = 25; // [v10.16] Relaxed from 12→25 minutes
+              // [LEY 5] — PRIORITY 2+4: Cronos Dinámico v11.2 + Time-Decay Relajado
+              const atr14Raw = await this.redis.get(`atr:avg14:${symbol}`);
+              const atr14 = atr14Raw ? parseFloat(atr14Raw) : (atr || 0);
+              const atrRatio = (atr14 > 0 && entryPrice > 0) ? (atr14 / entryPrice) : 0.01;
+              let TIME_DECAY_PARANOIC_MIN = 18; // [PRIORITY 4] Lowered 25→18 min
+              if (atrRatio > 0.02) TIME_DECAY_PARANOIC_MIN = 30; // High vol → more room (PRIORITY 2)
+              if (atrRatio < 0.008) TIME_DECAY_PARANOIC_MIN = 15; // Low vol → cut fast (PRIORITY 2)
               
               if (ageMin > TIME_DECAY_PARANOIC_MIN) {
                 const isLong = side === 'buy' || side === 'LONG';
@@ -679,7 +685,7 @@ class ExecutorAgent {
                   ? (currentPrice - entryPrice) * (order.positionSizeUSD / entryPrice)
                   : (entryPrice - currentPrice) * (order.positionSizeUSD / entryPrice);
                 
-                const atrThresholdUSD = 1.5 * atr; // [v10.16] Raised from 1.2→1.5
+                const atrThresholdUSD = 0.5 * atr; // [PRIORITY 4] Lowered 1.5→0.5×ATR for faster exit
                 
                 if (pnlAbsolute <= atrThresholdUSD) {
                   // PnL hasn't surpassed 1.5×ATR in 25+ min → tighten SL to 0.8×ATR
@@ -722,7 +728,7 @@ class ExecutorAgent {
             //          on the wrong side of entry, so close instead).
             if (!shouldClose && entryPrice > 0 && order.positionSizeUSD > 0) {
               const LEVERAGE = parseFloat(order.leverage) || MAX_LEVERAGE || 10;
-              const PROFIT_LOCK_PNL_PCT = 0.025;
+              const PROFIT_LOCK_PNL_PCT = 0.015; // [LEY 5][PRIORITY 3] Lowered 2.5%→1.5% levered
               const PROFIT_LOCK_BE_BONUS = 0.008;
               
               const isLong = side === 'buy' || side === 'LONG';

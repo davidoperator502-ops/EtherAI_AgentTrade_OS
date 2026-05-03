@@ -767,24 +767,70 @@ class AnalystAgent {
     const symbolSector = await this.redis.get(`sector:${symbol}`) || SECTOR_DEFAULT;
     const confidenceScore = this.calculateConfidence(hotScore, regime, correlations);
 
+    // [LEY 5] - PRIORITY 5: Short en Bull Market (Reversal plays) v11.2.0
+    // Allow shorts when BTC is BULLISH, price > EMA200*1.02 (overbought), and high confidence
+    let allowShortInBull = false;
+    if (regime === 'BULLISH' && confidenceScore > 0.85) {
+      try {
+        const btcPriceRaw = await this.redis.get(MACRO_TREND_CONFIG.BTC_PRICE_KEY);
+        const btcEma200Raw = await this.redis.get(MACRO_TREND_CONFIG.BTC_EMA200_KEY);
+        const btcPrice = btcPriceRaw ? parseFloat(btcPriceRaw) : 0;
+        const btcEma200 = btcEma200Raw ? parseFloat(btcEma200Raw) : 0;
+        if (btcPrice > 0 && btcEma200 > 0 && btcPrice > btcEma200 * 1.02) {
+          allowShortInBull = true;
+          log(`✅ [MACRO-TREND] ${symbol} SHORT ALLOWED en BULLISH — BTC($${btcPrice.toFixed(0)}) > EMA200*1.02($${(btcEma200*1.02).toFixed(0)}) | conf: ${(confidenceScore*100).toFixed(1)}%`);
+        }
+      } catch (e) {
+        log(`⚠️ [MACRO-TREND] Error checking short allowance: ${e.message}`);
+      }
+    }
+
     const analysisApproved = confidenceScore >= this.options.minConfidence && 
                          regime !== REGIMES.VOLATILE;
 
+      // [LEY 5] — PRIORITY 1: Fee-Viability Filter (v11.2.0)
+      // Reject trades where fees consume >30% of expected 0.3% profit target
+      if (analysisApproved) {
+        try {
+          const entryPrice = parseFloat(price) || 0;
+          const positionSizeUSD = parseFloat(process.env.POSITION_SIZE_USD) || 50;
+          const feeRate = parseFloat(process.env.TRADE_FEE_TAKER) || 0.00055;
+          const notional = entryPrice > 0 ? positionSizeUSD / entryPrice : 0;
+          const feeCost = notional * feeRate;
+          const expectedGrossPnL = positionSizeUSD * 0.003; // 0.3% target
+          
+          if (feeCost > 0 && expectedGrossPnL > 0 && feeCost > expectedGrossPnL * 0.3) {
+            log(`🚫 [FEE-TRAP] ${symbol} RECHAZADO | fee: $${feeCost.toFixed(4)} > 30% expected profit ($${expectedGrossPnL.toFixed(4)}) | notional: ${notional.toFixed(2)}`);
+            result.confirmed = false;
+            result.rejectionReason = 'FEE_TRAP';
+            await this.redis.incr('metrics:fee_trap_rejected');
+            return result;
+          }
+        } catch (feeError) {
+          log(`⚠️ [FEE-TRAP] Error calculando viabilidad: ${feeError.message}`);
+        }
+      }
+
      // [v10.16 FIX] Include direction from Scout signal for RiskManager/Executor
-     // If not provided, infer from hotScore + SHORT_BIAS + regime
-     let resultDirection = signalData.direction || signalData.side || null;
-     if (!resultDirection) {
-       // Infer direction if missing (fallback)
-       const SHORT_BIAS = parseFloat(process.env.SHORT_BIAS) || 0.70;
-       if (signalData.btcTrend === 'BEARISH') {
-         resultDirection = 'sell';
-       } else if (signalData.btcTrend === 'BULLISH') {
-         resultDirection = hotScore > 55 ? 'buy' : 'sell';
-       } else {
-         // NEUTRAL
-         resultDirection = hotScore > (50 + SHORT_BIAS * 30) ? 'buy' : 'sell';
-       }
-     }
+      // If not provided, infer from hotScore + SHORT_BIAS + regime
+      let resultDirection = signalData.direction || signalData.side || null;
+      if (!resultDirection) {
+        // Infer direction if missing (fallback)
+        const SHORT_BIAS = parseFloat(process.env.SHORT_BIAS) || 0.70;
+        if (signalData.btcTrend === 'BEARISH') {
+          resultDirection = 'sell';
+        } else if (signalData.btcTrend === 'BULLISH') {
+          // [LEY 5][PRIORITY 5] Allow SHORT on overbought BULLISH if high confidence
+          if (allowShortInBull && hotScore > 85) {
+            resultDirection = 'sell';
+          } else {
+            resultDirection = hotScore > 55 ? 'buy' : 'sell';
+          }
+        } else {
+          // NEUTRAL
+          resultDirection = hotScore > (50 + SHORT_BIAS * 30) ? 'buy' : 'sell';
+        }
+      }
 
      const result = {
        tradeId: tradeId || `trade-${Date.now()}`,
