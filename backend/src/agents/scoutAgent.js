@@ -41,7 +41,7 @@ if (existsSync(envPath)) {
     if (idx > 0 && !line.startsWith('#')) {
       const key = line.substring(0, idx).trim();
       const value = line.substring(idx + 1).trim();
-      if (!process.env[key]) process.env[key] = value;
+      process.env[key] = value; // Always override with .env.local values
     }
   });
 }
