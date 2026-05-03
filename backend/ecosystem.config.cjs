@@ -499,6 +499,29 @@ name: 'EtherAI-RiskManager',
         REDIS_PORT: 6379
       }
     },
+    // ══════════════════════════════════════════════════════════════════
+    // v10.16 MACRO EMA200 DAEMON — Cerebro Macro BTC
+    // Calcula EMA(200) de 250 velas 1h de Binance Futures cada 1h
+    // Inyecta macro:btc_ema200 en Redis para Scout + Analyst
+    // ══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-Macro-EMA200',
+      script: './scripts/omni-v10.16-macro-ema200.js',
+      cwd: '/home/ubuntu/home/opc/etherai/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '200M',
+      max_restarts: 10,
+      min_uptime: '10s',
+      cron_restart: '0 * * * *',
+      autorestart: false,
+      exp_backoff_restart_delay: 5000,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
 
     // ═══════════════════════════════════════════════════════════════════
     // FORESIGHT WF — Smart Money Concepts Pipeline (Phase 2)

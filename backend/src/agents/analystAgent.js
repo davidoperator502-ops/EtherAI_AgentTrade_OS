@@ -126,8 +126,16 @@ class AnalystAgent {
       const btcEma200Raw = await this.redis.get(MACRO_TREND_CONFIG.BTC_EMA200_KEY);
 
       const btcRegime = btcRegimeRaw ? String(btcRegimeRaw).toUpperCase() : 'UNKNOWN';
-      const btcPrice = btcPriceRaw ? parseFloat(btcPriceRaw) : 0;
-      const btcEma200 = btcEma200Raw ? parseFloat(btcEma200Raw) : 0;
+      const btcPrice = btcPriceRaw ? parseFloat(btcPriceRaw) : NaN;
+      const btcEma200 = btcEma200Raw ? parseFloat(btcEma200Raw) : NaN;
+
+      // [v10.16 HOTFIX] NULL-SAFETY: Validate EMA200 — never treat missing as 0
+      const emaValid = !isNaN(btcEma200) && btcEma200 > 0;
+      const priceValid = !isNaN(btcPrice) && btcPrice > 0;
+
+      if (!emaValid) {
+        log(`⚠️ [MACRO-TREND] ${symbol} EMA200 inválido/null (raw: ${btcEma200Raw}) — usando SOLO regime string: ${btcRegime}`);
+      }
 
       if (signalDirection === 'buy' || signalDirection === 'LONG') {
         // If BTC is bearish, block ALL longs regardless of symbol
@@ -137,7 +145,8 @@ class AnalystAgent {
           return { allowed: false, reason: 'MACRO_BEARISH_LONG_BLOCKED', btcRegime };
         }
         // If BTC price is below EMA200, block longs (macro bearish structure)
-        if (btcEma200 > 0 && btcPrice > 0 && btcPrice < btcEma200 * 0.99) {
+        // ONLY if EMA200 and price are both valid — never assume BULLISH on bad data
+        if (emaValid && priceValid && btcPrice < btcEma200 * 0.99) {
           log(`🚫 [MACRO-TREND] ${symbol} LONG BLOQUEADO — BTC($${btcPrice.toFixed(0)}) < EMA200($${btcEma200.toFixed(0)})`);
           await this.redis.incr('metrics:macro_trend_long_blocked');
           return { allowed: false, reason: 'MACRO_BEARISH_EMA_BLOCKED', btcRegime };

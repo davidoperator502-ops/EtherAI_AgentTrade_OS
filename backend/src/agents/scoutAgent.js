@@ -385,14 +385,23 @@ async function publishHotTargets(targets, totalCandidates) {
       else btcTrend = 'NEUTRAL';
     }
     // [v10.16 STRATEGY TUNE-UP] Also check BTC price vs EMA200 proxy from Redis
-    const btcEma200 = await redis.get('macro:btc_ema200');
-    const btcPrice = await redis.get('current_price:BTCUSDT');
-    if (btcEma200 && btcPrice) {
-      const ema = parseFloat(btcEma200);
-      const px = parseFloat(btcPrice);
-      if (!isNaN(ema) && !isNaN(px) && ema > 0) {
-        if (px < ema * 0.99) btcTrend = 'BEARISH';
-        else if (px > ema * 1.01) btcTrend = 'BULLISH';
+    // NULL-SAFETY: If EMA200 is null/0/NaN, NEVER assume BULLISH. Only use regime string.
+    const btcEma200Raw = await redis.get('macro:btc_ema200');
+    const btcPriceRaw = await redis.get('current_price:BTCUSDT');
+    const btcEma200 = btcEma200Raw ? parseFloat(btcEma200Raw) : NaN;
+    const btcPrice = btcPriceRaw ? parseFloat(btcPriceRaw) : NaN;
+    const emaValid = btcEma200 && !isNaN(btcEma200) && btcEma200 > 0;
+    const priceValid = btcPrice && !isNaN(btcPrice) && btcPrice > 0;
+
+    if (emaValid && priceValid) {
+      // Both valid — use EMA200 comparison
+      if (btcPrice < btcEma200 * 0.99) btcTrend = 'BEARISH';
+      else if (btcPrice > btcEma200 * 1.01) btcTrend = 'BULLISH';
+    } else {
+      // EMA200 missing or invalid — IGNORE price comparison, rely ONLY on regime string
+      // NEVER default to BULLISH when data is missing
+      if (!emaValid) {
+        console.log(`[SCOUT] ⚠️ [MACRO] EMA200 inválido/null (raw: ${btcEma200Raw}) — usando SOLO regime string: ${btcTrend}`);
       }
     }
   } catch (_) { /* non-blocking — default to NEUTRAL */ }
