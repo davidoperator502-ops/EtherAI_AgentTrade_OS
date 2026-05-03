@@ -661,13 +661,17 @@ class ExecutorAgent {
               }
             }
 
-            // ━━━ [v10.15 OMEGA-ALPHA] DIRECTIVE 2.2: TIME-DECAY PARANOICO ━━━
-            // If trade > 12 min open AND PnL hasn't surpassed 1.2 * ATR,
-            // aggressively tighten SL to 0.4 * ATR from entry to release margin fast.
+            // ━━━ [v10.16 STRATEGY TUNE-UP] DIRECTIVE 2.2: TIME-DECAY RELAXED ━━━
+            // RELAXED from v10.15: 12 min / 0.4×ATR → v10.16: 25 min / 0.8×ATR
+            // At 10x leverage, the previous 0.4×ATR was asphyxiating trades by
+            // normal micro-vibrations. 0.8×ATR gives the trade room to breathe.
+            // Rationale: BTC regularly oscillates 0.5-1.0×ATR intraday.
+            // Also: PnL threshold raised from 1.2×ATR to 1.5×ATR so the
+            // paranoic doesn't trigger prematurely on trades that are developing.
             if (!shouldClose && atr > 0 && entryPrice > 0) {
               const ageMs = now - (trade.openedAt || now);
               const ageMin = ageMs / 60000;
-              const TIME_DECAY_PARANOIC_MIN = 12; // minutes
+              const TIME_DECAY_PARANOIC_MIN = 25; // [v10.16] Relaxed from 12→25 minutes
               
               if (ageMin > TIME_DECAY_PARANOIC_MIN) {
                 const isLong = side === 'buy' || side === 'LONG';
@@ -675,32 +679,37 @@ class ExecutorAgent {
                   ? (currentPrice - entryPrice) * (order.positionSizeUSD / entryPrice)
                   : (entryPrice - currentPrice) * (order.positionSizeUSD / entryPrice);
                 
-                const atrThresholdUSD = 1.2 * atr;
+                const atrThresholdUSD = 1.5 * atr; // [v10.16] Raised from 1.2→1.5
                 
                 if (pnlAbsolute <= atrThresholdUSD) {
-                  // PnL hasn't surpassed 1.2 * ATR in 12+ min → paranoid tighten
+                  // PnL hasn't surpassed 1.5×ATR in 25+ min → tighten SL to 0.8×ATR
                   const paranoidSL = isLong
-                    ? entryPrice - (0.4 * atr)
-                    : entryPrice + (0.4 * atr);
+                    ? entryPrice + (0.8 * atr)  // [v10.16] Was -(0.4*atr), now +(0.8*atr) for longs: below entry but wider
+                    : entryPrice - (0.8 * atr);   // [v10.16] Was +(0.4*atr), now -(0.8*atr) for shorts: above entry but wider
+                  
+                  // For LONG: SL moves to entry - 0.8*ATR (was entry - 0.4*ATR)
+                  // For SHORT: SL moves to entry + 0.8*ATR (was entry + 0.4*ATR)
+                  const paranoidForLong = isLong
+                    ? entryPrice - (0.8 * atr)
+                    : entryPrice + (0.8 * atr);
                   
                   // Only ratchet SL in protective direction
                   const slImproved = isLong
-                    ? paranoidSL > currentSL
-                    : paranoidSL < currentSL;
+                    ? paranoidForLong > currentSL
+                    : paranoidForLong < currentSL;
                   
                   if (slImproved) {
-                    currentSL = paranoidSL;
+                    currentSL = paranoidForLong;
                     trailingSLUpdated = true;
                     trailingSLPipeline.set(trailingSLKey, currentSL.toString(), 'EX', OMNI_EXIT_TRAILING_SL_TTL);
                     trailingSLWrites++;
-                    // [v10.15] LIVE mode: queue Trading Stop sync to Bybit
                     if (EXECUTOR_MODE === 'LIVE') {
                       liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL, entryPrice });
                     }
-                    log(`⏰ [PARANOIC-DECAY] ${symbol} | ${ageMin.toFixed(0)}min | PnL: $${pnlAbsolute.toFixed(4)} < 1.2*ATR ($${atrThresholdUSD.toFixed(4)}) | SL→0.4*ATR: ${currentSL.toFixed(6)}`);
+                    log(`⏰ [TIME-DECAY] ${symbol} | ${ageMin.toFixed(0)}min | PnL: $${pnlAbsolute.toFixed(4)} < 1.5×ATR ($${atrThresholdUSD.toFixed(4)}) | SL→0.8×ATR: ${currentSL.toFixed(6)}`);
                   }
                 } else {
-                  log(`✅ [PARANOIC-SURVIVED] ${symbol} | ${ageMin.toFixed(0)}min | PnL $${pnlAbsolute.toFixed(4)} > 1.2*ATR ($${atrThresholdUSD.toFixed(4)}) | Paranoic disarmed`);
+                  log(`✅ [TIME-DECAY-SURVIVED] ${symbol} | ${ageMin.toFixed(0)}min | PnL $${pnlAbsolute.toFixed(4)} > 1.5×ATR ($${atrThresholdUSD.toFixed(4)}) | Time-decay disarmed`);
                 }
               }
             }

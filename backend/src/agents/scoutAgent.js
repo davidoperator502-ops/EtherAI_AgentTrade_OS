@@ -374,15 +374,52 @@ function filterRelevantTickers(tickers) {
 // DUAL-PUBLISH ENGINE (HOT_TARGETS + SIGNAL_DETECTED)
 // ═══════════════════════════════════════════════════════════════════════
 async function publishHotTargets(targets, totalCandidates) {
+  // [v10.16 STRATEGY TUNE-UP] Macro Trend Filter — read BTC regime for Short Bias
+  let btcTrend = 'NEUTRAL';
+  try {
+    const btcRegime = await redis.get('regime:BTCUSDT');
+    if (btcRegime) {
+      const reg = String(btcRegime).toUpperCase();
+      if (reg.includes('DOWN') || reg.includes('TRENDING_DOWN')) btcTrend = 'BEARISH';
+      else if (reg.includes('UP') || reg.includes('TRENDING_UP')) btcTrend = 'BULLISH';
+      else btcTrend = 'NEUTRAL';
+    }
+    // [v10.16 STRATEGY TUNE-UP] Also check BTC price vs EMA200 proxy from Redis
+    const btcEma200 = await redis.get('macro:btc_ema200');
+    const btcPrice = await redis.get('current_price:BTCUSDT');
+    if (btcEma200 && btcPrice) {
+      const ema = parseFloat(btcEma200);
+      const px = parseFloat(btcPrice);
+      if (!isNaN(ema) && !isNaN(px) && ema > 0) {
+        if (px < ema * 0.99) btcTrend = 'BEARISH';
+        else if (px > ema * 1.01) btcTrend = 'BULLISH';
+      }
+    }
+  } catch (_) { /* non-blocking — default to NEUTRAL */ }
+
   try {
     for (const target of targets) {
       const price = parseFloat(target.price) || 0;
       const hot = parseFloat(target.hotScore) || 50;
       const riskFactor = hot / 100;
 
-      let targetPrice, stopLoss;
-      const direction = hot > 60 ? 'buy' : 'sell';
+      // [v10.16 STRATEGY TUNE-UP] Macro-Trend-Aware Direction Logic
+      // SHORT_BIAS = 0.70 means 70% shorts preferred
+      // - If BTC trend is BEARISH: ALL signals become 'sell' (Longs blocked at source)
+      // - If BTC trend is NEUTRAL: 70% short bias — hotScore needs > 70 for 'buy'
+      // - If BTC trend is BULLISH: Standard logic with mild short bias — hotScore > 55 for 'buy'
+      let direction;
+      const SHORT_BIAS = parseFloat(process.env.SHORT_BIAS) || 0.70;
+      if (btcTrend === 'BEARISH') {
+        direction = 'sell'; // [v10.16] Macro bearish — block ALL longs
+      } else if (btcTrend === 'BULLISH') {
+        direction = hot > 55 ? 'buy' : 'sell'; // Mild short bias: threshold at 55 instead of 60
+      } else {
+        // NEUTRAL — apply SHORT_BIAS: only buy if hotScore > (50 + SHORT_BIAS * 30)
+        direction = hot > (50 + SHORT_BIAS * 30) ? 'buy' : 'sell'; // ~71 threshold with 0.70 bias
+      }
 
+      let targetPrice, stopLoss;
       if (direction === 'buy') {
         targetPrice = price * (1 + 0.03 * riskFactor);
         stopLoss = price * (1 - 0.015 * riskFactor);

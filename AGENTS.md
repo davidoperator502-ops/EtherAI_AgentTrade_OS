@@ -16,7 +16,7 @@
 | Sector Max | **2** trades/sector | `analystAgent.js` |
 | Kelly Fraction | **0.5** | `ecosystem.config.cjs` |
 | Correlation Tsunami | Bloquea todo si mean corr > **0.65** | `analystAgent.js` |
-| Time-Decay Paranoico | SL → 0.4×ATR tras **12 min** sin PnL | `executorAgent.js` |
+| Time-Decay Paranoico | SL → 0.8×ATR tras **25 min** sin PnL | `executorAgent.js` |
 | Profit Lock | SL → BE + 0.8% si PnL > **+2.5%** levered | `executorAgent.js` |
 | avgATR14 Baseline | ATR(14) en 1h, cada 30min | `scripts/omni-v10.15-atr-avg14-backfill.js` |
 
@@ -260,6 +260,12 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 ---
 
 ## Recent Changes (v10.15) — Mejoras Finales
+
+### v10.16 STRATEGY TUNE-UP — Macro Trend Filter, Choppiness Gate, Time-Decay Relaxation (2026-05-02)
+- **`agents/scoutAgent.js`** — Macro Trend Filter: BTC regime check in `publishHotTargets()`. BEARISH → force all signals to `sell`; BULLISH → threshold 55 for buy; NEUTRAL → threshold 50+SHORT_BIAS×30 ≈ 71 for buy.
+- **`agents/analystAgent.js`** — Macro Trend Gate: blocks `buy` signals when BTC regime is TRENDING_DOWN or BTC price < EMA200×0.99 (reason: `MACRO_BEARISH_LONG_BLOCKED` or `MACRO_BEARISH_EMA_BLOCKED`). Choppiness Barrier: rejects signals in sideways markets where `directionalRatio < 0.3 && ATR > 0.25%` (reason: `CHOPPY_MARKET_DETECTED`).
+- **`engine/executorAgent.js`** — Time-Decay Paranoico relaxed: 12min/0.4×ATR → **25min/0.8×ATR**. PnL threshold raised: 1.2×ATR → **1.5×ATR**. Gives trades room to breathe at 10x leverage.
+- **`ETHERAI_CODEX.md`** — Updated to v10.16-codex with new section 1.7, updated parameters, and Codex Evolution proposal.
 
 ### v10.15.1 Patch — LIVE Sync + Telegram + Analytics (2026-05-02)
 - **`engine/executorAgent.js`** — Profit Lock + Paranoic empujan SL a Bybit via `updateTradingStop()` en modo LIVE

@@ -44,6 +44,21 @@ const REGIMES = {
   LOW_VOLATILITY: 'LOW_VOLATILITY'
 };
 
+// [v10.16 STRATEGY TUNE-UP] Macro Trend Gate config
+const MACRO_TREND_CONFIG = {
+  BTC_REGIME_KEY: 'regime:BTCUSDT',
+  BTC_PRICE_KEY: 'current_price:BTCUSDT',
+  BTC_EMA200_KEY: 'macro:btc_ema200',
+  SHORT_BIAS: parseFloat(process.env.SHORT_BIAS) || 0.70,
+};
+
+// [v10.16 STRATEGY TUNE-UP] Choppiness Detection config
+const CHOPPINESS_CONFIG = {
+  MIN_HISTORY_LENGTH: 14,
+  DIRECTIONAL_RATIO_THRESHOLD: 0.3,
+  ATR_EFFICIENCY_THRESHOLD: 0.25,
+};
+
 const CHANNELS = {
   INPUT: 'SIGNAL_DETECTED',
   OUTPUT: 'ANALYSIS_COMPLETE'
@@ -96,6 +111,99 @@ class AnalystAgent {
     this.isRunning = false;
     this.isInitialized = false;
     this.lastRejectionReason = null; // [v10.15 OMEGA-ALPHA] Correlation Tsunami tracking
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // [v10.16 STRATEGY TUNE-UP] MACRO TREND GATE
+  // Blocks long (buy) signals when BTC macro trend is bearish.
+  // If BTC regime is TRENDING_DOWN or price < EMA200 → force 'sell'.
+  // Ensures SHORT_BIAS is not just a quota but a directional filter.
+  // ═══════════════════════════════════════════════════════════════════
+  async macroTrendGate(signalDirection, symbol) {
+    try {
+      const btcRegimeRaw = await this.redis.get(MACRO_TREND_CONFIG.BTC_REGIME_KEY);
+      const btcPriceRaw = await this.redis.get(MACRO_TREND_CONFIG.BTC_PRICE_KEY);
+      const btcEma200Raw = await this.redis.get(MACRO_TREND_CONFIG.BTC_EMA200_KEY);
+
+      const btcRegime = btcRegimeRaw ? String(btcRegimeRaw).toUpperCase() : 'UNKNOWN';
+      const btcPrice = btcPriceRaw ? parseFloat(btcPriceRaw) : 0;
+      const btcEma200 = btcEma200Raw ? parseFloat(btcEma200Raw) : 0;
+
+      if (signalDirection === 'buy' || signalDirection === 'LONG') {
+        // If BTC is bearish, block ALL longs regardless of symbol
+        if (btcRegime.includes('DOWN') || btcRegime.includes('TRENDING_DOWN')) {
+          log(`🚫 [MACRO-TREND] ${symbol} LONG BLOQUEADO — BTC régimen BEARISH (${btcRegime})`);
+          await this.redis.incr('metrics:macro_trend_long_blocked');
+          return { allowed: false, reason: 'MACRO_BEARISH_LONG_BLOCKED', btcRegime };
+        }
+        // If BTC price is below EMA200, block longs (macro bearish structure)
+        if (btcEma200 > 0 && btcPrice > 0 && btcPrice < btcEma200 * 0.99) {
+          log(`🚫 [MACRO-TREND] ${symbol} LONG BLOQUEADO — BTC($${btcPrice.toFixed(0)}) < EMA200($${btcEma200.toFixed(0)})`);
+          await this.redis.incr('metrics:macro_trend_long_blocked');
+          return { allowed: false, reason: 'MACRO_BEARISH_EMA_BLOCKED', btcRegime };
+        }
+      }
+
+      // Neutral/Bullish BTC — allow signal through
+      log(`✅ [MACRO-TREND] ${symbol} ${signalDirection} OK — BTC régimen: ${btcRegime}`);
+      return { allowed: true, btcRegime };
+    } catch (e) {
+      log(`⚠️ [MACRO-TREND] Error: ${e.message} — permitiendo paso`);
+      return { allowed: true, btcRegime: 'UNKNOWN' };
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // [v10.16 STRATEGY TUNE-UP] CHOPPINESS DETECTION BARRIER
+  // Detects sideways/choppy markets with high ATR but no directional momentum.
+  // Choppiness = low net price change / high total volatility.
+  // If |recentClose - recentOpen| / (ATR * period) < threshold → CHOPPY
+  // ═══════════════════════════════════════════════════════════════════
+  async choppinessBarrier(symbol) {
+    try {
+      const prices = await this.getPriceHistory(symbol, CHOPPINESS_CONFIG.MIN_HISTORY_LENGTH);
+      if (prices.length < CHOPPINESS_CONFIG.MIN_HISTORY_LENGTH) {
+        return { isChoppy: false, reason: 'INSUFFICIENT_HISTORY' };
+      }
+
+      // Net directional move over the window
+      const recentClose = prices[prices.length - 1];
+      const recentOpen = prices[0];
+      const netMove = Math.abs(recentClose - recentOpen) / recentOpen;
+
+      // Total volatility (sum of absolute bar ranges) over window
+      let totalRange = 0;
+      for (let i = 1; i < prices.length; i++) {
+        totalRange += Math.abs(prices[i] - prices[i - 1]) / prices[i - 1];
+      }
+      const avgRange = totalRange / (prices.length - 1);
+
+      // Directional efficiency: how much of the total range was in one direction?
+      // Low ratio = choppy (price went up and down but ended near where it started)
+      const directionalRatio = avgRange > 0 ? netMove / avgRange : 1;
+
+      // ATR efficiency: read ATR from Redis
+      const atrRaw = await this.redis.get(`atr:${symbol}`);
+      const priceRaw = await this.redis.get(`current_price:${symbol}`);
+      const atr = atrRaw ? parseFloat(atrRaw) : 0;
+      const price = priceRaw ? parseFloat(priceRaw) : 0;
+      const atrPct = price > 0 && atr > 0 ? (atr / price) : 0;
+
+      const isChoppy = directionalRatio < CHOPPINESS_CONFIG.DIRECTIONAL_RATIO_THRESHOLD
+        && atrPct > CHOPPINESS_CONFIG.ATR_EFFICIENCY_THRESHOLD;
+
+      if (isChoppy) {
+        log(`🚫 [CHOPPINESS] ${symbol} MERCADO LATERAL DETECTADO | dirRatio: ${directionalRatio.toFixed(3)} < ${CHOPPINESS_CONFIG.DIRECTIONAL_RATIO_THRESHOLD} | ATR%: ${(atrPct * 100).toFixed(2)}% | netMove: ${(netMove * 100).toFixed(2)}% | avgRange: ${(avgRange * 100).toFixed(2)}%`);
+        await this.redis.incr('metrics:choppiness_rejected');
+        return { isChoppy: true, reason: 'CHOPPY_MARKET_DETECTED', directionalRatio, atrPct };
+      }
+
+      log(`✅ [CHOPPINESS] ${symbol} OK | dirRatio: ${directionalRatio.toFixed(3)} | ATR%: ${(atrPct * 100).toFixed(2)}%`);
+      return { isChoppy: false, directionalRatio, atrPct };
+    } catch (e) {
+      log(`⚠️ [CHOPPINESS] Error: ${e.message} — permitiendo paso`);
+      return { isChoppy: false, reason: 'ERROR' };
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -496,6 +604,53 @@ class AnalystAgent {
       // ━━ Métrica: Contar rechazos por barrera ATR ━━
       await this.redis.incr('metrics:barrier_atr_rejected');
       log(`🚫 RECHAZADO [VOLATILIDAD]: ${symbol} — ATR insuficiente`);
+      return rejected;
+    }
+
+    // ━━ [v10.16 STRATEGY TUNE-UP] MACRO TREND GATE ━━
+    // Blocks long (buy) signals when BTC macro trend is bearish.
+    // SHORT_BIAS is now a directional filter, not just a quota.
+    const signalDirection = signalData.direction || signalData.side || 'buy';
+    if (signalDirection === 'buy' || signalDirection === 'LONG') {
+      const macroGate = await this.macroTrendGate(signalDirection, symbol);
+      if (!macroGate.allowed) {
+        const rejected = {
+          symbol,
+          confirmed: false,
+          rejectionReason: macroGate.reason,
+          confidenceScore: 0,
+          timestamp: Date.now(),
+          processingTimeMs: Date.now() - startTime
+        };
+        await this.publish(CHANNELS.OUTPUT, rejected);
+        await this.logAnalysis(rejected);
+        await this.redis.incr('metrics:macro_trend_long_blocked');
+        log(`🚫 RECHAZADO [MACRO-TREND]: ${symbol} — ${macroGate.reason} (BTC: ${macroGate.btcRegime})`);
+        return rejected;
+      }
+    }
+
+    // ━━ [v10.16 STRATEGY TUNE-UP] CHOPPINESS DETECTION BARRIER ━━
+    // Rejects signals in sideways/choppy markets where ATR is sufficient
+    // but there's no clear directional move — classic whipsaw trap.
+    const chopResult = await this.choppinessBarrier(symbol);
+    if (chopResult.isChoppy) {
+      const rejected = {
+        symbol,
+        confirmed: false,
+        rejectionReason: 'CHOPPY_MARKET_DETECTED',
+        confidenceScore: 0,
+        timestamp: Date.now(),
+        processingTimeMs: Date.now() - startTime,
+        choppinessData: { directionalRatio: chopResult.directionalRatio, atrPct: chopResult.atrPct }
+      };
+      try {
+        await this.redis.set(`${ATR_COOLDOWN_PREFIX}${symbol}`, Date.now().toString(), 'EX', 180); // [v10.16] 3 min cooldown for choppy
+      } catch (_) { /* non-blocking */ }
+      await this.publish(CHANNELS.OUTPUT, rejected);
+      await this.logAnalysis(rejected);
+      await this.redis.incr('metrics:choppiness_rejected');
+      log(`🚫 RECHAZADO [CHOPPINESS]: ${symbol} — Mercado lateral | dirRatio: ${chopResult.directionalRatio?.toFixed(3)}`);
       return rejected;
     }
 

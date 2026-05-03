@@ -1,8 +1,8 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v10.15-codex  
+**Version:** v10.16-codex  
 **Date:** 2026-05-02  
-**Status:** OPERATIONAL — Doctrina Omega-Alpha Desplegada  
+**Status:** OPERATIONAL — v10.16 STRATEGY TUNE-UP Desplegada  
 
 ---
 
@@ -13,6 +13,9 @@
    - [1.2 El Analyst (Filtro Anti-Correlación)](#12-el-analyst-filtro-anti-correlación)
    - [1.3 El Risk Manager (SWARM & Margin Shield)](#13-el-risk-manager-swarm--margin-shield)
    - [1.4 El Executor (The Muscle)](#14-el-executor-the-muscle)
+   - [1.5 Leverage Regime Engine — v10.15 OMEGA-ALPHA](#15-leverage-regime-engine--v1015-omega-alpha)
+   - [1.6 OMEGA-ALPHA Exit Protocol v10.15](#16-omega-alpha-exit-protocol-v1015)
+   - [1.7 v10.16 STRATEGY TUNE-UP](#17-v1016-strategy-tune-up--macro-trend-filter-choppiness-gate-time-decay-relaxation)
 2. [FASE 2: Post-Mortem Institucional](#fase-2-post-mortem-institucional)
    - [2.1 Data Bleed Sectorial](#21-data-bleed-sectorial)
    - [2.2 Amnesia de Sectores en Redis](#22-amnesia-de-sectores-en-redis)
@@ -370,13 +373,14 @@ return 10;                    // Low/medium volatility → 10x
 
 ### 1.6 OMEGA-ALPHA Exit Protocol v10.15
 
-#### Time-Decay Paranoico (12 minutos)
+#### Time-Decay Paranoico (25 minutos) — v10.16 RELAXED
 
-Si un trade lleva más de 12 minutos abierto y su PnL no ha superado `1.2 × ATR`, el sistema **aprieta el Stop Loss a `0.4 × ATR` desde el precio de entrada** para liberar margen rápidamente. Esto previene que el capital quede atrapado en trades laterales sin convicción.
+Si un trade lleva más de 25 minutos abierto y su PnL no ha superado `1.5 × ATR`, el sistema **aprieta el Stop Loss a `0.8 × ATR` desde el precio de entrada** para liberar margen. Esto previene que el capital quede atrapado en trades laterales sin convicción.
 
 - **Archivo:** `engine/executorAgent.js` — `DIRECTIVE 2.2`
-- **Gatillo:** `age > 12 min AND PnL ≤ 1.2 × ATR`
-- **Acción:** SL → `entry ± (0.4 × ATR)`
+- **Gatillo:** `age > 25 min AND PnL ≤ 1.5 × ATR`
+- **Acción:** SL → `entry ± (0.8 × ATR)`
+- **v10.16 CAMBIO:** Relajado desde `12 min / 0.4×ATR / 1.2×ATR threshold`. A 10x leverage, 0.4×ATR asfixiaba los trades por spread y micro-vibraciones normales.
 
 #### Profit Lock (+2.5% levered)
 
@@ -407,6 +411,42 @@ Donde `KELLY_FRACTION = 0.5` (half-Kelly), `atr_factor = currentATR / avgATR14` 
 - **Archivos:** `engine/riskManager.js`, `agents/riskManager.js`
 - **Protección:** Dual-Mode Margin Shield (cap 80% del balance)
 - **Floor:** $10 USD mínimo por exchange
+
+### 1.7 v10.16 STRATEGY TUNE-UP — Macro Trend Filter, Choppiness Gate, Time-Decay Relaxation
+
+#### Macro Trend Filter (Short Bias Enforcement)
+
+El Scout y el Analyst ahora consultan el régimen de BTC antes de decidir direcciones. SHORT_BIAS=0.70 ya no es solo una cuota sino un filtro direccional:
+
+- **Scout** (`scoutAgent.js:publishHotTargets`): Lee `regime:BTCUSDT` y `macro:btc_ema200` de Redis.
+  - BTC BEARISH (`TRENDING_DOWN` o precio < EMA200×0.99): TODAS las señales son `sell`.
+  - BTC BULLISH: Umbral de buy reducido a `hotScore > 55`.
+  - BTC NEUTRAL: Umbral de buy elevado a `50 + SHORT_BIAS × 30` ≈ 71 con 0.70.
+
+- **Analyst** (`analystAgent.js:macroTrendGate`): Nueva barrera antes de anti-correlación.
+  - Si señal es `buy` y BTC está en régimen bajista o debajo de EMA200 → rechazar con `MACRO_BEARISH_LONG_BLOCKED`.
+  - Solo permite longs cuando BTC confirma tendencia alcista.
+
+#### Choppiness Detection Barrier
+
+Nueva barrera en el Analyst (`analystAgent.js:choppinessBarrier`) que detecta mercados laterales con alta volatilidad (el peor escenario para MOMENTUM trades):
+
+- **Métrica:** `directionalRatio = |netMove| / avgBarRange`. Si `< 0.3` y ATR > 0.25% del precio → mercado lateral choppy.
+- **Acción:** Rechazar señal con `CHOPPY_MARKET_DETECTED`. Cooldown de 3 minutos por símbolo.
+- **Lógica:** Un activo con ATR alto puede pasar la barrera de volatilidad, pero si el precio oscila lateralmente sin dirección neta, es una trampa de liquidez.
+
+#### Time-Decay Relaxation (EXECUTOR)
+
+Relajación del Time-Decay Paranoico (DIRECTIVE 2.2):
+- **Tiempo:** 12 min → **25 min** (más oxígeno para trades con momentum)
+- **SL compression:** 0.4×ATR → **0.8×ATR** (espacio para respiración normal del mercado)
+- **PnL threshold:** 1.2×ATR → **1.5×ATR** (no castigar trades que se están desarrollando)
+
+#### Mitigación (LEY 6)
+
+- **Data Bleed:** `macroTrendGate` y `choppinessBarrier` solo leen de Redis (`regime:BTCUSDT`, `current_price:BTCUSDT`, `macro:btc_ema200`, `atr:{symbol}`). No escriben keys mode-dependent. Métricas usan `redis.incr()` para contadores globales.
+- **Ghost Trades:** Ninguna de las nuevas barreras modifica el SET `open_trades` ni crea/elimina keys de órdenes.
+- **Redis Separation:** Las métricas (`metrics:macro_trend_long_blocked`, `metrics:choppiness_rejected`) son claves globales sin modo — no hay riesgo de Data Bleed entre PAPER/LIVE.
 
 ---
 
@@ -779,7 +819,31 @@ Toda nueva versión o alteración del Codex DEBE ser revisada y aprobada explíc
 
 ### Proposed Codex Evolution
 
-#### Proposal: Doctrina Omega-Alpha v10.15
+#### Proposal: v10.16 STRATEGY TUNE-UP
+- **Author:** Davicho (CEO, Chief Quant Architect)
+- **Date:** 2026-05-02
+- **Affects:** LEY 5, LEY 6; FASE 1 (nuevos módulos 1.7 en Scout/Analyst, DIRECTIVE 2.2 en Executor)
+- **Status:** ACCEPTED — Desplegado en producción
+
+**Context:** El sistema v10.15 estaba operando con alta tasa de pérdidas rápidas (Death by a thousand cuts). Tres problemas raíz identificados: (1) SHORT_BIAS era una cuota (max 2 longs) pero no un filtro direccional — el Scout generaba señales buy/sell 50/50 independientemente de la macro de BTC; (2) El Time-Decay Paranoico a 12min/0.4×ATR asfixiaba trades por vibraciones normales del mercado a 10x leverage; (3) No existía filtro de choppy markets — el Analyst dejaba pasar señales en rangos laterales con alta volatilidad (trampas de liquidez).
+
+**Proposed Change:**
+1. **Macro Trend Filter** — Scout y Analyst consultan régimen de BTC (`regime:BTCUSDT`) y EMA200 antes de generar/aceptar señales long. SHORT_BIAS ahora es filtro direccional, no solo cuota.
+2. **Choppiness Detection** — Nueva barrera en Analyst: `directionalRatio < 0.3 && ATR > 0.25%` → rechazar con `CHOPPY_MARKET_DETECTED`. 3 min cooldown por símbolo.
+3. **Time-Decay Relaxation** — DIRECTIVE 2.2: 12min/0.4×ATR/1.2×ATR → 25min/0.8×ATR/1.5×ATR.
+
+**Mitigation (LEY 6):**
+- Macro Trend Gate y Choppiness Barrier solo leen de Redis (keys globales, no mode-dependent). Métricas usan `redis.incr()` para contadores globales.
+- Time-Decay SL compression solo modifica `currentSL` en RAM del OMNI-EXIT interval — no crea/destruye Redis keys.
+- Ninguna modificación al SET `open_trades` ni a keys de órdenes — cero riesgo de Ghost Trades.
+
+**Rollback Plan:**
+```bash
+# Si el sistema muestra exceso de señales rechazadas o falsos negativos:
+git revert <v10.16-commit>
+pm2 delete all && pm2 start ecosystem.config.cjs
+# Las barreras Macro Trend y Choppiness se eliminan, Time-Decay vuelve a 12min/0.4×ATR
+```
 - **Author:** Davicho (CEO, Chief Quant Architect)
 - **Date:** 2026-05-02
 - **Affects:** LEY 1, LEY 4, LEY 6; FASE 1 (nuevos módulos 1.5, 1.6)
@@ -890,7 +954,7 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 | Stop Loss | 1.5% (dinámico ATR) | 1.5% (dinámico ATR) | ecosystem.config.cjs |
 | Take Profit | 3.5% (dinámico ATR) | 3.5% (dinámico ATR) | ecosystem.config.cjs |
 | Confidence Threshold | 73% | 73% | ecosystem.config.cjs |
-| Short Bias | 70% | 70% | ecosystem.config.cjs |
+| Short Bias | 70% + Macro Trend Filter | 70% + Macro Trend Filter | scoutAgent.js, analystAgent.js |
 | Vault Capital | $438.00 | $438.00 | ecosystem.config.cjs |
 | Risk Per Trade | 2% (Kelly-ajustado) | 2% (Kelly-ajustado) | ecosystem.config.cjs |
 | Sector Max Concurrent | 2 | 2 | analystAgent.js |
@@ -903,7 +967,7 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 | Asset Cooldown | 30 min | 30 min | riskManager.js |
 | Same Direction Limit | 2 | 2 | riskManager.js |
 | Profit Lock | +2.5% levered → BE+0.8% | +2.5% levered → BE+0.8% | executorAgent.js |
-| Time-Decay Paranoico | 12 min / 0.4×ATR | 12 min / 0.4×ATR | executorAgent.js |
+| Time-Decay Paranoico | 25 min / 0.8×ATR | 25 min / 0.8×ATR | executorAgent.js |
 
 ---
 
