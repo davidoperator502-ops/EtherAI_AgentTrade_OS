@@ -422,127 +422,54 @@ class MultiExchangeEngine {
         order = await this.muscle.createLimitOrder(normalizedSymbol, orderSide, orderAmount, orderPrice);
         
       } else if (orderType === 'STOP_LOSS') {
-        // ━━ FASE 2: Validación estricta de SL antes de ejecutar ━━
+        // [v10.15 HOTFIX: BYBIT V5 ATOMIC ORDER] — Elimina Error 110007 "ab not enough"
+        // CAUSA: El diseño 2-step (entrada MARKET → TradingStop API) consumía todo el
+        //   margen en la posición de entrada, y al intentar anclar SL/TP como paso separado
+        //   Bybit rechazaba "ab not enough for new order".
+        // SOLUCIÓN: Enviar entrada + SL + TP como UNA SOLA orden atómica via
+        //   createOrderWithTakeProfitAndStopLoss, que incrusta SL/TP en el payload
+        //   de creación. Bybit asigna margen total (posición + SL/TP) en 1 sola transacción.
+        // [LEY 4] SL/TP se envían atomically con la entrada — SIN paso separado.
+        // [LEY 6] No genera órdenes huérfanas ni ghost trades — todo o nada.
         if (!stopLoss || parseFloat(stopLoss) <= 0) {
           console.error(`[MULTI-EX] ❌ STOP_LOSS RECHAZADA: stopLoss=${stopLoss} es inválido`);
           return null;
         }
-        
-        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        // v10.9 "SILVER BULLET": NATIVE BYBIT V5 TRADING STOP
-        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        // REPLACES: Sequential createOrder() calls with triggerPrice/triggerDirection
-        // USES:     privatePostV5PositionTradingStop — anchors SL/TP to position
-        // KILLS:    Error 110093 (Rising/Falling mismatch) — Bybit calculates direction
-        // KILLS:    Error 110009 (10 conditional order limit) — Trading Stops don't count
-        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        
+
         let stopPrice;
         try {
           stopPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, stopLoss));
         } catch (e) {
           stopPrice = parseFloat(stopLoss);
         }
-        
-        // ── STEP 1: MARKET ENTRY ──
-        console.log(`[${this.executorMode} EXECUTION] 🎯 [v10.9] Paso 1: Entrada MARKET ${orderSide} ${orderAmount} ${normalizedSymbol}`);
-        const entryOrder = await this.muscle.createMarketOrder(normalizedSymbol, orderSide, orderAmount);
-        console.log(`[${this.executorMode} EXECUTION] ✅ Entrada llena: ${entryOrder.id} @ ${entryOrder.average || entryOrder.price}`);
-        
-        // ── STEP 2: NATIVE TRADING STOP (SL + TP in one atomic call) ──
-        try {
-          const rawSymbol = this._toRawBybitSymbol(normalizedSymbol);
-          
-          // Build the Trading Stop payload
-          const tradingStopParams = {
-            category: 'linear',
-            symbol: rawSymbol,
-            stopLoss: stopPrice.toString(),
-            tpslMode: 'Full',        // Applies to the entire position
-            slOrderType: 'Market',    // Market execution for guaranteed fill
-            positionIdx: 0            // One-Way mode (standard). Use 1/2 for Hedge mode.
-          };
-          
-          // Add Take-Profit if provided
-          let tpPrice = null;
-          if (takeProfit && parseFloat(takeProfit) > 0) {
-            try {
-              tpPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, takeProfit));
-            } catch (e) {
-              tpPrice = parseFloat(takeProfit);
-            }
-            tradingStopParams.takeProfit = tpPrice.toString();
-            tradingStopParams.tpOrderType = 'Market';
-          }
-          
-          console.log(`[${this.executorMode} EXECUTION] 🛡️ [v10.11] Paso 2: Native Trading Stop → ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''}`);
-          
-          // 🔧 ROBUST DELAY: Retry logic with position verification to prevent error 34040
-          let tradingStopSuccess = false;
-          let lastError = null;
-          
-          for (let attempt = 1; attempt <= 3; attempt++) {
-            try {
-              // Exponential backoff: 1000ms, 2000ms, 3000ms
-              const delayMs = attempt * 1000;
-              console.log(`[${this.executorMode} EXECUTION] ⏳ Intento ${attempt}/3: Esperando ${delayMs}ms para registro Bybit...`);
-              await new Promise(resolve => setTimeout(resolve, delayMs));
-              
-              // Verify position exists before trying Trading Stop
-              try {
-                const positions = await this.muscle.privateGetV5PositionList({
-                  category: 'linear',
-                  symbol: rawSymbol
-                });
-                
-                const hasPosition = positions?.result?.list?.some(p => 
-                  parseFloat(p.size) > 0 && p.symbol === rawSymbol
-                );
-                
-                if (!hasPosition && attempt < 3) {
-                  console.log(`[${this.executorMode} EXECUTION] ⚠️ Posición ${rawSymbol} aún no registrada, reintentando...`);
-                  continue;
-                }
-                
-                if (hasPosition) {
-                  console.log(`[${this.executorMode} EXECUTION] ✅ Posición ${rawSymbol} confirmada, aplicando Trading Stop...`);
-                }
-              } catch (posError) {
-                console.log(`[${this.executorMode} EXECUTION] ⚠️ No se pudo verificar posición: ${posError.message}`);
-              }
-              
-              await this.muscle.privatePostV5PositionTradingStop(tradingStopParams);
-              console.log(`[${this.executorMode} EXECUTION] 🛡️✅ [v10.11] SL/TP NATIVO anclado a posición ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''} | Mode: Full | NO cuenta como orden condicional`);
-              tradingStopSuccess = true;
-              break;
-              
-            } catch (tpslError) {
-              lastError = tpslError;
-              console.error(`[${this.executorMode} EXECUTION] ⚠️ Intento ${attempt}/3 falló: ${tpslError.message}`);
-            }
-          }
-          
-          if (!tradingStopSuccess) {
-            throw new Error(`[v10.11] Trading Stop API falló después de 3 intentos: ${lastError?.message}`);
-          }
-          
-          order = entryOrder;
-        } catch (tpslError) {
-          console.error(`[${this.executorMode} EXECUTION] ❌ CRÍTICO [v10.9]: Fallo al anclar SL/TP nativo: ${tpslError.message}`);
-          
-          // ━━ EMERGENCY ROLLBACK: If Trading Stop fails, close position immediately ━━
-          // Position without SL/TP is unprotected — must close to prevent capital loss.
-          console.error(`[${this.executorMode} EXECUTION] 🚨 ROLLBACK: Cerrando posición huérfana ${entryOrder.id} (${normalizedSymbol})...`);
+
+        let tpPrice = null;
+        if (takeProfit && parseFloat(takeProfit) > 0) {
           try {
-            const rollbackSide = orderSide === 'buy' ? 'sell' : 'buy';
-            await this.muscle.createMarketOrder(normalizedSymbol, rollbackSide, orderAmount, undefined, { reduceOnly: true });
-            console.log(`[${this.executorMode} EXECUTION] ✅ ROLLBACK exitoso: Posición ${entryOrder.id} cerrada. Margen recuperado.`);
-          } catch (rollbackError) {
-            console.error(`[${this.executorMode} EXECUTION] 🔴 ROLLBACK FALLÓ: ${rollbackError.message}. Posición ${entryOrder.id} en ${normalizedSymbol} HUÉRFANA — REQUIERE CIERRE MANUAL.`);
+            tpPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, takeProfit));
+          } catch (e) {
+            tpPrice = parseFloat(takeProfit);
           }
-          
-          throw new Error(`[v10.9] Trading Stop API falló: ${tpslError.message}. Rollback ejecutado para ${entryOrder.id}.`);
         }
+
+        console.log(`[${this.executorMode} EXECUTION] 🚀 [v10.15 ATOMIC] Entrada MARKET + SL/TP atómico: ${orderSide} ${orderAmount} ${normalizedSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''}`);
+
+        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        // ATOMIC ORDER: createMarketOrder con SL/TP incrustados en params.
+        // CCXT traduce params.stopLoss/takeProfit a Bybit V5 /v5/order/create
+        // con stopLoss y takeProfit nativos → todo en una sola llamada HTTP.
+        // El exchange asigna todo el margen en una transacción, sin doble chequeo.
+        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        const atomicParams = {};
+        if (stopPrice && stopPrice > 0) {
+          atomicParams.stopLoss = stopPrice.toString();
+        }
+        if (tpPrice && tpPrice > 0) {
+          atomicParams.takeProfit = tpPrice.toString();
+        }
+
+        order = await this.muscle.createMarketOrder(normalizedSymbol, orderSide, orderAmount, undefined, atomicParams);
+        console.log(`[${this.executorMode} EXECUTION] ✅ [ATOMIC] ID: ${order.id} | SL/TP anclados nativamente a la posición | Bybit asignó margen en 1 sola transacción`);
       } else {
         throw new Error(`Tipo de orden no soportado: ${orderType}`);
       }
@@ -774,6 +701,8 @@ class MultiExchangeEngine {
    * @param {number|null} takeProfit - New take-profit price (optional)
    */
   // [LEY 4] updateTradingStop — sync trailing SL a Bybit native Trading Stop
+  // [v10.15 HOTFIX: PROFIT LOCK] — Elimina Error 10001 "StopLoss should lower than base_price"
+  // Valida que el nuevo SL esté en el lado correcto respecto al precio actual antes de llamar a Bybit.
   async updateTradingStop(symbol, side, stopLoss, takeProfit = null) {
     if (!this.muscle || this.executorMode !== 'LIVE') {
       console.log(`[${this.executorMode}] 📐 [TRAILING STOP] Simulated update: SL @ ${stopLoss}${takeProfit ? ` | TP @ ${takeProfit}` : ''} | ${symbol}`);
@@ -782,6 +711,7 @@ class MultiExchangeEngine {
 
     const normalizedSymbol = this._normalizeSymbol(symbol);
     const rawSymbol = this._toRawBybitSymbol(normalizedSymbol);
+    const normalizedSide = this._normalizeSide(side);
 
     try {
       let slPrice;
@@ -789,6 +719,23 @@ class MultiExchangeEngine {
         slPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, stopLoss));
       } catch (e) {
         slPrice = parseFloat(stopLoss);
+      }
+
+      // [v10.15 HOTFIX: PROFIT LOCK] Price-side validation — prevent Bybit Error 10001
+      // Bybit rejects TradingStop modifications when stopLoss is on the wrong side of current price:
+      //   BUY (LONG):  stopLoss MUST be < currentPrice
+      //   SELL (SHORT): stopLoss MUST be > currentPrice
+      // If the market has moved against the desired SL direction, skip the update.
+      const currentPrice = await this.getRealPrice(symbol);
+      if (currentPrice && currentPrice > 0) {
+        if (normalizedSide === 'buy' && slPrice >= currentPrice) {
+          console.log(`[MULTI-EX ENGINE] ⚠️ [TRAILING STOP] SKIP: SL $${slPrice} >= current price $${currentPrice} — invalid for BUY position ${rawSymbol}. Bybit rechazaría Error 10001.`);
+          return false;
+        }
+        if (normalizedSide === 'sell' && slPrice <= currentPrice) {
+          console.log(`[MULTI-EX ENGINE] ⚠️ [TRAILING STOP] SKIP: SL $${slPrice} <= current price $${currentPrice} — invalid for SELL position ${rawSymbol}. Bybit rechazaría Error 10001.`);
+          return false;
+        }
       }
 
       const params = {

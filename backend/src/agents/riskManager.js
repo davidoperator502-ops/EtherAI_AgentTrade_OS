@@ -341,6 +341,13 @@ function calculateTitaniumPositionSize(config) {
     console.log(`[TITANIUM-MARGIN] ⚠️ Recortado a balance: $${positionSizeUSD.toFixed(2)} (margen: $${(positionSizeUSD/maxLeverage).toFixed(2)})`);
   }
 
+  // 5c. [v10.15 HOTFIX: MARGIN BUFFER] Reserva 2% de margen libre para comisiones
+  // Bybit Taker fees (0.055% × 2 = 0.11% round-trip) + slippage consumen parte del margen.
+  // Si la posición consume el 100% del margen, Bybit rechaza "ab not enough".
+  // Buffer del 2% evita rechazos y deja espacio para fees de apertura/cierre.
+  const MARGIN_BUFFER = 0.98;
+  positionSizeUSD = positionSizeUSD * MARGIN_BUFFER;
+
   // 6. Verificar nocional mínimo del exchange
   const minNotional = TITANIUM_CONFIG.MIN_NOTIONAL[symbol.toUpperCase()] || 10;
   if (positionSizeUSD < minNotional) {
