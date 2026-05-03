@@ -1,4 +1,22 @@
 import Redis from 'ioredis';
+import { readFileSync, existsSync } from 'fs';
+import { resolve, dirname } from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const envPath = resolve(__dirname, '../../.env.local');
+if (existsSync(envPath)) {
+  const envContent = readFileSync(envPath, 'utf8');
+  envContent.split('\n').forEach(line => {
+    const idx = line.indexOf('=');
+    if (idx > 0 && !line.startsWith('#')) {
+      const key = line.substring(0, idx).trim();
+      const value = line.substring(idx + 1).trim();
+      if (!process.env[key]) process.env[key] = value;
+    }
+  });
+}
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT) || 6379;
@@ -59,6 +77,9 @@ const CHOPPINESS_CONFIG = {
   ATR_EFFICIENCY_THRESHOLD: 0.25,
 };
 
+// [v10.17 STRICT SHORT-ONLY] Kill-switch to block all long (buy) signals
+const STRICT_SHORT_ONLY = process.env.STRICT_SHORT_ONLY === 'true';
+
 const CHANNELS = {
   INPUT: 'SIGNAL_DETECTED',
   OUTPUT: 'ANALYSIS_COMPLETE'
@@ -77,8 +98,8 @@ const STATE_KEYS = {
 const ANALYZER_CONFIG = {
   minHistoryForRegime: 10,
   minHistoryForCorrelation: 10,
-  // FIXED: Reduced from 0.6 to 0.51 for +15% aggressivity (accept more setups)
-  confidenceThreshold: 0.45,
+  // [v10.16.1 FIX] Read from env (73 = 0.73) to match system doctrine
+  confidenceThreshold: parseFloat(process.env.CONFIDENCE_THRESHOLD) / 100 || 0.45,
   regimeWeights: {
     TRENDING_UP: 1.2,
     TRENDING_DOWN: 0.7,
@@ -278,7 +299,7 @@ class AnalystAgent {
   // y ya tienes 2 posiciones BTC-correlacionadas, ETH se bloquea
   // incluso si es "otro sector" (no debería serlo, pero la red de seguridad está).
   // ═══════════════════════════════════════════════════════════════════
-  async antiCorrelationBarrier(symbol) {
+  async antiCorrelationBarrier(symbol, signalData) {
     try {
       // ━━ CAPA 1: Sector overlap (original) ━━
       const currentSector = await this.redis.get(`sector:${symbol}`) || SECTOR_DEFAULT;
@@ -294,17 +315,22 @@ class AnalystAgent {
       ]);
 
       const allOpenTrades = [...liveTrades, ...paperTrades];
-      
-      // ━━ Resolver sectores de trades abiertos desde Redis (pipeline para rendimiento) ━━
-      const openSymbols = allOpenTrades.map(t => {
-        try { return JSON.parse(t).symbol; } catch (_) { return null; }
-      }).filter(Boolean);
 
-      // Rechazar si el símbolo ya tiene posición abierta
-      if (openSymbols.includes(symbol)) {
-        log(`🚫 [RECHAZO] ${symbol} ya tiene posición abierta — Anti-duplicado`);
-        return false;
-      }
+      // [LEY 1] Anti-duplicado: verificar solo en el modo de la señal (LIVE o PAPER)
+       // NUNCA sumar o mezclar modos — esto causa Data Bleed
+       const signalMode = signalData?.executorMode || process.env.EXECUTOR_MODE || 'PAPER';
+       const tradesToCheck = signalMode === 'LIVE' ? liveTrades : paperTrades;
+       
+       // ━━ Resolver sectores de trades abiertos desde Redis (pipeline para rendimiento) ━━
+       const openSymbols = tradesToCheck.map(t => {
+         try { return JSON.parse(t).symbol; } catch (_) { return null; }
+       }).filter(Boolean);
+       
+       // Rechazar si el símbolo ya tiene posición abierta en SU PROPIO MODO
+       if (openSymbols.includes(symbol)) {
+         log(`🚫 [RECHAZO] ${symbol} ya tiene posición abierta — Anti-duplicado [${signalMode}]`);
+         return false;
+       }
 
 
       // v10.13 FIX: Contar exposición por sector SEPARANDO modos
@@ -374,15 +400,20 @@ class AnalystAgent {
         return false;
       }
 
-      // ━━ [v10.15 OMEGA-ALPHA] CORRELATION TSUNAMI KILL-SWITCH ━━
+       // ━━ [v10.15 OMEGA-ALPHA] CORRELATION TSUNAMI KILL-SWITCH ━━
       // If the mean Pearson correlation among open trades exceeds 0.65,
       // block ALL new signals — the market is in a monolithic risk regime
       // where diversification is impossible. Single-asset cascade risk.
-      if (openSymbols.length >= 3) {
+      // Use allOpenTrades (combined live+paper) for the tsunami check
+      if (allOpenTrades.length >= 3) {
         try {
           // Read BTC correlation for each open symbol (fast Redis pipeline)
+          const openSymbolsForCorr = allOpenTrades.map(t => {
+            try { return JSON.parse(t).symbol; } catch (_) { return null; }
+          }).filter(Boolean);
+
           const corrPipeline = this.redis.pipeline();
-          for (const sym of openSymbols) {
+          for (const sym of openSymbolsForCorr) {
             corrPipeline.get(`correlations:peers:${sym}`);
           }
           const corrResults = await corrPipeline.exec();
@@ -438,14 +469,20 @@ class AnalystAgent {
       // Leer peers correlacionados del CorrelationEngine desde Redis
       const peersStr = await this.redis.get(`correlations:peers:${symbol}`);
       const highCorrPeers = peersStr ? JSON.parse(peersStr) : [];
-
-      if (highCorrPeers.length > 0 && openSymbols.length > 0) {
+      
+      // Use allOpenTrades (combined live+paper) for peer correlation check
+      if (highCorrPeers.length > 0 && allOpenTrades.length > 0) {
         // Contar cuántos peers correlacionados ya tienen posiciones abiertas
         let correlatedOpenCount = 0;
         const correlatedSymbols = [];
-
+        
+        // Parse all open trades to get symbols
+        const allOpenSymbols = allOpenTrades.map(t => {
+          try { return JSON.parse(t).symbol; } catch (_) { return null; }
+        }).filter(Boolean);
+        
         for (const peer of highCorrPeers) {
-          if (openSymbols.includes(peer.symbol)) {
+          if (allOpenSymbols.includes(peer.symbol)) {
             correlatedOpenCount++;
             // Obtener sector del peer para contexto
             const peerSector = await this.redis.get(`sector:${peer.symbol}`) || SECTOR_DEFAULT;
@@ -573,6 +610,25 @@ class AnalystAgent {
       return null;
     }
 
+    // [v10.17 STRICT SHORT-ONLY] Kill-switch: block ALL long (buy) signals if enabled
+    if (STRICT_SHORT_ONLY) {
+      const sigDir = signalData.direction || signalData.side || '';
+      if (sigDir === 'buy' || sigDir === 'LONG') {
+        log(`🚫 [STRICT-SHORT-ONLY] ${signalData.symbol} LONG BLOQUEADO — Modo solo ventas activo`);
+        const rejected = {
+          symbol: signalData.symbol,
+          confirmed: false,
+          rejectionReason: 'LONG_BLOCKED_BY_COMMANDER_STRICT_SHORT',
+          confidenceScore: 0,
+          timestamp: Date.now(),
+          processingTimeMs: 0
+        };
+        await this.publish(CHANNELS.OUTPUT, rejected);
+        await this.logAnalysis(rejected);
+        return rejected;
+      }
+    }
+
     // ━━ SECTOR REJECTION COOLDOWN v10.4 ━━
     // If this symbol was recently rejected by the sector barrier, skip entirely
     // to prevent CPU/logging burn from repeated identical rejections
@@ -664,7 +720,7 @@ class AnalystAgent {
     }
 
     // Barrera 2: Anti-Correlación — Máx 2 del mismo sector + Tsunami Kill-Switch
-    const passesCorrelation = await this.antiCorrelationBarrier(symbol);
+    const passesCorrelation = await this.antiCorrelationBarrier(symbol, signalData);
     if (!passesCorrelation) {
       // Determine rejection reason: sector limit vs correlation tsunami
       const rejectionReason = this.lastRejectionReason || 'LIMITE_SECTOR_ALCANZADO';
@@ -705,28 +761,45 @@ class AnalystAgent {
     const analysisApproved = confidenceScore >= this.options.minConfidence && 
                          regime !== REGIMES.VOLATILE;
 
-    const result = {
-      tradeId: tradeId || `trade-${Date.now()}`,
-      symbol,
-      price, // FIX: Include price at top level for RiskManager
-      regime,
-      correlations,
-      macroContext,
-      confidenceScore: parseFloat(confidenceScore.toFixed(3)),
-      confirmed: analysisApproved,
-      sector: symbolSector,
-      volatilityBarrier: true,
-      antiCorrelationBarrier: true,
-      analysis: {
-        price,
-        volume,
-        hotScore,
-        regimeStrength: this.getRegimeStrength(symbol),
-        marketDepth: await this.getMarketDepth(symbol)
-      },
-      timestamp: Date.now(),
-      processingTimeMs: Date.now() - startTime
-    };
+     // [v10.16 FIX] Include direction from Scout signal for RiskManager/Executor
+     // If not provided, infer from hotScore + SHORT_BIAS + regime
+     let resultDirection = signalData.direction || signalData.side || null;
+     if (!resultDirection) {
+       // Infer direction if missing (fallback)
+       const SHORT_BIAS = parseFloat(process.env.SHORT_BIAS) || 0.70;
+       if (signalData.btcTrend === 'BEARISH') {
+         resultDirection = 'sell';
+       } else if (signalData.btcTrend === 'BULLISH') {
+         resultDirection = hotScore > 55 ? 'buy' : 'sell';
+       } else {
+         // NEUTRAL
+         resultDirection = hotScore > (50 + SHORT_BIAS * 30) ? 'buy' : 'sell';
+       }
+     }
+
+     const result = {
+       tradeId: tradeId || `trade-${Date.now()}`,
+       symbol,
+       direction: resultDirection, // ← NOW INCLUDED for RiskManager/Executor
+       price, // FIX: Include price at top level for RiskManager
+       regime,
+       correlations,
+       macroContext,
+       confidenceScore: parseFloat(confidenceScore.toFixed(3)),
+       confirmed: analysisApproved,
+       sector: symbolSector,
+       volatilityBarrier: true,
+       antiCorrelationBarrier: true,
+       analysis: {
+         price,
+         volume,
+         hotScore,
+         regimeStrength: this.getRegimeStrength(symbol),
+         marketDepth: await this.getMarketDepth(symbol)
+       },
+       timestamp: Date.now(),
+       processingTimeMs: Date.now() - startTime
+     };
 
     await this.publish(CHANNELS.OUTPUT, result);
 

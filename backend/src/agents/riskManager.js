@@ -1929,7 +1929,7 @@ async function checkVolatilityShield(symbol) {
 
 async function processSignalDetected(message) {
   try {
-    const signal = JSON.parse(message);
+    const signal = typeof message === 'string' ? JSON.parse(message) : message;
     
     // 🛡️ BARRERA DE INTEGRIDAD v8.2.2 - Filtrado de Señales Fantasma
     if (!signal || !signal.symbol || signal.symbol === 'undefined' || signal.symbol === '') {
@@ -2231,7 +2231,7 @@ async function connectToRedis() {
           log(`🚫 [GATE] Señal RECHAZADA por Analyst: ${analysisResult.symbol} | Razón: ${analysisResult.rejectionReason || 'baja confianza'}`);
           return;
         }
-        await processSignalDetected(message);
+        await processSignalDetected(analysisResult); // [v10.16 FIX] Pass parsed object, not raw message
       } catch (e) {
         log(`⚠️ Error procesando ANALYSIS_COMPLETE: ${e.message}`);
       }

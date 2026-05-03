@@ -78,6 +78,9 @@ const SYMBOLS_FUTURES = SYMBOLS.commodities;
 const FALLBACK_INTERVAL_MS = parseInt(process.env.FALLBACK_INTERVAL_MS) || 3000;
 const HOT_SCORE_THRESHOLD_DEFAULT = parseFloat(process.env.HOT_SCORE_THRESHOLD) || 45;
 
+// [v10.17 STRICT SHORT-ONLY] Kill-switch to force all signals to 'sell'
+const STRICT_SHORT_ONLY = process.env.STRICT_SHORT_ONLY === 'true';
+
 // v8.2: Dynamic threshold (se actualiza cada 30s)
 let DYNAMIC_HOT_THRESHOLD = HOT_SCORE_THRESHOLD_DEFAULT;
 
@@ -426,6 +429,11 @@ async function publishHotTargets(targets, totalCandidates) {
       } else {
         // NEUTRAL — apply SHORT_BIAS: only buy if hotScore > (50 + SHORT_BIAS * 30)
         direction = hot > (50 + SHORT_BIAS * 30) ? 'buy' : 'sell'; // ~71 threshold with 0.70 bias
+      }
+
+      // [v10.17 STRICT SHORT-ONLY] Kill-switch: force ALL signals to 'sell' regardless of macro
+      if (STRICT_SHORT_ONLY) {
+        direction = 'sell';
       }
 
       let targetPrice, stopLoss;
