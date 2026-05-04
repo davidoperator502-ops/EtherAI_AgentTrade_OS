@@ -1,8 +1,8 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v13.4-codex  
+**Version:** v13.4.1-codex  
 **Date:** 2026-05-04  
-**Status:** OPERATIONAL — v13.3 PROTOCOLO OMEGA + HUMAN FEEDBACK LOOP  
+**Status:** OPERATIONAL — v13.4.1 NULL-SAFETY PATCH + PROTOCOLO OMEGA + HUMAN FEEDBACK LOOP  
 
 ---
 
@@ -1154,6 +1154,59 @@ Cuando el Comandante cierra manualmente una posición (detectado por el Reconcil
 | `engine/executorAgent.js` | ~558 | Reconciliation — order key no existe | Engine ghost |
 
 **Arquitectura:** Función module-level con conexión Redis standalone (`_hfbRedis`), no vinculada a instancia de clase. Try/catch envuelve todo el bloque — NUNCA bloquea reconciliation por error de feedback. Etiqueta: `[LEY 8]`.
+
+---
+
+## 1.14 v13.4.1 NULL-SAFETY PATCH — Blindaje Omni-Exit (2026-05-04)
+
+**Contexto de la Operación:**  
+Telemetría forense reveló un crash intermitente en el Omni-Exit loop: `TypeError: Cannot read properties of null (reading 'toFixed')`.
+
+### Causa Raíz (Doble)
+
+| Punto de Falla | Archivo | Línea | Descripción |
+|---|---|---|---|
+| `executeTrade()` almacena `stopLoss` crudo | `engine/executorAgent.js` | 1591 | Guarda el parámetro `stopLoss` (string con `.toFixed()` del RiskManager) en vez de `useStopLoss` (número validado con fallback ±2% del entry) |
+| `executeTrade()` almacena `stopLoss` crudo | `agents/executorAgent.js` | 1411 | Idéntico bug en el mirror de agentes |
+| Omni-Exit sin guardia NaN | `engine/executorAgent.js` | 735, 787, 798, 853, 905, 991 | `currentSL = parseFloat(order.stopLoss)` → NaN si `order.stopLoss` es undefined. `Math.max(NaN, n)` → NaN. `.toFixed()` → crash |
+| Omni-Exit sin guardia NaN | `agents/executorAgent.js` | 666, 718, 729, 801 | Idéntico en mirror de agentes |
+
+### Cadena de Corrupción
+
+```
+RiskManager → stopLoss.toFixed(pricePrecision) → string "85000.00"
+Executor → executionResult.stopLoss = string (crudo, sin validar)
+Redis → JSON.stringify({..., stopLoss: "85000.00"})
+Ghost → Cierre manual en Bybit → Redis order se desincroniza
+Recon → Omni-Exit lee order.stopLoss → parseFloat(undefined) → NaN
+Crash → NaN.toFixed(6) → TypeError en log y maniobra de cierre
+```
+
+### Corrección Aplicada
+
+1. **`executeTrade()` en ambos mirrors**: `executionResult.stopLoss` ahora usa `useStopLoss` (número validado, no string)
+2. **Omni-Exit loop en ambos mirrors**: Guardia `isNaN(currentSL) || currentSL <= 0` tras inicializar `currentSL`. Si es NaN, deriva SL del `entryPrice` con 5% de margen
+
+### Nota de Mantenimiento
+
+- Todo log que use `currentSL.toFixed(N)` DEBE estar protegido por verificación previa `isNaN(currentSL)`
+- Alternativa defensiva: `(currentSL?.toFixed?.(6) ?? 'N/A')` en template literals de log
+- NUNCA asumir que `order.stopLoss` existe en Redis tras un ghost trade
+- El try/catch por trade en Omni-Exit absorbe el crash, pero no previene el estado inconsistente
+
+### Verificación Post-Parche
+
+```bash
+# Confirmar que useStopLoss reemplaza a stopLoss crudo
+grep -n "stopLoss:" backend/src/engine/executorAgent.js | head -3
+grep -n "stopLoss:" backend/src/agents/executorAgent.js | head -3
+
+# Verificar guardia isNaN en Omni-Exit
+grep -n "isNaN(currentSL)" backend/src/engine/executorAgent.js
+grep -n "isNaN(currentSL)" backend/src/agents/executorAgent.js
+```
+
+---
 
 ## FASE 6: LEYES INMUTABLES v3.0 — Actualización (2026-05-04)
 

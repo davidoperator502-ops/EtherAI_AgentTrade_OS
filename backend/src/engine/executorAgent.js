@@ -733,6 +733,7 @@ class ExecutorAgent {
             // Load persisted trailing SL (from batch) or fall back to original SL
             const persistedSL = allValues[trailOffset + idx];
             let currentSL = persistedSL ? parseFloat(persistedSL) : stopLoss;
+            if (isNaN(currentSL) || currentSL <= 0) currentSL = entryPrice ? (side === 'buy' || side === 'LONG' ? entryPrice * 0.95 : entryPrice * 1.05) : 0;
             let trailingSLUpdated = false;
             const trailingSLKey = `${REDIS_PREFIX}:trailing_sl:${trade.tradeId}`;
 
@@ -1588,7 +1589,7 @@ class ExecutorAgent {
         tradeId, symbol, side: direction, size: dynamicQuantity,
         positionSizeUSD: finalPositionSizeUSD, marginUsed, leverage: effectiveLeverage,
         entryPrice: finalEntryPrice, entryFee: entryFeeApplied,
-        stopLoss, takeProfit, atr: atr || null,
+        stopLoss: useStopLoss, takeProfit, atr: atr || null,
         executorMode: EXECUTOR_MODE, executionMode: executionModeType, success: true, timestamp: Date.now()
       };
 
