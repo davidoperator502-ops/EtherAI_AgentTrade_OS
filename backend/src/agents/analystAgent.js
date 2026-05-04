@@ -20,7 +20,7 @@ if (existsSync(envPath)) {
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT) || 6379;
-const MAX_CORRELATION_PAIRS = 20;
+const MAX_CORRELATION_PAIRS = parseInt(process.env.MAX_CORRELATION_PAIRS) || 20;
 
 // ━━ OMNI-VOLATILITY ASIMÉTRICA v7.0 — SECTORES DESDE REDIS ━━
 // Los sectores ahora se leen de Redis (sector:${symbol}) para hot-reload.
@@ -31,12 +31,12 @@ const SECTOR_DEFAULT = 'Uncategorized';
 const SECTOR_MAX_CONCURRENT = (() => {
   // [v10.15 OMEGA-ALPHA] Sector cap reduced 3→2 to force diversification with 8 concurrent trades
   // v10.4 FIX: Read sector max from DEFCON config in Redis, default to 2
-  const DEFAULT_SECTOR_MAX = 2;
+  const DEFAULT_SECTOR_MAX = parseInt(process.env.SECTOR_MAX_CONCURRENT) || 2;
   return DEFAULT_SECTOR_MAX;
 })(); // Máximo trades del mismo sector (v10.15: 2)
-const CORRELATION_PEER_LIMIT = 2; // Máximo 2 peers altamente correlacionados (Pearson >0.75) abiertos
+const CORRELATION_PEER_LIMIT = parseInt(process.env.CORRELATION_PEER_LIMIT) || 2; // Máximo 2 peers altamente correlacionados (Pearson >0.75) abiertos
 // [v10.15 OMEGA-ALPHA] Correlation Tsunami Threshold: mean corr > 0.65 → block ALL new signals
-const CORRELATION_TSUNAMI_THRESHOLD = 0.65;
+const CORRELATION_TSUNAMI_THRESHOLD = parseFloat(process.env.CORRELATION_TSUNAMI_THRESHOLD) || 0.65;
 
 // ━━ SECTOR REJECTION COOLDOWN v10.4 ━━
 // When a symbol is rejected by the sector/correlation barrier, put it to sleep

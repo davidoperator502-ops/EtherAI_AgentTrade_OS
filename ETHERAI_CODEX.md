@@ -1,8 +1,8 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v11.1.0-codex  
+**Version:** v11.5.1-codex  
 **Date:** 2026-05-03  
-**Status:** OPERATIONAL — v10.18 BULLETPROOF + MACRO INFRASTRUCTURE REACTIVATED  
+**Status:** OPERATIONAL — v11.5.1 FRANCOTIRADOR INTELIGENTE + v11.4.0 FEE INTELLIGENCE  
 
 ---
 
@@ -18,6 +18,8 @@
     - [1.7 v10.16 STRATEGY TUNE-UP](#17-v1016-strategy-tune-up--macro-trend-filter-choppiness-gate-time-decay-relaxation)
     - [1.8 v10.18 BULLETPROOF — Null-Safety & Type Control](#18-v1018-bulletproof--null-safety--type-control)
     - [1.9 DOCTRINA OMNIDIRECCIONAL ACTIVA (v11.1.0)](#19-doctrina-omnidireccional-activa-v1110)
+    - [1.10 v11.4.0 FEE INTELLIGENCE ENGINE](#110-v1140-fee-intelligence-engine)
+    - [1.11 v11.5.1 FRANCOTIRADOR INTELIGENTE — Minimum Volatility Floor](#111-v1151-francotirador-inteligente--minimum-volatility-floor)
 2. [FASE 2: Post-Mortem Institucional](#fase-2-post-mortem-institucional)
    - [2.1 Data Bleed Sectorial](#21-data-bleed-sectorial)
    - [2.2 Amnesia de Sectores en Redis](#22-amnesia-de-sectores-en-redis)
@@ -531,6 +533,28 @@ price:BTCUSDT = null               ❌ (faltante)
 2. **Ejecutar Súper Prompt Forense v2.0** mañana por la mañana para auditar flujo nocturno
 3. **Mediano plazo:** Modificar `EtherAI-Macro-EMA200` para generar `macro:regime:btc` (BULLISH si BTC > EMA200, BEARISH si < EMA200)
 4. **Mediano plazo:** Activar procesos que generen `macro:btc_dominance` y `price:BTCUSDT`
+
+---
+
+### 1.10 v11.4.0 FEE INTELLIGENCE ENGINE
+
+Rechaza trades donde `projectedProfit < feeRoundTrip x adaptiveMultiplier` (default 3.0x). Intenta Maker Preference (LIMIT 5s timeout con fallback atomic MARKET+SL/TP). Self-Learning evolution cada 24h recalcula `selflearning:fee_threshold` y `selflearning:fee_weights`.
+
+Archivos: `src/utils/feeIntelligence.js` (NUEVO), 3x riskManager.js, 2x executorAgent.js, selfLearningEngine.js. Mitigacion LEY 6: READ-ONLY en posiciones, blacklist ZSET con TTL, Maker fallback atomic.
+
+Redis keys nuevas: `selflearning:fee_threshold`, `selflearning:fee_weights`, `blacklist:dynamic:fee_trap` (ZSET), `metrics:fee_intel_veto_count`.
+
+### 1.11 v11.5.1 FRANCOTIRADOR INTELIGENTE
+
+Minimum Volatility Floor: rechaza trades donde `ATR/price < 0.3%` (configurable via `ATR_MIN_VOLATILITY_PCT`). Complementa Fee Intelligence: filtro de fees + filtro de volatilidad baja = shop de francotirador.
+
+Correlation thresholds ahora configurables: `CORRELATION_PEER_LIMIT`, `CORRELATION_TSUNAMI_THRESHOLD`, `SECTOR_MAX_CONCURRENT`, `MAX_CORRELATION_PAIRS` en ecosystem.config.cjs.
+
+Pipeline completo: ATR_INVALIDO → VOL-FLOOR → FEE-INTEL → GATE PASS → VOL-SHIELD → SWARM → Executor (Maker o Market).
+
+Telemetria: `metrics:fee_intel_veto_count`, `metrics:vol_floor_veto_count` en Panopticon. Alertas WARNING `FEE_EVOLUTION` (💸) y `VOL_FLOOR` (📉).
+
+Verificacion: `node backend/scripts/verify-v11.5.1.cjs` (51 checks).
 
 ---
 

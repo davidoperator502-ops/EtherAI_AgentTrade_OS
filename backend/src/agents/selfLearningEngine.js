@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import { calculateAdaptiveFeeMultiplier, calculateFeeWeightsFromHistory } from '../utils/feeIntelligence.js';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
@@ -402,12 +403,80 @@ async function heartbeat() {
   }, 60000);
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// 🧬 FEE INTELLIGENCE EVOLUTION v11.4.0
+// Runs every 24h. Reads trade history, calculates:
+//   1. Adaptive fee threshold (selflearning:fee_threshold)
+//   2. Per-symbol maker/taker preference (selflearning:fee_weights)
+// [LEY 5] Uses env vars for fee rates, never hardcoded
+// [LEY 6] READ-ONLY from trade history, WRITES to selflearning:* keys only
+// ═══════════════════════════════════════════════════════════════════════════
+const FEE_EVOLUTION_INTERVAL_MS = parseInt(process.env.FEE_EVOLUTION_INTERVAL_MS) || 86400000; // 24h
+
+async function feeEvolutionLoop() {
+  setInterval(async () => {
+    try {
+      const MODE_PREFIX = process.env.EXECUTOR_MODE === 'LIVE' ? 'live' : 'paper';
+      const historyKey = `audit:trade_history:${MODE_PREFIX}`;
+
+      console.log('[FEE-EVOLUTION] 🧬 Starting fee evolution cycle...');
+
+      const history = await redis.lrange(historyKey, 0, 500);
+      if (!history || history.length === 0) {
+        console.log('[FEE-EVOLUTION] ⚠️ No trade history found. Skipping.');
+        return;
+      }
+
+      const trades = history.map(h => {
+        try { return JSON.parse(h); } catch (_) { return null; }
+      }).filter(Boolean);
+
+      // 1. Calculate adaptive fee multiplier (threshold for FEE_TRAP rejection)
+      const newFeeThreshold = calculateAdaptiveFeeMultiplier(trades);
+      await redis.set('selflearning:fee_threshold', newFeeThreshold.toFixed(2));
+
+      // 2. Calculate per-symbol maker preference weights
+      const newWeights = calculateFeeWeightsFromHistory(trades);
+      if (Object.keys(newWeights).length > 0) {
+        await redis.set('selflearning:fee_weights', JSON.stringify(newWeights));
+      }
+
+      // 3. Log evolution metrics
+      const feeTrapCount = await redis.get('metrics:fee_trap_rejected_intel') || '0';
+      const feeIntelVetoCount = await redis.get('metrics:fee_intel_veto_count') || '0';
+
+      console.log(`[FEE-EVOLUTION] 🧬 Cycle complete | Fee threshold: ${newFeeThreshold.toFixed(2)}x | Symbols with preference: ${Object.keys(newWeights).length} | Fee traps rejected: ${feeTrapCount} | Fee intel vetos: ${feeIntelVetoCount}`);
+
+      // 4. Publish evolution event for telemetry
+      try {
+        const redisPubEvolution = new Redis({ host: REDIS_HOST, port: REDIS_PORT, lazyConnect: true });
+        await redisPubEvolution.connect();
+        await redisPubEvolution.publish('FEE_EVOLUTION', JSON.stringify({
+          feeThreshold: newFeeThreshold,
+          symbolWeights: newWeights,
+          tradesAnalyzed: trades.length,
+          feeTrapCount: parseInt(feeTrapCount) || 0,
+          feeIntelVetoCount: parseInt(feeIntelVetoCount) || 0,
+          timestamp: Date.now()
+        }));
+        await redisPubEvolution.quit();
+      } catch (pubErr) {
+        console.log('[FEE-EVOLUTION] ⚠️ Could not publish evolution event:', pubErr.message);
+      }
+
+    } catch (e) {
+      console.error('[FEE-EVOLUTION] ❌ Error in fee evolution cycle:', e.message);
+    }
+  }, FEE_EVOLUTION_INTERVAL_MS);
+}
+
 async function main() {
   await redis.connect();
   await subscribe();
   await heartbeat();
+  await feeEvolutionLoop(); // [LEY 5][LEY 6] v11.4.0 Fee Intelligence Evolution
   
-  console.log('[LEARNING] 🤖 SelfLearningEngine iniciado');
+  console.log('[LEARNING] 🤖 SelfLearningEngine iniciado (v11.4.0 + Fee Intelligence)');
 }
 
 process.on('SIGINT', async () => {

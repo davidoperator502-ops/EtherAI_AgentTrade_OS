@@ -2,6 +2,7 @@ import Redis from 'ioredis';
 import ccxt from 'ccxt';
 import { fileURLToPath } from 'url';
 import { getSmartFeeRate } from '../utils/smartFees.js';
+import { checkFeeViability, FEE_INTELLIGENCE_CONFIG_DEFAULTS } from '../utils/feeIntelligence.js';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
@@ -1649,6 +1650,29 @@ async function calculateRiskLevels(signal) {
     return { ...signal, rejected: true, rejectionReason: 'ATR_INVALIDO' };
   }
 
+  // ━━ [LEY 5][LEY 6] v11.5.1 MINIMUM VOLATILITY FLOOR ━━
+  // Reject signals where ATR is so low that projected profit cannot reasonably
+  // exceed round-trip fees. Complements the Fee Intelligence Engine (v11.4.0).
+  // ATR/price ratio below threshold means the asset is effectively dead — no
+  // movement to capture, all profit eaten by taker fees × leverage.
+  // This is NOT the same as ATR_INVALIDO (sanity check for memecoin truncation).
+  // It's a viability check: "Is this asset moving enough to be worth trading?"
+  const ATR_MIN_VOLATILITY_PCT = parseFloat(process.env.ATR_MIN_VOLATILITY_PCT) || 0.3; // 0.3% default
+  const atrVolatilityPct = (atr / price) * 100; // ATR as percentage of price
+  if (atrVolatilityPct < ATR_MIN_VOLATILITY_PCT) {
+    const FEE_TAKER_LOCAL = parseFloat(process.env.TRADE_FEE_TAKER) || 0.00055;
+    const leverageForCalc = parseFloat(refined?.leverage) || parseFloat(process.env.MAX_LEVERAGE) || 10;
+    const positionForCalc = parseFloat(refined?.positionSizeUSD) || parseFloat(process.env.POSITION_SIZE_USD) || 50;
+    const feeRoundTrip = positionForCalc * leverageForCalc * FEE_TAKER_LOCAL * 2;
+    const projectedMove = positionForCalc * (atr / price);
+    const minProfitNeeded = feeRoundTrip * 3.0;
+    const leverageAdjustedMove = projectedMove * leverageForCalc;
+
+    log(`🚫 [VOL-FLOOR] ${symbol}: ATR=${atrVolatilityPct.toFixed(3)}% < ${ATR_MIN_VOLATILITY_PCT}% minimum | Move: $${leverageAdjustedMove.toFixed(2)} < Need: $${minProfitNeeded.toFixed(2)} | Fees: $${feeRoundTrip.toFixed(2)}`);
+    await redis.incr('metrics:vol_floor_veto_count');
+    return { ...signal, rejected: true, rejectionReason: 'VOLATILITY_TOO_LOW' };
+  }
+
   // ━━ v10.2: PRECISIÓN DINÁMICA — Memecoins necesitan más decimales ━━
   // PEPE=$0.00000608 necesita 10 decimales, BTC=$94000 necesita 2
   const pricePrecision = price < 0.0001 ? 10 : price < 0.01 ? 8 : price < 1 ? 6 : price < 100 ? 4 : 2;
@@ -2082,6 +2106,38 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
         log(`🚫 [GATE] confluence_signals=${signals_SMC} < ${MIN_CONFLUENCE_SIGNALS} | ${symbol} BLOQUEADO`);
         await redis.incr('metrics:confluence_veto_count');
         return;
+      }
+
+      // ═══ [LEY 5][LEY 6] FEE INTELLIGENCE ENGINE v11.4.0 ═══
+      // Fee-Viability Filter: Reject trades where round-trip fees consume
+      // > X% of projected profit. Uses adaptive threshold from SelfLearning.
+      // Does NOT write to open_trades or modify positions (LEY 6 compliance).
+      try {
+        const positionSizeForFee = parseFloat(refined.positionSizeUSD) || parseFloat(process.env.POSITION_SIZE_USD) || 50;
+        const leverageForFee = parseFloat(refined.leverage) || parseFloat(process.env.MAX_LEVERAGE) || 10;
+        const atrForFee = parseFloat(refined.atr) || parseFloat(await redis.get(`atr:5m:${symbol}`)) || 0;
+        const priceForFee = parseFloat(refined.price || signal.price || signal.entryPrice) || 0;
+
+        const feeCheck = await checkFeeViability({
+          symbol: symbol,
+          positionSizeUSD: positionSizeForFee,
+          leverage: leverageForFee,
+          atrValue: atrForFee,
+          entryPrice: priceForFee,
+          redis
+        });
+
+        if (!feeCheck.pass) {
+          log(`🚫 [FEE-INTEL] ${symbol} RECHAZADO | ${feeCheck.reason} | Projected: $${feeCheck.details.projectedProfit} | Fees: $${feeCheck.details.feeRoundTrip} | Ratio: ${feeCheck.details.feeRatio}`);
+          await redis.incr('metrics:fee_intel_veto_count');
+          return;
+        }
+
+        if (feeCheck.details.feeRatio && parseFloat(feeCheck.details.feeRatio) > 2.0) {
+          log(`⚠️ [FEE-INTEL] ${symbol} | Fee ratio alta: ${feeCheck.details.feeRatio}x (umbral: ${feeCheck.details.minMultiplier}x) | ACEPTADO con cautela`);
+        }
+      } catch (feeErr) {
+        log(`⚠️ [FEE-INTEL] Error en Fee-Viability check: ${feeErr.message} | Procediendo sin filtro`);
       }
 
       log(`✅ [GATE PASS] ${symbol} | confidence: ${confidence_score.toFixed(0)}% | regime: ${regime} | confluence: ${signals_SMC} señales`);

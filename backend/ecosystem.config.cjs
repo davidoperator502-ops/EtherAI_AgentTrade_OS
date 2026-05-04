@@ -32,9 +32,14 @@ module.exports = {
         STOP_LOSS_PCT: 0.015,
         TAKE_PROFIT_PCT: 0.035,
         CONFIDENCE_THRESHOLD: 68,
-        SHORT_BIAS: 0.70,
+        ATR_MIN_VOLATILITY_PCT: 0.3,
+        CORRELATION_PEER_LIMIT: 2,
+        CORRELATION_TSUNAMI_THRESHOLD: 0.65,
+        SECTOR_MAX_CONCURRENT: 2,
         TRADE_FEE_TAKER: 0.00055,
         TRADE_FEE_MAKER: 0.0002,
+        MAKER_LIMIT_TIMEOUT_MS: 5000,
+        FEE_EVOLUTION_INTERVAL_MS: 86400000,
         TRADE_SLIPPAGE: 0.0005,
         RISK_PER_TRADE: 0.02,
         VAULT_CAPITAL: 438.00,
@@ -114,16 +119,22 @@ module.exports = {
          KELLY_FRACTION: 0.5,
          STOP_LOSS_PCT: 0.015,
          TAKE_PROFIT_PCT: 0.035,
-         CONFIDENCE_THRESHOLD: 68,
-         TRADE_FEE_TAKER: 0.00055,
-         TRADE_FEE_MAKER: 0.0002,
-         SHORT_BIAS: 0.70,
-         LIVE_TRADING: 'false',
-         LIVE_TRADING_ENABLED: 'false',
-         USE_SMC: 'true',
-         STRICT_SHORT_ONLY: process.env.STRICT_SHORT_ONLY || 'false'
-       }
-    },
+CONFIDENCE_THRESHOLD: 68,
+          ATR_MIN_VOLATILITY_PCT: 0.3,
+          CORRELATION_PEER_LIMIT: 2,
+          CORRELATION_TSUNAMI_THRESHOLD: 0.65,
+          SECTOR_MAX_CONCURRENT: 2,
+          TRADE_FEE_TAKER: 0.00055,
+          TRADE_FEE_MAKER: 0.0002,
+          MAKER_LIMIT_TIMEOUT_MS: 5000,
+          FEE_EVOLUTION_INTERVAL_MS: 86400000,
+          SHORT_BIAS: 0.70,
+          LIVE_TRADING: 'false',
+          LIVE_TRADING_ENABLED: 'false',
+          USE_SMC: 'true',
+          STRICT_SHORT_ONLY: process.env.STRICT_SHORT_ONLY || 'false'
+        }
+     },
     // ═══════════════════════════════════════════════════════════════════
     // LIVE EXECUTOR — Bybit Muscle (usa --env-file=.env.local para API keys)
     // ═══════════════════════════════════════════════════════════════════
@@ -155,16 +166,22 @@ module.exports = {
          KELLY_FRACTION: 0.5,
          STOP_LOSS_PCT: 0.015,
          TAKE_PROFIT_PCT: 0.035,
-         CONFIDENCE_THRESHOLD: 68,
-         TRADE_FEE_TAKER: 0.00055,
-         TRADE_FEE_MAKER: 0.0002,
-         SHORT_BIAS: 0.70,
-         LIVE_TRADING: 'true',
-         LIVE_TRADING_ENABLED: 'true',
-         LIVE_SHADOW_MODE: 'false',
-         USE_SMC: 'true',
-         STRICT_SHORT_ONLY: process.env.STRICT_SHORT_ONLY || 'false'
-         // API keys loaded from .env.local via --env-file flag
+CONFIDENCE_THRESHOLD: 68,
+          ATR_MIN_VOLATILITY_PCT: 0.3,
+          CORRELATION_PEER_LIMIT: 2,
+          CORRELATION_TSUNAMI_THRESHOLD: 0.65,
+          SECTOR_MAX_CONCURRENT: 2,
+          TRADE_FEE_TAKER: 0.00055,
+          TRADE_FEE_MAKER: 0.0002,
+          MAKER_LIMIT_TIMEOUT_MS: 5000,
+          FEE_EVOLUTION_INTERVAL_MS: 86400000,
+          SHORT_BIAS: 0.70,
+          LIVE_TRADING: 'true',
+          LIVE_TRADING_ENABLED: 'true',
+          LIVE_SHADOW_MODE: 'false',
+          USE_SMC: 'true',
+          STRICT_SHORT_ONLY: process.env.STRICT_SHORT_ONLY || 'false'
+          // API keys loaded from .env.local via --env-file flag
          // BYBIT_API_KEY, BYBIT_API_SECRET, OKX_API_KEY, OKX_API_SECRET, OKX_PASSWORD
        }
     },
@@ -242,7 +259,7 @@ name: 'EtherAI-RiskManager',
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_back_off_restart_delay: 1000,
-      env: { NODE_ENV: 'production', EXECUTOR_MODE: 'LIVE', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true', MAX_CONCURRENT_TRADES: 8, POSITION_SIZE_USD: 50, MAX_LEVERAGE: 10, LIVE_MAX_LEVERAGE: 10, KELLY_FRACTION: 0.5, STOP_LOSS_PCT: 0.015, TAKE_PROFIT_PCT: 0.035, CONFIDENCE_THRESHOLD: 68, TRADE_FEE_TAKER: 0.00055, TRADE_FEE_MAKER: 0.0002, TRADE_SLIPPAGE: 0.0005, SHORT_BIAS: 0.70, VAULT_CAPITAL: 438.00, RISK_PER_TRADE: 0.02 }
+      env: { NODE_ENV: 'production', EXECUTOR_MODE: 'LIVE', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true', MAX_CONCURRENT_TRADES: 8, POSITION_SIZE_USD: 50, MAX_LEVERAGE: 10, LIVE_MAX_LEVERAGE: 10, KELLY_FRACTION: 0.5, STOP_LOSS_PCT: 0.015, TAKE_PROFIT_PCT: 0.035, CONFIDENCE_THRESHOLD: 68, ATR_MIN_VOLATILITY_PCT: 0.3, CORRELATION_PEER_LIMIT: 2, CORRELATION_TSUNAMI_THRESHOLD: 0.65, SECTOR_MAX_CONCURRENT: 2, TRADE_FEE_TAKER: 0.00055, TRADE_FEE_MAKER: 0.0002, MAKER_LIMIT_TIMEOUT_MS: 5000, FEE_EVOLUTION_INTERVAL_MS: 86400000, TRADE_SLIPPAGE: 0.0005, SHORT_BIAS: 0.70, VAULT_CAPITAL: 438.00, RISK_PER_TRADE: 0.02 }
     },
     {
       name: 'EtherAI-SelfLearning',

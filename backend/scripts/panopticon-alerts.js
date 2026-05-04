@@ -52,7 +52,7 @@ async function handleCriticalAlert(alert) {
     const key = throttleKey('CRITICAL', item.type);
     if (!canSend(key)) continue;
 
-    const emoji = item.type === 'CLONE_ARMY' ? '🚨' : item.type === 'KILL_SWITCH' ? '🛑' : item.type === 'OVER_CAPACITY' ? '⚠️' : item.type === 'CORRELATION_TSUNAMI' ? '🌊' : '🔴';
+    const emoji = item.type === 'CLONE_ARMY' ? '🚨' : item.type === 'KILL_SWITCH' ? '🛑' : item.type === 'OVER_CAPACITY' ? '⚠️' : item.type === 'CORRELATION_TSUNAMI' ? '🌊' : item.type === 'FEE_EVOLUTION' ? '💸' : item.type === 'VOL_FLOOR' ? '📉' : '🔴';
     const msg = `${emoji} <b>PANOPTICON CRITICAL</b>\n\n<b>${item.type}</b>\n${item.message}\n\n<i>${new Date(alert.timestamp).toISOString()}</i>`;
     await sendTelegram(msg);
     markSent(key);

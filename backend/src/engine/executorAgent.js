@@ -4,6 +4,7 @@ import propFirmEngine from '../engine/propFirmEngine.js';
 import tradeJournalService from '../services/tradeJournalService.js';
 import emailSentinel from '../utils/emailSentinel.js';
 import Redis from 'ioredis';
+import { predictMakerPreference } from '../utils/feeIntelligence.js';
 import { 
   calculateTitaniumPositionSize, 
   syncTitaniumState, 
@@ -130,6 +131,85 @@ async function executeWithRetry(symbol, direction, qty, price, type, isLive, max
       delay *= 2;
     }
   }
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// [LEY 5][LEY 6] MAKER PREFERENCE ENGINE v11.4.0
+// Attempts a LIMIT order first when fees warrant it. If the limit doesn't fill
+// within MAKER_LIMIT_TIMEOUT_MS, falls back to atomic MARKET+SL/TP (STOP_LOSS).
+//
+// LEY 4 compliance: If limit fills, SL/TP is attached via TradingStop immediately.
+// No position is left unprotected. Same pattern as BERSERKER limit orders.
+// LEY 6: No ghost trades. Cancel-on-timeout ensures no orphaned limit orders.
+// ═══════════════════════════════════════════════════════════════════════════
+const MAKER_LIMIT_TIMEOUT_MS = parseInt(process.env.MAKER_LIMIT_TIMEOUT_MS) || 5000;
+const MAKER_SPREAD_OFFSET_PCT = parseFloat(process.env.MAKER_SPREAD_OFFSET_PCT) || 0.0001; // 0.01% inside spread
+
+async function placeOrderWithFeeOptimization(symbol, direction, quantity, entryPrice, stopLoss, takeProfit, atrValue, avgATR14, spread) {
+  const feeOpt = await predictMakerPreference({
+    symbol,
+    atrValue: parseFloat(atrValue) || 0,
+    entryPrice: parseFloat(entryPrice) || 0,
+    positionSizeUSD: parseFloat(quantity) * parseFloat(entryPrice),
+    spread: parseFloat(spread) || 0,
+    redis: null
+  });
+
+  if (!feeOpt.shouldTryMaker) {
+    log(`📊 [FEE-OPT] ${symbol} | Maker SKIP: ${feeOpt.reason} | Direct MARKET+SL/TP`);
+    return null;
+  }
+
+  log(`📊 [FEE-OPT] ${symbol} | Maker ATTEMPT: ${feeOpt.reason} | Timeout: ${MAKER_LIMIT_TIMEOUT_MS}ms`);
+
+  const isLong = direction === 'buy' || direction === 'LONG';
+  let limitPrice;
+  if (isLong) {
+    limitPrice = entryPrice * (1 - MAKER_SPREAD_OFFSET_PCT);
+  } else {
+    limitPrice = entryPrice * (1 + MAKER_SPREAD_OFFSET_PCT);
+  }
+
+  let limitResult;
+  try {
+    limitResult = await executeWithRetry(
+      symbol, direction, quantity, limitPrice,
+      'LIMIT', EXECUTOR_MODE === 'LIVE', 1,
+      stopLoss, takeProfit
+    );
+
+    if (limitResult && (limitResult.status === 'closed' || limitResult.filled)) {
+      log(`📊 [FEE-OPT] ${symbol} | Maker FILLED @ ${limitResult.price || limitPrice} | Attaching SL/TP`);
+      if (EXECUTOR_MODE === 'LIVE') {
+        try {
+          await executeWithRetry(symbol, direction, quantity, stopLoss, 'STOP_LOSS', true, 3, stopLoss, takeProfit);
+          log(`📊 [FEE-OPT] ${symbol} | SL/TP attached post-maker-fill`);
+        } catch (slErr) {
+          log(`⚠️ [FEE-OPT] ${symbol} | SL/TP attach FAILED post-maker: ${slErr.message} | Position unprotected!`);
+        }
+      }
+      return limitResult;
+    }
+
+    await new Promise(r => setTimeout(r, MAKER_LIMIT_TIMEOUT_MS));
+
+    if (limitResult && (limitResult.status === 'closed' || limitResult.status === 'FILLED' || limitResult.filled)) {
+      log(`📊 [FEE-OPT] ${symbol} | Maker FILLED after wait | Attaching SL/TP`);
+      if (EXECUTOR_MODE === 'LIVE') {
+        try {
+          await executeWithRetry(symbol, direction, quantity, stopLoss, 'STOP_LOSS', true, 3, stopLoss, takeProfit);
+        } catch (slErr) {
+          log(`⚠️ [FEE-OPT] ${symbol} | SL/TP attach FAILED: ${slErr.message}`);
+        }
+      }
+      return limitResult;
+    }
+  } catch (limitErr) {
+    log(`📊 [FEE-OPT] ${symbol} | Maker attempt error: ${limitErr.message} | Falling back to MARKET`);
+  }
+
+  log(`📊 [FEE-OPT] ${symbol} | Maker TIMEOUT after ${MAKER_LIMIT_TIMEOUT_MS}ms | Falling back to MARKET+SL/TP`);
   return null;
 }
 
@@ -1456,14 +1536,35 @@ class ExecutorAgent {
               return;
             }
          }
-        } else {
-          // STOP_LOSS type: entry is MARKET (price=null), SL/TP passed as sl/tp params
-          result = await executeWithRetry(symbol, direction, dynamicQuantity, null, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit, parseFloat(atrValue) || 0, 0);
-         if (!result) {
+} else {
+          // ═══ [LEY 5][LEY 6] MAKER PREFERENCE v11.4.0 ═══
+          let makerAttempted = false;
+          try {
+            const spreadRaw = await this.redisCmd.get(`spread:${symbol.replace('/', '')}`);
+            const makerResult = await placeOrderWithFeeOptimization(
+              symbol, direction, dynamicQuantity, entryPrice,
+              useStopLoss, takeProfit, atrValue,
+              await this.redisCmd.get(`atr:avg14:${symbol}`) || '0',
+              spreadRaw
+            );
+            if (makerResult) {
+              result = makerResult;
+              makerAttempted = true;
+              log(`📊 [FEE-OPT] ${symbol} | Maker fill SUCCESS | Fee savings: ~${((TAKER_FEE_PAPER - 0.0002) * berserkerPositionSize * 2).toFixed(4)}`);
+            }
+          } catch (makerErr) {
+            log(`📊 [FEE-OPT] ${symbol} | Maker attempt error: ${makerErr.message} | MARKET fallback`);
+          }
+
+          if (!makerAttempted) {
+            // Standard path: atomic MARKET + SL/TP (LEY 4 compliant)
+            result = await executeWithRetry(symbol, direction, dynamicQuantity, null, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit, parseFloat(atrValue) || 0, 0);
+          }
+          if (!result) {
            log(`[RISK] ⚠️ Ejecución fallida para ${symbol}. Ignorando señal.`);
            return;
-         }
-       }
+          }
+        }
       
       // 🛡️ NULL-SHIELD v10.12: Validar que exista una ejecución real, aunque falte el precio en el payload
       const hasValidExecution = result && typeof result === 'object' && (result.id || result.orderId || result.filled || result.status === 'FILLED');

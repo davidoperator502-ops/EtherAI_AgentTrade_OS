@@ -1,0 +1,114 @@
+From 2785d9eaab0685e088d5748a984e306af4c665cb Mon Sep 17 00:00:00 2001
+From: Davicho <davicho@Davicho.domain.name>
+Date: Sun, 3 May 2026 20:11:45 -0500
+Subject: [PATCH] =?UTF-8?q?v11.2.0=20-=20Reconciliation=20Engine=20v11.2:?=
+ =?UTF-8?q?=20BYBIT=E2=86=92REDIS=20injection=20+=20fix=20executorAgent.js?=
+ =?UTF-8?q?=20path=20in=20ecosystem.config.cjs?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ backend/ecosystem.config.cjs        |  8 ++---
+ backend/src/engine/executorAgent.js | 56 +++++++++++++++++++++++++++--
+ 2 files changed, 58 insertions(+), 6 deletions(-)
+
+diff --git a/backend/ecosystem.config.cjs b/backend/ecosystem.config.cjs
+index 317b88f..09c88f0 100644
+--- a/backend/ecosystem.config.cjs
++++ b/backend/ecosystem.config.cjs
+@@ -88,8 +88,8 @@ module.exports = {
+ // $50 USD por trade | 8 trades max | 10x leverage max (dynamic) | $438 capital | 70% SHORT bias | 0.055% taker fee
+     // ═══════════════════════════════════════════════════════════════════
+     {
+-      name: 'EtherAI-Executor-PAPER',
+-      script: './src/agents/executorAgent.js',
++       name: 'EtherAI-Executor-PAPER',
++       script: './src/engine/executorAgent.js',
+       cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
+       node_args: '--env-file=.env.local',
+       max_memory_restart: '500M',
+@@ -128,8 +128,8 @@ module.exports = {
+     // LIVE EXECUTOR — Bybit Muscle (usa --env-file=.env.local para API keys)
+     // ═══════════════════════════════════════════════════════════════════
+     {
+-      name: 'EtherAI-Executor-LIVE',
+-      script: './src/agents/executorAgent.js',
++       name: 'EtherAI-Executor-LIVE',
++       script: './src/engine/executorAgent.js',
+       cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
+       node_args: '--env-file=.env.local',
+       max_memory_restart: '200M',
+diff --git a/backend/src/engine/executorAgent.js b/backend/src/engine/executorAgent.js
+index 01fea04..e16dd54 100644
+--- a/backend/src/engine/executorAgent.js
++++ b/backend/src/engine/executorAgent.js
+@@ -489,11 +489,63 @@ class ExecutorAgent {
+         if (ghostCount > 0) {
+           log(`👻 [RECONCILE] Total ghosts purged: ${ghostCount}`);
+         }
++
++        // ━━ v11.2 BYBIT→REDIS INJECTION: Recover missing positions ━━
++        // [LEY 1] Solo LIVE. Compara Bybit real vs Redis. Si falta, inyecta.
++        if (EXECUTOR_MODE === 'LIVE') {
++          try {
++            const bybitPositions = await multiExchangeEngine.fetchOpenPositions();
++            if (bybitPositions && bybitPositions.length > 0) {
++              // Obtener símbolos que Redis SÍ tiene
++              const redisMembersNow = await this.redisCmd.smembers(OPEN_TRADES_SET);
++              const redisSymbols = new Set();
++              for (const m of redisMembersNow) {
++                try { redisSymbols.add(JSON.parse(m).symbol); } catch (_) {}
++              }
++
++              let injected = 0;
++              for (const pos of bybitPositions) {
++                if (redisSymbols.has(pos.symbol)) continue; // Ya está en Redis
++
++                const tradeId = 'live-inject-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6);
++                const side = pos.side === 'Buy' ? 'buy' : 'sell';
++                const entryPrice = parseFloat(pos.entryPrice || pos.avgPrice || 0);
++                const sl = parseFloat(pos.stopLoss || pos.sl || 0);
++                const tp = parseFloat(pos.takeProfit || pos.tp || 0);
++                const size = parseFloat(pos.size || pos.contracts || 0);
++
++                // Journal
++                const journal = {
++                  tradeId, symbol: pos.symbol, side,
++                  entryPrice, stopLoss: sl, takeProfit: tp, size,
++                  executorMode: 'LIVE', openedAt: Date.now(), injected: true
++                };
++                await this.redisCmd.set(`journal:live:trade:${tradeId}`, JSON.stringify(journal));
++
++                // Order key
++                const order = { symbol: pos.symbol, side, entryPrice, stopLoss: sl, takeProfit: tp, size };
++                await this.redisCmd.set(`${REDIS_PREFIX}:order:${tradeId}`, JSON.stringify(order));
++
++                // Open trades SET
++                await this.redisCmd.sadd(OPEN_TRADES_SET, JSON.stringify({ tradeId, symbol: pos.symbol, executorMode: 'LIVE' }));
++
++                // Symbol lock
++                await this.redisCmd.set(`${REDIS_PREFIX}:symbol_lock:${pos.symbol}`, '1', 'PX', 86400000);
++
++                injected++;
++                log(`🔧 [BYBIT→REDIS] Inyectado: ${pos.symbol} ${side} | Entry: ${entryPrice} | SL: ${sl}`);
++              }
++              if (injected > 0) log(`✅ [BYBIT→REDIS] ${injected} posiciones inyectadas desde Bybit`);
++            }
++          } catch (injectErr) {
++            log(`⚠️ [BYBIT→REDIS] Error inyectando: ${injectErr.message}`);
++          }
++        }
+       } catch (e) {
+         log(`⚠️ [RECONCILE] Error: ${e.message}`);
+       }
+-    }, 300000); // Every 5 minutes
+-    log(`👻 Reconciliation Engine v10.3 activo (cada 5min)`);
++    }, 60000); // Every 60 seconds (was 5min) — v11.2: más frecuente para inyección
++    log(`👻 Reconciliation Engine v11.2 activo (cada 60s) — BYBIT→REDIS injection enabled`);
+ 
+     // ━━ OMNI-EXIT V3.0: INSTITUTIONAL GRADE EXIT ENGINE (cada 30s) ━━
+     // 3 Directives: Redis Pipeline | Fee-Adjusted Trailing | Smart Reversal
+-- 
+2.47.3
+
