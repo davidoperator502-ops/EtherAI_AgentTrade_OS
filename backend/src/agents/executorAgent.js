@@ -543,6 +543,12 @@ class ExecutorAgent {
 
           for (let i = 0; i < myTrades.length; i++) {
             if (!orderValues[i]) {
+              // [LEY 8] HUMAN FEEDBACK LOOP: Ghost purged = posible cierre manual
+              try {
+                const durationMins = (Date.now() - (myTrades[i].openedAt || myTrades[i].createdAt || Date.now())) / 60000;
+                await procesarHumanOverride(myTrades[i].symbol, myTrades[i].direction || myTrades[i].side, 0, durationMins);
+              } catch (hfbErr) { /* never block reconciliation */ }
+
               await this.redisCmd.srem(OPEN_TRADES_SET, myTrades[i].raw);
               await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${myTrades[i].tradeId}`);
               if (myTrades[i].symbol) await this.releaseSymbol(myTrades[i].symbol);
@@ -1045,6 +1051,14 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
                              );
 
         if (!existsOnBybit) {
+          // [LEY 8] HUMAN FEEDBACK LOOP: Reportar cierre manual a la Q-Table
+          try {
+            const tradeOrderData = orderData ? JSON.parse(orderData) : {};
+            const durationMins = (Date.now() - (trade.openedAt || trade.createdAt || Date.now())) / 60000;
+            const realizedPnl = parseFloat(tradeOrderData.realizedPnl || trade.realizedPnl || 0);
+            await procesarHumanOverride(trade.symbol, trade.direction || trade.side, realizedPnl, durationMins);
+          } catch (hfbErr) { /* nunca bloquear reconciliation por feedback */ }
+
           // Position closed on Bybit but still in Redis → GHOST TRADE
           await this.redisCmd.srem(OPEN_TRADES_SET, trade.raw);
           await this.redisCmd.del(orderKey);
@@ -1484,3 +1498,31 @@ async function gracefulShutdown(signal) {
 
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+
+// ═══ [LEY 8] HUMAN FEEDBACK LOOP v2 — Aprendizaje del Comandante ═══
+// When a position is closed manually (detected via reconciliation), this feeds
+// the Q-Table with reward/penalty so the SelfLearning engine can adapt.
+// NEVER blocks reconciliation — errors are silently caught.
+// Uses standalone Redis connection (not instance-bound) for safe module-level access.
+const _hfbRedis = new Redis({ host: '127.0.0.1', port: 6379, maxRetriesPerRequest: 3, lazyConnect: true });
+_hfbRedis.on('error', () => {});
+
+async function procesarHumanOverride(symbol, direction, realizedPnl, durationMinutes) {
+  try {
+    const enabled = await _hfbRedis.get('human_feedback:enabled');
+    if (enabled === 'false') return;
+
+    let reward = 0;
+    if (realizedPnl > 0) {
+      reward = (durationMinutes < 15) ? 2.0 : 1.5;
+      log(`⚡ [HUMAN-OVERRIDE] Comandante aseguró ganancias en ${symbol} (+$${realizedPnl.toFixed(2)} en ${Math.round(durationMinutes)}min). Q-Table +${reward}`);
+    } else {
+      reward = -1.5;
+      log(`🛡️ [HUMAN-OVERRIDE] Comandante abortó ${symbol} (-$${Math.abs(realizedPnl || 0).toFixed(2)}). Q-Table ${reward}`);
+    }
+
+    await _hfbRedis.hincrbyfloat('selflearning:q_table', `state:${symbol}:${(direction || 'unknown').toLowerCase()}`, reward);
+  } catch (e) {
+    log(`⚠️ [HUMAN-OVERRIDE] Error en feedback: ${e.message}`);
+  }
+}
