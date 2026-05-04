@@ -1083,8 +1083,8 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 | Max Drawdown Limit | 10% | 10% | Prop Firm Shield |
 | Asset Cooldown | 30 min | 30 min | riskManager.js |
 | Same Direction Limit | 2 | 2 | riskManager.js |
-| Profit Lock | +2.5% levered → BE+0.8% | +2.5% levered → BE+0.8% | executorAgent.js |
-| Time-Decay Paranoico | 25 min / 0.8×ATR | 25 min / 0.8×ATR | executorAgent.js |
+| Profit Lock | +1.5% levered → BE+0.8% | +1.5% levered → BE+0.8% | executorAgent.js (PRIORITY 3) |
+| Time-Decay Paranoico | Dynamic 18/15/30 min / 0.8×ATR | Dynamic 18/15/30 min / 0.8×ATR | executorAgent.js (PRIORITY 2/4) |
 | Groq Oracle (Sentido Araña) | confidence ≥ 68% | confidence ≥ 68% | riskManager.js (OMEGA) |
 | Watchdog Enforcer | 4 trades / x3 leverage | 4 trades / x3 leverage | doctrine-enforcer.cjs |
 | Human Feedback Loop | +2.0/-1.5 Q-Table | +2.0/-1.5 Q-Table | executorAgent.js (LEY 8) |

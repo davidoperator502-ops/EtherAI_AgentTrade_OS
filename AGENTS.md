@@ -16,8 +16,9 @@
 | Sector Max | **2** trades/sector | `analystAgent.js` |
 | Kelly Fraction | **0.5** | `ecosystem.config.cjs` |
 | Correlation Tsunami | Bloquea todo si mean corr > **0.65** | `analystAgent.js` |
-| Time-Decay Paranoico | SL → 0.8×ATR tras **25 min** sin PnL | `executorAgent.js` |
-| Profit Lock | SL → BE + 0.8% si PnL > **+2.5%** levered | `executorAgent.js` |
+| Time-Decay Paranoico | SL → 0.8×ATR tras **18/15/30 min** según ATR | `executorAgent.js` (PRIORITY 2/4) |
+| Profit Lock | SL → BE + 0.8% si PnL > **+1.5%** levered | `executorAgent.js` (PRIORITY 3) |
+| Time-Decay Paranoico | Dynamic **18/15/30 min** / 0.8×ATR por ATR ratio | `executorAgent.js` (PRIORITY 2/4) |
 | avgATR14 Baseline | ATR(14) en 1h, cada 30min | `scripts/omni-v10.15-atr-avg14-backfill.js` |
 | STRICT_SHORT_ONLY | **false** (Omnidireccional) | `scoutAgent.js`, `analystAgent.js` |
 | Macro EMA200 | BTC EMA(200) 1h, cada ~1h | `scripts/omni-v10.16-macro-ema200.js` |
@@ -273,7 +274,7 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 ### v10.16 STRATEGY TUNE-UP — Macro Trend Filter, Choppiness Gate, Time-Decay Relaxation (2026-05-02)
 - **`agents/scoutAgent.js`** — Macro Trend Filter: BTC regime check in `publishHotTargets()`. BEARISH → force all signals to `sell`; BULLISH → threshold 55 for buy; NEUTRAL → threshold 50+SHORT_BIAS×30 ≈ 71 for buy.
 - **`agents/analystAgent.js`** — Macro Trend Gate: blocks `buy` signals when BTC regime is TRENDING_DOWN or BTC price < EMA200×0.99 (reason: `MACRO_BEARISH_LONG_BLOCKED` or `MACRO_BEARISH_EMA_BLOCKED`). Choppiness Barrier: rejects signals in sideways markets where `directionalRatio < 0.3 && ATR > 0.25%` (reason: `CHOPPY_MARKET_DETECTED`).
-- **`engine/executorAgent.js`** — Time-Decay Paranoico relaxed: 12min/0.4×ATR → **25min/0.8×ATR**. PnL threshold raised: 1.2×ATR → **1.5×ATR**. Gives trades room to breathe at 10x leverage.
+- **`engine/executorAgent.js`** — Time-Decay Paranoico dynamic: 18/15/30 min según ATR ratio. PnL threshold: 1.5×ATR para trailing. Profit Lock: +1.5% → BE+0.8%.
 - **`ETHERAI_CODEX.md`** — Updated to v10.16-codex with new section 1.7, updated parameters, and Codex Evolution proposal.
 
 ### v11.1.0 INFRASTRUCTURE — CWD Migration & DevOps (2026-05-03)
@@ -296,12 +297,37 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 - **`engine/riskManager.js`** — Fractional Kelly position sizing. Margin Shield 80%. Titanium Leash 3→8.
 - **`agents/riskManager.js`** — Mirrored Kelly + Titanium changes for standalone PM2 process.
 - **`agents/analystAgent.js`** — Sector cap 3→2. Correlation Tsunami Kill-Switch (mean corr > 0.65).
-- **`engine/executorAgent.js`** — Time-Decay Paranoico (12min/0.4×ATR). Profit Lock (+2.5% → BE+0.8%).
+- **`engine/executorAgent.js`** — Time-Decay Paranoico Dynamic (18/15/30 min). Profit Lock (+1.5% → BE+0.8%).
 - **`engine/multiExchangeEngine.js`** — Dynamic leverage in Bybit `setLeverage()`.
 - **`scripts/omni-v10.15-atr-avg14-backfill.js`** — NEW: Populates `atr:avg14:{symbol}` for Kelly baseline.
 - **`ETHERAI_CODEX.md`** — Updated to v10.15-codex with FASE 1.5, 1.6, Apéndice C.
 - **`ecosystem.config.cjs` / `.local.cjs`** — `MAX_LEVERAGE=10`, `KELLY_FRACTION=0.5` all agents.
 - **Frontend** — CombatHUD v10.15 Ω label. QuantAudit expande métricas de riesgo. Fallback defaults actualizados.
+
+---
+
+## Recent Changes (v13.4 — 2026-05-04)
+
+### v13.3 HUMAN FEEDBACK LOOP — Aprendizaje del Comandante
+- **`agents/executorAgent.js`** — `procesarHumanOverride()` en 2 puntos de inyección (PAPER + LIVE reconciliation)
+- **`engine/executorAgent.js`** — `procesarHumanOverride()` en 1 punto de inyección (PAPER reconciliation)
+- **`selflearning:q_table`** — Recompensas +2.0/+1.5/-1.5 según velocidad y resultado del cierre manual
+- **`human_feedback:enabled`** — Toggle en Redis para activar/desactivar retroalimentación
+
+### v13.0 PROTOCOLO OMEGA — Dynamic Leverage + Sentido Araña
+- **`src/oracle/groqOracle.js`** — NEW: Sentido Araña JIT (Groq llama3-70b) tras GATE PASS 68%
+- **`src/watchdog/doctrine-enforcer.cjs`** — NEW: Immortal Doctrine Shield (30s interval)
+- **`engine/riskManager.js`** — Dynamic Leverage x3-x10 floor + Oracle veto injection
+- **`agents/riskManager.js`** — Mirror: Dynamic Leverage + Oracle veto
+- **`services/riskManager.js`** — Mirror: Dynamic Leverage + Oracle veto
+- **`ecosystem.config.cjs`** — Watchdog process, CONFIDENCE_THRESHOLD: 68, GROQ_API_KEY vía dotenv
+- **`ETHERAI_CODEX.md`** — Updated to v13.4-codex with FASE 6 (OMEGA), FASE 7 (Human Feedback), LEY 8
+
+### Hotfixes (v13.1-v13.2)
+- **`agents/riskManager.js`** — Fix syntax error (orphaned `return {` before dynamicLeverage)
+- **`src/oracle/groqOracle.js`** — Fix race condition (lazy `getGroq()` instead of module-level)
+- **`src/watchdog/doctrine-enforcer.cjs`** — Fix missing dotenv require
+- **`ecosystem.config.cjs`** — Fix GROQ_API_KEY hardcoded → `process.env.GROQ_API_KEY || ''`
 
 ---
 
@@ -376,12 +402,128 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 └── .env.local                    # NEXT_PUBLIC_SOCKET_URL, TELEMETRY_URL
 
 /backend
+---
+
+## v13.3 HUMAN FEEDBACK LOOP — Aprendizaje del Comandante (2026-05-04)
+
+### Concepto
+Cuando el Comandante cierra manualmente una posición (detectado por el Reconciliation Engine como "ghost trade"), el sistema retroalimenta la Q-Table del SelfLearning engine con recompensas/penalizaciones.
+
+### Función: `procesarHumanOverride(symbol, direction, realizedPnl, durationMinutes)`
+**Redis:** `selflearning:q_table` → `hincrbyfloat` con reward/penalización  
+**Toggle:** `redis-cli SET human_feedback:enabled true/false`
+
+### Tabla de Recompensas (Q-Learning)
+
+| Escenario | Reward | Rationale |
+|---|---|---|
+| Comandante cierra en ganancia rápida (<15 min) | **+2.0** | Velocidad del Dinero = señal fuerte |
+| Comandante cierra en ganancia normal | **+1.5** | Buen trade, timing correcto |
+| Comandante aborta (pérdida) | **-1.5** | Señal probablemente mala |
+
+### Puntos de Inyección (LEY 8)
+
+| Archivo | Línea | Contexto | Tipo |
+|---|---|---|---|
+| `agents/executorAgent.js` | ~546 | Reconciliation interno PAPER — order key no existe | PAPER ghost |
+| `agents/executorAgent.js` | ~1054 | LIVE reconciliation — posición en Redis pero no en Bybit | LIVE cierre manual |
+| `engine/executorAgent.js` | ~560 | Reconciliation — order key no existe | Engine ghost |
+
+### Arquitectura
+- Función module-level con conexión Redis standalone (`_hfbRedis`)
+- Try/catch envuelve todo el bloque — NUNCA bloquea reconciliation por error de feedback
+- Etiqueta: `[LEY 8] HUMAN FEEDBACK ES IRREVERSIBLE`
+
+---
+
+## v13.4 PROTOCOLO OMEGA + WATCHDOG — Dynamic Leverage + Sentido Araña (2026-05-04)
+
+### Doctorine Enforcer (Watchdog)
+Proceso PM2 independiente (`EtherAI-Watchdog`) que ejecuta cada 30 segundos:
+- `max_concurrent_trades:live > 4` → auto-revierte a 4
+- `max_concurrent_trades:paper > 4` → auto-revierte a 4  
+- `force_leverage_minimum < 3` → auto-corregge a 3
+- `oracle:groq:enabled == null` → inicializa a `true`
+- Heartbeat: `watchdog:heartbeat` (TTL 60s) para Panopticon
+- Archivo: `src/watchdog/doctrine-enforcer.cjs`
+
+### Dynamic Leverage (x3-x10 Floor)
+Reemplaza el multiplicador estático `maxLeverage` por cálculo dinámico:
+```javascript
+dynamicLeverage = Math.max(3, Math.min(MAX_LEVERAGE, floor(positionSizeUSD / effectiveCapital * 2) + 3))
+```
+- Floor: x3 (nunca menos de 3x leverage)
+- Ceiling: MAX_LEVERAGE env (x10)
+- Protección: Si `positionSizeUSD / dynamicLeverage > effectiveCapital`, reescala con buffer 0.98
+- Archivos: `riskManager.js` (engine/agents/services, los 3 mirrors)
+- Etiqueta: `[LEY 5][LEY 6] v13.0 OMEGA`
+
+### Sentido Araña JIT (Groq Oracle)
+Módulo `src/oracle/groqOracle.js` que consulta Groq (llama3-70b-8192) después del GATE PASS (68%):
+- Flujo: `Señal → Confidence Gate (68%) → GATE PASS → Groq Oracle → PASS/VETO → Regime Check`
+- Fail-safe: Error de Groq → siempre PASS (nunca bloquea por error de red)
+- Escritura: En VETO, penaliza `selflearning:q_table` con -2.5
+- Toggle: `redis-cli SET oracle:groq:enabled true/false`
+- Lazy init: Cliente Groq se inicializa en primera llamada vía `getGroq()`
+
+### Pruebas de Estrés
+1. **ORACLE-VETO**: Abrir posición pequeña → verificar logs `pm2 logs EtherAI-RiskManager | grep ORACLE`
+2. **DYNAMIC LEVERAGE**: Esperar primer trade → buscar `[OMEGA-LEV]` en logs
+3. **HUMAN FEEDBACK**: Cerrar manualmente en Bybit → esperar reconciliation → verificar `[HUMAN-OVERRIDE]` en logs
+
+---
+
+## Recent Changes (v13.4 — 2026-05-04)
+
+### v13.3 HUMAN FEEDBACK LOOP — Aprendizaje del Comandante
+- **`agents/executorAgent.js`** — `procesarHumanOverride()` en 2 puntos de inyección (PAPER + LIVE reconciliation)
+- **`engine/executorAgent.js`** — `procesarHumanOverride()` en 1 punto de inyección (PAPER reconciliation)
+- **`selflearning:q_table`** — Recompensas +2.0/+1.5/-1.5 según velocidad y resultado del cierre manual
+- **`human_feedback:enabled`** — Toggle en Redis para activar/desactivar retroalimentación
+
+### v13.0 PROTOCOLO OMEGA — Dynamic Leverage + Sentido Araña
+- **`src/oracle/groqOracle.js`** — NEW: Sentido Araña JIT (Groq llama3-70b) tras GATE PASS 68%
+- **`src/watchdog/doctrine-enforcer.cjs`** — NEW: Immortal Doctrine Shield (30s interval)
+- **`engine/riskManager.js`** — Dynamic Leverage x3-x10 floor + Oracle veto injection
+- **`agents/riskManager.js`** — Mirror: Dynamic Leverage + Oracle veto
+- **`services/riskManager.js`** — Mirror: Dynamic Leverage + Oracle veto
+- **`ecosystem.config.cjs`** — Watchdog process, CONFIDENCE_THRESHOLD: 68, GROQ_API_KEY vía dotenv
+- **`ETHERAI_CODEX.md`** — Updated to v13.4-codex with FASE 6 (OMEGA), FASE 7 (Human Feedback), LEY 8
+
+### Hotfixes (v13.1-v13.2)
+- **`agents/riskManager.js`** — Fix syntax error (orphaned `return {` before dynamicLeverage)
+- **`src/oracle/groqOracle.js`** — Fix race condition (lazy `getGroq()` instead of module-level)
+- **`src/watchdog/doctrine-enforcer.cjs`** — Fix missing dotenv require
+- **`ecosystem.config.cjs`** — Fix GROQ_API_KEY hardcoded → `process.env.GROQ_API_KEY || ''`
+
+---
+
+## LEY 8 — HUMAN FEEDBACK ES IRREVERSIBLE (Nueva 2026-05-04)
+
+Todo cierre de posición manual detectado por el Reconciliation Engine DEBE retroalimentar la Q-Table del SelfLearning engine. La inyección de `procesarHumanOverride()` en los puntos de purga de ghost trades no puede ser eliminada, comentada, o sobreescrita por código futuro. Cualquier modificación debe seguir el Self-Update Protocol (FASE 5) y referenciar explícitamente [LEY 8].
+
+---
+
+├── backend
+├── src/
+│   ├── oracle/
+│   │   └── groqOracle.js           # Sentido Araña JIT (Groq llama3-70b)
+│   ├── watchdog/
+│   │   └── doctrine-enforcer.cjs   # Immortal Doctrine Shield (PM2)
+│   ├── engine/
+│   │   ├── riskManager.js          # Mirror 1: Dynamic Leverage + Oracle
+│   │   └── executorAgent.js        # Omni-Exit V3.0 + Human Feedback
+│   ├── agents/
+│   │   ├── riskManager.js          # Mirror 2: Dynamic Leverage + Oracle
+│   │   └── executorAgent.js        # Reconciliation + Human Feedback
+│   └── services/
+│       └── riskManager.js          # Mirror 3: Dynamic Leverage + Oracle
 ├── telemetry-api.js              # Panopticon API (3099) + Redis stream publisher
 ├── server.js                     # Main server (3001) + Socket.IO bridge + rate limiting
 ├── scripts/panopticon-alerts.js  # Telegram alerts + deadman subscriber
-├── ecosystem.config.cjs           # PM2 config (35 processes)
-├── api/
-│   └── reports.js                # Trades & daily reports
+├── ecosystem.config.cjs           # PM2 config (38+ processes: Watchdog, RiskMgrs, Executors)
+├── .env                          # GROQ_API_KEY, MAX_CONCURRENT_TRADES=4
+├── .env.local                    # Bybit API keys (LIVE)
 └── src/middleware/
     ├── auth.js                   # JWT auth middleware
     └── rateLimit.js              # Rate limiting middleware
@@ -389,3 +531,5 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 /etc/nginx/sites-enabled/
 └── etherai-dashboard             # Reverse proxy (8080 → 3000/3001)
 ```
+
+(End of file - total 392 lines)
