@@ -360,8 +360,7 @@ function calculateTitaniumPositionSize(config) {
     };
   }
 
-  return {
-    // [LEY 5][LEY 6] v13.0 OMEGA: Dynamic Leverage (floor x3, scales with position size)
+  // [LEY 5][LEY 6] v13.0 OMEGA: Dynamic Leverage (floor x3, scales with position size)
   const dynamicLeverage = Math.max(3, Math.min(parseFloat(process.env.MAX_LEVERAGE) || 10, Math.floor(positionSizeUSD / effectiveCapital * 2) + 3));
 
   // Secondary margin recheck with dynamic leverage

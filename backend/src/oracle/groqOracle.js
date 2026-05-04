@@ -12,7 +12,15 @@ import Redis from 'ioredis';
 const r = new Redis({ host: '127.0.0.1', port: 6379, lazyConnect: true, maxRetriesPerRequest: 3 });
 r.on('error', (err) => { if (!err.message.includes('ECONNREFUSED')) console.error('[GROQ-ORACLE] Redis error:', err.message); });
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '' });
+let _groq = null;
+function getGroq() {
+  if (!_groq) {
+    const key = process.env.GROQ_API_KEY || '';
+    _groq = key ? new Groq({ apiKey: key }) : null;
+    if (_groq) console.log('[GROQ-ORACLE] Cliente initialized with API key');
+  }
+  return _groq;
+}
 
 let oracleStats = { queries: 0, passes: 0, vetoes: 0, errors: 0 };
 
@@ -20,7 +28,8 @@ export async function ask(symbol, direction, price, regime) {
   const enabled = await r.get('oracle:groq:enabled');
   if (enabled === 'false') return { decision: 'PASS', reason: 'oracle disabled' };
 
-  if (!process.env.GROQ_API_KEY) {
+  const groq = getGroq();
+  if (!groq) {
     console.warn('[GROQ-ORACLE] API KEY faltante → fallback PASS');
     return { decision: 'PASS', reason: 'no api key' };
   }
