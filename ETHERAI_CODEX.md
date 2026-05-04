@@ -1,8 +1,8 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v11.5.1-codex  
-**Date:** 2026-05-03  
-**Status:** OPERATIONAL — v11.5.1 FRANCOTIRADOR INTELIGENTE + v11.4.0 FEE INTELLIGENCE  
+**Version:** v13.4-codex  
+**Date:** 2026-05-04  
+**Status:** OPERATIONAL — v13.3 PROTOCOLO OMEGA + HUMAN FEEDBACK LOOP  
 
 ---
 
@@ -1076,7 +1076,8 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 | Sector Max Concurrent | 2 | 2 | analystAgent.js |
 | Correlation Peer Limit | 2 | 2 | analystAgent.js |
 | Correlation Tsunami | 0.65 mean | 0.65 mean | analystAgent.js |
-| Titanium Leash | 8 trades | 8 trades | engine/riskManager.js |
+| Titanium Leash | 4 trades | 4 trades | riskManager.js + Watchdog |
+| Dynamic Leverage | x3-x10 (floor) | x3-x10 (floor) | riskManager.js (OMEGA) |
 | Margin Safety Ratio | 80% | 80% | riskManager.js |
 | Daily Drawdown Limit | 5% | 5% | Prop Firm Shield |
 | Max Drawdown Limit | 10% | 10% | Prop Firm Shield |
@@ -1084,11 +1085,139 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 | Same Direction Limit | 2 | 2 | riskManager.js |
 | Profit Lock | +2.5% levered → BE+0.8% | +2.5% levered → BE+0.8% | executorAgent.js |
 | Time-Decay Paranoico | 25 min / 0.8×ATR | 25 min / 0.8×ATR | executorAgent.js |
+| Groq Oracle (Sentido Araña) | confidence ≥ 68% | confidence ≥ 68% | riskManager.js (OMEGA) |
+| Watchdog Enforcer | 4 trades / x3 leverage | 4 trades / x3 leverage | doctrine-enforcer.cjs |
+| Human Feedback Loop | +2.0/-1.5 Q-Table | +2.0/-1.5 Q-Table | executorAgent.js (LEY 8) |
 
 ---
 
 *Firmado por el Guardián del Sistema Quant*  
-*v11.1.0-codex — 2026-05-03 — DOCTRINA OMNIDIRECCIONAL ACTIVA Desplegada*
+*v13.4-codex — 2026-05-04 — PROTOCOLO OMEGA + HUMAN FEEDBACK LOOP Desplegados*
+
+## 1.12 PROTOCOLO OMEGA v13.0 — Dynamic Leverage + Sentido Araña (2026-05-04)
+
+**Contexto de la Operación:**  
+Se desplegaron dos escudos defensivos nuevos en el sistema de trading algorítmico:
+
+**1. Dynamic Leverage (Apalancamiento Dinámico x3-x10):**  
+Reemplaza el multiplicador estático `maxLeverage` por un cálculo dinámico basado en la relación tamaño de posición / capital efectivo:
+```
+dynamicLeverage = Math.max(3, Math.min(MAX_LEVERAGE, floor(positionSizeUSD / effectiveCapital * 2) + 3))
+```
+- Floor: x3 (nunca menos de 3x leverage, incluso en posiciones pequeñas)
+- Ceiling: MAX_LEVERAGE env (x10)
+- Protección secundaria: Si `positionSizeUSD / dynamicLeverage > effectiveCapital`, se reescala con buffer 0.98
+- Archivos: `riskManager.js` (engine/agents/services, los 3 mirrors)
+- Etiqueta: `[LEY 5][LEY 6] v13.0 OMEGA`
+
+**2. Sentido Araña JIT (Groq Oracle):**  
+Módulo `src/oracle/groqOracle.js` que consulta Groq (llama3-70b-8192) justo después del GATE PASS (68% confidence). Si el LLM responde VETO, la señal se bloquea inmediatamente:
+- Flujo: `Señal → Confidence Gate (68%) → GATE PASS → Groq Oracle → PASS/VETO → Regime Check`
+- Fail-safe: Error de Groq → siempre PASS (nunca bloquea por error de red)
+- Escritura: En VETO, penaliza `selflearning:q_table` con -2.5 e incrementa `metrics:oracle_veto_count`
+- Toggle: `redis-cli SET oracle:groq:enabled true/false`
+- Lazy init: Cliente Groq se inicializa en primera llamada vía `getGroq()`, no al importar (evita race condition con dotenv)
+- Modelo: `llama3-70b-8192`, temperature 0.0, max_tokens 60
+
+**3. Immortal Doctrine Watchdog:**  
+Proceso PM2 independiente (`EtherAI-Watchdog`) que ejecuta cada 30 segundos:
+- `max_concurrent_trades:live > 4` → auto-revierte a 4
+- `max_concurrent_trades:paper > 4` → auto-revierte a 4
+- `force_leverage_minimum < 3` → auto-corregge a 3
+- `oracle:groq:enabled == null` → inicializa a `true`
+- Heartbeat: `watchdog:heartbeat` (TTL 60s) para Panopticon
+- Archivo: `src/watchdog/doctrine-enforcer.cjs`
+
+## 1.13 HUMAN FEEDBACK LOOP v13.3 — Aprendizaje del Comandante (2026-05-04)
+
+**Contexto de la Operación:**  
+Cuando el Comandante cierra manualmente una posición (detectado por el Reconciliation Engine como "ghost trade" o "cierre en Bybit no reflejado en Redis"), el sistema retroalimenta la Q-Table del SelfLearning engine:
+
+**Función:** `procesarHumanOverride(symbol, direction, realizedPnl, durationMinutes)`
+**Redis:** `selflearning:q_table` → `hincrbyfloat` con reward/penalización
+**Toggle:** `redis-cli SET human_feedback:enabled true/false`
+
+**Tabla de Recompensas (Q-Learning):**
+
+| Escenario | Reward | Rationale |
+|---|---|---|
+| Comandante cierra en ganancia rápida (<15 min) | **+2.0** | Velocidad del Dinero = señal fuerte y correcta |
+| Comandante cierra en ganancia normal | **+1.5** | Buen trade, timing correcto |
+| Comandante aborta (pérdida) | **-1.5** | Señal probablemente mala, aprender a evitarla |
+
+**Puntos de Inyección:**
+
+| Archivo | Línea | Contexto | Tipo |
+|---|---|---|---|
+| `agents/executorAgent.js` | ~1048 | `reconcileActivePositions()` — posición existe en Redis pero no en Bybit | LIVE cierre manual |
+| `agents/executorAgent.js` | ~544 | Internal PAPER reconciliation — order key no existe | PAPER ghost |
+| `engine/executorAgent.js` | ~558 | Reconciliation — order key no existe | Engine ghost |
+
+**Arquitectura:** Función module-level con conexión Redis standalone (`_hfbRedis`), no vinculada a instancia de clase. Try/catch envuelve todo el bloque — NUNCA bloquea reconciliation por error de feedback. Etiqueta: `[LEY 8]`.
+
+## FASE 6: LEYES INMUTABLES v3.0 — Actualización (2026-05-04)
+
+Se añade la LEY 8 al sistema de Leyes Inmutables:
+
+**LEY 8 — HUMAN FEEDBACK ES IRREVERSIBLE:**  
+Todo cierre de posición manual detectado por el Reconciliation Engine DEBE retroalimentar la Q-Table del SelfLearning engine. La inyección de `procesarHumanOverride()` en los puntos de purga de ghost trades no puede ser eliminada, comentada, o sobreescribida por código futuro. Cualquier modificación debe seguir el Self-Update Protocol (FASE 5) y referenciar explícitamente [LEY 8] como razón de la modificación.
+
+**Verificación:**
+```bash
+# LEY Compliance Lint (muestra LEY 8 violations si la inyección fue removida)
+node backend/scripts/ley-compliance-lint.cjs
+
+# Data Bleed Regression (26 checks, incluye LEY 1, 4, 5, 6, 7)
+node backend/scripts/test-data-bleed.cjs
+```
+
+## AUDIT REPORT v13.4 — Estado de Salud (2026-05-04)
+
+### Estado de los Escudos
+
+| Escudo | Estado | Detalle |
+|---|---|---|
+| **EtherAI-Watchdog** | ✅ ONLINE | `IMMORTAL DOCTRINE SHIELD ACTIVADO`, max_trades: 4, lev_floor: x3 |
+| **EtherAI-RiskManager** | ✅ ONLINE | Procesando señales, sin errores de syntax |
+| **EtherAI-Executor-LIVE** | ✅ ONLINE | Reconciliation Engine activo, Omni-Exit V3.0 activo |
+| **EtherAI-Executor-PAPER** | ✅ ONLINE | Procesando órdenes PAPER |
+| **PM2 Total** | 38 online / 4 stopped | (cron tasks autorestart:false — normal) |
+
+### Constantes Vitales (Redis)
+
+| Clave | Valor Esperado | Valor Actual | Estado |
+|---|---|---|---|
+| `oracle:groq:enabled` | `true` | `true` | ✅ |
+| `human_feedback:enabled` | `true` | `true` | ✅ |
+| `force_leverage_minimum` | `3` | `3` | ✅ |
+| `max_concurrent_trades:live` | `4` | *(vacío = default 4)* | ✅ |
+| `max_concurrent_trades:paper` | `4` | *(vacío = default 4)* | ✅ |
+| `watchdog:heartbeat` | timestamp reciente | `1777914293464` | ✅ |
+| `metrics:watchdog_violations` | `0` | *(vacío = 0)* | ✅ |
+| `metrics:oracle_veto_count` | ≥ 0 | *(vacío = 0)* | ✅ (aún sin vetos) |
+
+### Estado Neural
+
+| Módulo | Estado | Observación |
+|---|---|---|
+| **Groq Oracle (Sentido Araña)** | STANDBY | Se activa solo cuando señales pasan el Confidence Gate 68%. Actualmente el Analyst está rechazando todas por "baja confianza" o "límite sector alcanzado". Funcionamiento correcto. |
+| **Dynamic Leverage** | ACTIVO | Se calcula en cada `calculateTitaniumPositionSize()`. Primer trade que pase el Gate activará el log `[OMEGA-LEV]`. |
+| **Human Feedback Loop** | ARMADO | Se activa solo cuando el Reconciliation Engine detecta un cierre manual (ghost trade). Aún sin cierres manuales registrados. |
+
+### Pruebas de Estrés Pendientes (3 pruebas manuales)
+
+1. **Prueba ORACLE-VETO**: Abrir una posición pequeña en un símbolo con baja confianza. Cuando el RiskManager loguee `✅ [GATE PASS]`, el Oracle evaluará la señal. Verificar en logs `pm2 logs EtherAI-RiskManager | grep ORACLE`.
+
+2. **Prueba DYNAMIC LEVERAGE**: Esperar una señal que pase el Gate completo. Verificar en logs que aparezca `[OMEGA-LEV]` con el cálculo de leverage dinámico (x3-x10).
+
+3. **Prueba HUMAN FEEDBACK**: Cerrar manualmente una posición en Bybit (BTCUSDT, tamaño mínimo). Esperar ~60 segundos (ciclo de reconciliation). Verificar en logs:
+   ```
+   🛡️ [HUMAN-OVERRIDE] Comandante abortó BTCUSDT (-$X.XX). Q-Table -1.5
+   ```
+   Luego verificar Q-Table:
+   ```bash
+   redis-cli HGETALL selflearning:q_table | grep state:btcusdt
+   ```
 ## 1.9 DOCTRINA OMNIDIRECCIONAL ACTIVA (v11.1.0)
 *Fecha: 2026-05-03 | Status: OPERATIONAL AND UNRESTRICTED*
 
