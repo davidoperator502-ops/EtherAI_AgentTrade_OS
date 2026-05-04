@@ -88,8 +88,8 @@ module.exports = {
 // $50 USD por trade | 8 trades max | 10x leverage max (dynamic) | $438 capital | 70% SHORT bias | 0.055% taker fee
     // ═══════════════════════════════════════════════════════════════════
     {
-      name: 'EtherAI-Executor-PAPER',
-      script: './src/agents/executorAgent.js',
+       name: 'EtherAI-Executor-PAPER',
+       script: './src/engine/executorAgent.js',
       cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
       node_args: '--env-file=.env.local',
       max_memory_restart: '500M',
@@ -128,8 +128,8 @@ module.exports = {
     // LIVE EXECUTOR — Bybit Muscle (usa --env-file=.env.local para API keys)
     // ═══════════════════════════════════════════════════════════════════
     {
-      name: 'EtherAI-Executor-LIVE',
-      script: './src/agents/executorAgent.js',
+       name: 'EtherAI-Executor-LIVE',
+       script: './src/engine/executorAgent.js',
       cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
       node_args: '--env-file=.env.local',
       max_memory_restart: '200M',

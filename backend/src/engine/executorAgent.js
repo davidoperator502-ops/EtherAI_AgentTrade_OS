@@ -489,11 +489,63 @@ class ExecutorAgent {
         if (ghostCount > 0) {
           log(`👻 [RECONCILE] Total ghosts purged: ${ghostCount}`);
         }
+
+        // ━━ v11.2 BYBIT→REDIS INJECTION: Recover missing positions ━━
+        // [LEY 1] Solo LIVE. Compara Bybit real vs Redis. Si falta, inyecta.
+        if (EXECUTOR_MODE === 'LIVE') {
+          try {
+            const bybitPositions = await multiExchangeEngine.fetchOpenPositions();
+            if (bybitPositions && bybitPositions.length > 0) {
+              // Obtener símbolos que Redis SÍ tiene
+              const redisMembersNow = await this.redisCmd.smembers(OPEN_TRADES_SET);
+              const redisSymbols = new Set();
+              for (const m of redisMembersNow) {
+                try { redisSymbols.add(JSON.parse(m).symbol); } catch (_) {}
+              }
+
+              let injected = 0;
+              for (const pos of bybitPositions) {
+                if (redisSymbols.has(pos.symbol)) continue; // Ya está en Redis
+
+                const tradeId = 'live-inject-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6);
+                const side = pos.side === 'Buy' ? 'buy' : 'sell';
+                const entryPrice = parseFloat(pos.entryPrice || pos.avgPrice || 0);
+                const sl = parseFloat(pos.stopLoss || pos.sl || 0);
+                const tp = parseFloat(pos.takeProfit || pos.tp || 0);
+                const size = parseFloat(pos.size || pos.contracts || 0);
+
+                // Journal
+                const journal = {
+                  tradeId, symbol: pos.symbol, side,
+                  entryPrice, stopLoss: sl, takeProfit: tp, size,
+                  executorMode: 'LIVE', openedAt: Date.now(), injected: true
+                };
+                await this.redisCmd.set(`journal:live:trade:${tradeId}`, JSON.stringify(journal));
+
+                // Order key
+                const order = { symbol: pos.symbol, side, entryPrice, stopLoss: sl, takeProfit: tp, size };
+                await this.redisCmd.set(`${REDIS_PREFIX}:order:${tradeId}`, JSON.stringify(order));
+
+                // Open trades SET
+                await this.redisCmd.sadd(OPEN_TRADES_SET, JSON.stringify({ tradeId, symbol: pos.symbol, executorMode: 'LIVE' }));
+
+                // Symbol lock
+                await this.redisCmd.set(`${REDIS_PREFIX}:symbol_lock:${pos.symbol}`, '1', 'PX', 86400000);
+
+                injected++;
+                log(`🔧 [BYBIT→REDIS] Inyectado: ${pos.symbol} ${side} | Entry: ${entryPrice} | SL: ${sl}`);
+              }
+              if (injected > 0) log(`✅ [BYBIT→REDIS] ${injected} posiciones inyectadas desde Bybit`);
+            }
+          } catch (injectErr) {
+            log(`⚠️ [BYBIT→REDIS] Error inyectando: ${injectErr.message}`);
+          }
+        }
       } catch (e) {
         log(`⚠️ [RECONCILE] Error: ${e.message}`);
       }
-    }, 300000); // Every 5 minutes
-    log(`👻 Reconciliation Engine v10.3 activo (cada 5min)`);
+    }, 60000); // Every 60 seconds (was 5min) — v11.2: más frecuente para inyección
+    log(`👻 Reconciliation Engine v11.2 activo (cada 60s) — BYBIT→REDIS injection enabled`);
 
     // ━━ OMNI-EXIT V3.0: INSTITUTIONAL GRADE EXIT ENGINE (cada 30s) ━━
     // 3 Directives: Redis Pipeline | Fee-Adjusted Trailing | Smart Reversal
