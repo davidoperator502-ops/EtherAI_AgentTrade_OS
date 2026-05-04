@@ -3,6 +3,7 @@ import ccxt from 'ccxt';
 import { fileURLToPath } from 'url';
 import { getSmartFeeRate } from '../utils/smartFees.js';
 import { checkFeeViability, FEE_INTELLIGENCE_CONFIG_DEFAULTS } from '../utils/feeIntelligence.js';
+import { ask as groqAsk } from '../oracle/groqOracle.js';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
@@ -370,13 +371,22 @@ function calculateTitaniumPositionSize(config) {
     };
   }
 
+  // [LEY 5][LEY 6] v13.0 OMEGA: Dynamic Leverage (floor x3, scales with position size)
+  const dynamicLeverage = Math.max(3, Math.min(parseFloat(process.env.MAX_LEVERAGE) || 10, Math.floor(positionSizeUSD / effectiveCapital * 2) + 3));
+
+  // Secondary margin recheck with dynamic leverage
+  if (dynamicLeverage < maxLeverage && (positionSizeUSD / dynamicLeverage) > effectiveCapital) {
+    positionSizeUSD = effectiveCapital * dynamicLeverage * 0.98;
+    console.log(`[OMEGA-LEV] \u26a1 Leverage x${dynamicLeverage} | Position scaled to $${positionSizeUSD.toFixed(2)} | Margin: $${(positionSizeUSD / dynamicLeverage).toFixed(2)}`);
+  }
+
   return {
     positionSizeUSD,
     riskUSD,
     adaptiveRisk,
     slDistance,
     totalFriction,
-    requiredLeverage: maxLeverage,
+    requiredLeverage: dynamicLeverage,
     highWaterMark,
     capitalLock: capitalLockActive,
     minNotional
@@ -2141,7 +2151,22 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
       }
 
       log(`✅ [GATE PASS] ${symbol} | confidence: ${confidence_score.toFixed(0)}% | regime: ${regime} | confluence: ${signals_SMC} señales`);
-      
+
+      // ═══ [LEY 5][LEY 6] v13.0 OMEGA: Sentido Araña — Groq Oracle JIT Veto ═══
+      try {
+        const oraclePrice = refined.price || signal.price || signal.entryPrice || 0;
+        const oracleDir = direction || (isLong ? 'buy' : 'sell');
+        const oracleResult = await groqAsk(symbol, oracleDir, oraclePrice, regime);
+        if (oracleResult.decision === 'VETO') {
+          log(`\u{1F6AB} [ORACLE-VETO] ${symbol} ${oracleDir} | Razón: ${oracleResult.reason} | Signal BLOQUEADA por Sentido Araña`);
+          await redis.incr('metrics:oracle_veto_count');
+          return;
+        }
+        log(`\u2705 [ORACLE-PASS] ${symbol} ${oracleDir} | Sentido Araña: limpio`);
+      } catch (oracleErr) {
+        log(`\u26a0\ufe0f [ORACLE] Error ${oracleErr.message} | Continuando sin veto`);
+      }
+
       // ═══ Hard regime conflict check (backward compatible) ═══
       if (isLong && regime.includes('CRASH')) {
         log(`🚫 [NEURAL-BLOCK] LONG in CRASH regime | ${symbol}`);

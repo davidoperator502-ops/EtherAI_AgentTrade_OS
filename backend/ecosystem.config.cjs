@@ -259,7 +259,7 @@ name: 'EtherAI-RiskManager',
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_back_off_restart_delay: 1000,
-      env: { NODE_ENV: 'production', EXECUTOR_MODE: 'LIVE', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true', MAX_CONCURRENT_TRADES: 4, POSITION_SIZE_USD: 100, MAX_LEVERAGE: 10, LIVE_MAX_LEVERAGE: 10, KELLY_FRACTION: 0.5, STOP_LOSS_PCT: 0.015, TAKE_PROFIT_PCT: 0.035, CONFIDENCE_THRESHOLD: 75, ATR_MIN_VOLATILITY_PCT: 0.3, CORRELATION_PEER_LIMIT: 2, CORRELATION_TSUNAMI_THRESHOLD: 0.65, SECTOR_MAX_CONCURRENT: 2, TRADE_FEE_TAKER: 0.00055, TRADE_FEE_MAKER: 0.0002, MAKER_LIMIT_TIMEOUT_MS: 5000, FEE_EVOLUTION_INTERVAL_MS: 86400000, TRADE_SLIPPAGE: 0.0005, SHORT_BIAS: 0.70, VAULT_CAPITAL: 438.00, RISK_PER_TRADE: 0.02 }
+      env: { NODE_ENV: 'production', EXECUTOR_MODE: 'LIVE', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true', MAX_CONCURRENT_TRADES: 4, POSITION_SIZE_USD: 100, MAX_LEVERAGE: 10, LIVE_MAX_LEVERAGE: 10, KELLY_FRACTION: 0.5, STOP_LOSS_PCT: 0.015, TAKE_PROFIT_PCT: 0.035, CONFIDENCE_THRESHOLD: 68, ATR_MIN_VOLATILITY_PCT: 0.3, CORRELATION_PEER_LIMIT: 2, CORRELATION_TSUNAMI_THRESHOLD: 0.65, SECTOR_MAX_CONCURRENT: 2, TRADE_FEE_TAKER: 0.00055, TRADE_FEE_MAKER: 0.0002, MAKER_LIMIT_TIMEOUT_MS: 5000, FEE_EVOLUTION_INTERVAL_MS: 86400000, TRADE_SLIPPAGE: 0.0005, SHORT_BIAS: 0.70, VAULT_CAPITAL: 438.00, RISK_PER_TRADE: 0.02, GROQ_API_KEY: process.env.GROQ_API_KEY || '' }
     },
     {
       name: 'EtherAI-SelfLearning',
@@ -794,6 +794,30 @@ name: 'EtherAI-RiskManager',
         NODE_ENV: 'production',
         REDIS_HOST: '127.0.0.1',
         REDIS_PORT: 6379
+      }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
+    // v13.0 OMEGA — Watchdog & Oracle Infrastructure
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-Watchdog',
+      script: './src/watchdog/doctrine-enforcer.cjs',
+      cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '100M',
+      max_restarts: 10,
+      min_uptime: '10s',
+      autorestart: true,
+      exp_backoff_restart_delay: 5000,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379,
+        MAX_CONCURRENT_TRADES: 4,
+        FORCE_LEVERAGE_MINIMUM: 3,
+        GROQ_API_KEY: process.env.GROQ_API_KEY || ''
       }
     }
   ]
