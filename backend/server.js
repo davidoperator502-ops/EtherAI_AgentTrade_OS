@@ -7843,6 +7843,7 @@ app.get('/api/panopticon/health', panopticonLimiter, async (req, res) => proxyPa
 app.get('/api/panopticon/redis-state', panopticonLimiter, async (req, res) => proxyPanopticon('/api/redis-state', req, res));
 app.get('/api/panopticon/anomalies', panopticonLimiter, async (req, res) => proxyPanopticon('/api/anomalies', req, res));
 app.get('/api/panopticon/pipeline-metrics', panopticonLimiter, async (req, res) => proxyPanopticon('/api/pipeline-metrics', req, res));
+app.get('/api/panopticon/omega-status', panopticonLimiter, async (req, res) => proxyPanopticon('/api/omega-status', req, res));
 
 httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`

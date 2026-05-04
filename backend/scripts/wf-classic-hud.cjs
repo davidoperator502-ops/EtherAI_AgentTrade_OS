@@ -630,9 +630,41 @@ async function getStats() {
         const open = await redis.scard(prefix + ':open_trades');
         const res = await redis.smembers(prefix + ':resolved_trades');
         let pnl = 0; if(res) res.forEach(x=>{try{pnl+=parseFloat(JSON.parse(x).pnl||0);}catch{}});
-        const maxTrades = 5;
-        return { open: open, maxP: maxTrades, resolved: res?.length||0, pnl, doc: cap.doctrine||'N/A' };
-    } catch { return {open:0,maxP:5,resolved:0,pnl:0,doc:'N/A'}; }
+        const maxTradesLive = parseInt(await redis.get('max_concurrent_trades:live') || '4', 10);
+        const maxTradesPaper = parseInt(await redis.get('max_concurrent_trades:paper') || '4', 10);
+        const maxTrades = EXECUTOR_MODE === 'LIVE' ? maxTradesLive : maxTradesPaper;
+        return { open: open, maxP: maxTrades, resolved: res?.length||0, pnl, doc: cap.doctrine||'N/A', maxLive: maxTradesLive, maxPaper: maxTradesPaper };
+    } catch { return {open:0,maxP:4,resolved:0,pnl:0,doc:'N/A',maxLive:4,maxPaper:4}; }
+}
+
+async function getOmegaStatus() {
+    try {
+        const [oracleEnabled, oracleVetoCount, humanFbEnabled, watchdogHb, levFloor, maxLev, kellyFrac, tsunamiBlocked, watchdogEnabled] = await Promise.all([
+            redis.get('oracle:groq:enabled').catch(() => null),
+            redis.get('metrics:oracle_veto_count').catch(() => null),
+            redis.get('human_feedback:enabled').catch(() => null),
+            redis.get('watchdog:heartbeat').catch(() => null),
+            redis.get('force_leverage_minimum').catch(() => null),
+            redis.get('max_leverage').catch(() => null),
+            redis.get('kelly_fraction').catch(() => null),
+            redis.get('metrics:correlation_tsunami_blocked').catch(() => null),
+            redis.get('watchdog:enabled').catch(() => null),
+        ]);
+        const watchdogAlive = watchdogHb ? (Date.now() - parseInt(watchdogHb, 10)) < 60000 : false;
+        return {
+            oracleEnabled: oracleEnabled === 'true' || oracleEnabled === null,
+            oracleVetoCount: parseInt(oracleVetoCount || '0', 10),
+            humanFbEnabled: humanFbEnabled === 'true',
+            watchdogAlive,
+            levFloor: parseInt(levFloor || '3', 10),
+            maxLev: parseInt(maxLev || '10', 10),
+            kellyFrac: parseFloat(kellyFrac || '0.5'),
+            tsunamiBlocked: parseInt(tsunamiBlocked || '0', 10),
+            watchdogEnabled: watchdogEnabled !== 'false',
+        };
+    } catch {
+        return { oracleEnabled: true, oracleVetoCount: 0, humanFbEnabled: false, watchdogAlive: false, levFloor: 3, maxLev: 10, kellyFrac: 0.5, tsunamiBlocked: 0, watchdogEnabled: true };
+    }
 }
 
 // === MAIN ===
@@ -652,7 +684,7 @@ async function render() {
 
     const modeIndicator = EXECUTOR_MODE === 'LIVE' ? (C.r('🔴 LIVE-FIRE')) : (C.gy('○ ') + EXECUTOR_MODE);
     
-    console.log(C.b(C.c('  ETHERAI QUANTUM v10.0 COMBAT HUD | ' + ts + ' | ' + modeIndicator)));
+    console.log(C.b(C.c('  ETHERAI OMEGA v13.4 COMBAT HUD | ' + ts + ' | ' + modeIndicator)));
     console.log(DIM + '─'.repeat(80) + R);
     
     // SNIPER
@@ -742,8 +774,8 @@ async function render() {
         om.slice(0, 6).forEach(x=>t_ml.push([C.b(x.a),x.reg,x.sco,x.vol,x.act,x.eta]));
         console.log('\n' + C.b(C.c('  🧠 ORACLE NEURAL BRAIN & WFA (ML)')));
         console.log(t_ml.toString());
-    } catch {}
-    
+} catch {}
+
     // SCORE
     try {
         const sc = await getScore();
@@ -753,15 +785,46 @@ async function render() {
         console.log(t4.toString());
     } catch {}
     
+    // ═══ v13.4 OMEGA SHIELD + ORACLE + NEURAL FEEDBACK ═══
+    try {
+        const omega = await getOmegaStatus();
+        const wdStatus = omega.watchdogAlive ? C.gr('🟢 ALIVE') : C.r('🔴 OFFLINE');
+        const oracleStatus = omega.oracleEnabled ? C.gr('🧠 ACTIVE') : C.y('⏸ STANDBY');
+        const fbStatus = omega.humanFbEnabled ? C.gr('✅ ON') : C.gy('⏸ OFF');
+        const wdShield = omega.watchdogEnabled ? C.gr('🛡️ ARMED') : C.y('⚠️ DISARMED');
+
+        // Shield section
+        console.log('\n' + B + C.m('  🛡️ OMEGA SHIELD | WATCHDOG DOCTRINE'));
+        const tShield = new Table({ head: [B+'PARAM', B+'VALUE'], chars: BOX, style:{head:[],border:[GRY],padding:1} });
+        tShield.push(
+            [C.c('Watchdog'), wdStatus + C.gy(' | ') + wdShield],
+            [C.c('Max Trades'), C.w(st.maxLive + ' LIVE / ' + st.maxPaper + ' PAPER') + C.gy(' | ') + C.w(st.open + '/' + st.maxP + ' active')],
+            [C.c('Lev Floor'), C.w('x' + omega.levFloor) + C.gy(' → x' + omega.maxLev + ' ceiling')],
+            [C.c('Kelly Fraction'), C.w(omega.kellyFrac.toFixed(2))],
+            [C.c('Tsunami Blocks'), C.y(String(omega.tsunamiBlocked))]
+        );
+        console.log(tShield.toString());
+
+        // Oracle + Neural section
+        const tOmega = new Table({ head: [B+'MODULE', B+'STATUS', B+'METRIC'], chars: BOX, style:{head:[],border:[GRY],padding:1} });
+        tOmega.push(
+            [C.c('👁️ Groq Oracle'), oracleStatus, C.w('Vetos: ') + C.r(String(omega.oracleVetoCount))],
+            [C.c('🧬 Human Feedback'), fbStatus, C.gy('Q-Table rewards active')],
+            [C.c('🛡️ Watchdog'), wdShield, C.gy('Doctrina v13.4 enforced')]
+        );
+        console.log('\n' + B + C.c('  👁️ ORÁCULO GROQ & HUMAN FEEDBACK LOOP'));
+        console.log(tOmega.toString());
+    } catch {}
+    
     // FOOTER
     console.log('\n' + DIM + '─'.repeat(80) + R);
-    console.log(C.gy('  Refresco: 3s | Redis: 127.0.0.1:6379 | CPU: ') + C.g(os.loadavg()[0].toFixed(1)) + C.gy(' | Engine: wf-classic-hud.cjs | Status: ') + C.gr('ONLINE'));
+    console.log(C.gy('  Refresco: 3s | Redis: 127.0.0.1:6379 | CPU: ') + C.g(os.loadavg()[0].toFixed(1)) + C.gy(' | Engine: wf-classic-hud.cjs OMEGA v13.4 | Status: ') + C.gr('ONLINE'));
     console.log(DIM + '─'.repeat(80) + R);
-    console.log(C.gy('  BERS: ') + bersStatus + C.gy(' | Doctrine: ') + C.c(st.doc) + C.gy(' | Trades: ') + C.c(st.open) + '/' + C.c(st.maxP) + C.gy(' | Resolved: ') + C.c(st.resolved) + C.gy(' | PnL: ') + pnlC((st.pnl>=0?'+':'') + st.pnl.toFixed(2)));
+    console.log(C.gy('  BERS: ') + bersStatus + C.gy(' | Doctrine: ') + C.c(st.doc) + C.gy(' | Trades: ') + C.c(st.open) + '/' + C.c(st.maxP) + C.gy(' (LIVE max:') + C.c(st.maxLive) + C.gy(' PAPER max:') + C.c(st.maxPaper) + C.gy(') | Resolved: ') + C.c(st.resolved) + C.gy(' | PnL: ') + pnlC((st.pnl>=0?'+':'') + st.pnl.toFixed(2)));
     console.log(DIM + '─'.repeat(80) + R);
 }
 
-console.log(C.c('[WF-COMBAT-HUD] v10.0 - Módulo de Combate + Radar Activo - Iniciando...'));
+console.log(C.c('[WF-COMBAT-HUD] v13.4 OMEGA - Sentido Araña + Watchdog Shield + Human Feedback - Iniciando...'));
 setInterval(render, 3000);
 render();
 process.on('SIGINT', () => { console.log(C.gy('\n[WF] Apagando...')); process.exit(0); });

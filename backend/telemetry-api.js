@@ -384,6 +384,38 @@ app.get('/api/v7/status', async (_req, res) => {
   }
 });
 
+// [v13.4 OMEGA] Omega Status endpoint for Panopticon Shield/Oracle/Neural widgets
+app.get('/api/omega-status', async (_req, res) => {
+  try {
+    const keys = ['oracle:groq:enabled', 'metrics:oracle_veto_count', 'human_feedback:enabled', 'watchdog:heartbeat',
+      'force_leverage_minimum', 'max_leverage', 'kelly_fraction', 'watchdog:enabled',
+      'max_concurrent_trades:live', 'max_concurrent_trades:paper', 'metrics:correlation_tsunami_blocked',
+      'selflearning:fee_threshold', 'titanium:balance', 'titanium:paper_balance'];
+    const values = await redis.mget(...keys).catch(() => keys.map(() => null));
+    const watchdogHb = values[3];
+    const watchdogAlive = watchdogHb ? (Date.now() - parseInt(watchdogHb, 10)) < 60000 : false;
+    res.json({
+      timestamp: Date.now(),
+      oracleEnabled: values[0] === 'true' || values[0] === null,
+      oracleVetoCount: values[1] ? parseInt(values[1]) : 0,
+      humanFeedbackEnabled: values[2] === 'true',
+      watchdogAlive,
+      watchdogEnabled: values[7] !== 'false',
+      leverageFloor: values[4] ? parseInt(values[4]) : 3,
+      maxLeverage: values[5] ? parseInt(values[5]) : parseInt(process.env.MAX_LEVERAGE) || 10,
+      kellyFraction: values[6] ? parseFloat(values[6]) : parseFloat(process.env.KELLY_FRACTION) || 0.5,
+      liveMaxTrades: values[8] ? parseInt(values[8]) : 4,
+      paperMaxTrades: values[9] ? parseInt(values[9]) : 4,
+      tsunamiBlocked: values[10] ? parseInt(values[10]) : 0,
+      feeThreshold: values[11] ? parseFloat(values[11]) : 3.0,
+      liveBalance: values[12] ? parseFloat(values[12]) : null,
+      paperBalance: values[13] ? parseFloat(values[13]) : null,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/pipeline-metrics', async (_req, res) => {
   try {
     const keys = await redis.keys('oracle:features:*').catch(() => []);
@@ -448,9 +480,14 @@ async function publishPanopticonStream() {
       system: { memoryUsedMB: Math.round(process.memoryUsage().heapUsed / 1024 / 1024), rssMB: Math.round(process.memoryUsage().rss / 1024 / 1024), uptime: pm2List.filter(p => p.status === 'online').reduce((min, p) => Math.min(min, p.uptime), Infinity) || 0 },
     };
 
-    // [v10.15 OMEGA-ALPHA + v11.5.1 FEE INTELLIGENCE] Read metrics for dashboard
-    const omegaKeys = ['metrics:correlation_tsunami_blocked', 'titanium:balance', 'titanium:paper_balance', 'selflearning:fee_threshold'];
+    // [v10.15 OMEGA-ALPHA + v11.5.1 FEE INTELLIGENCE + v13.4 OMEGA] Read metrics for dashboard
+    const omegaKeys = ['metrics:correlation_tsunami_blocked', 'titanium:balance', 'titanium:paper_balance', 'selflearning:fee_threshold',
+      'oracle:groq:enabled', 'metrics:oracle_veto_count', 'human_feedback:enabled', 'watchdog:heartbeat',
+      'force_leverage_minimum', 'max_leverage', 'kelly_fraction', 'watchdog:enabled',
+      'max_concurrent_trades:live', 'max_concurrent_trades:paper'];
     const omegaValues = await redis.mget(...omegaKeys).catch(() => omegaKeys.map(() => null));
+    const watchdogHb = omegaValues[7];
+    const watchdogAlive = watchdogHb ? (Date.now() - parseInt(watchdogHb, 10)) < 60000 : false;
     const omegaAlpha = {
       tsunamiBlockedCount: omegaValues[0] ? parseInt(omegaValues[0]) : 0,
       liveBalance: omegaValues[1] ? parseFloat(omegaValues[1]) : null,
@@ -460,6 +497,14 @@ async function publishPanopticonStream() {
       maxLeverage: parseInt(process.env.MAX_LEVERAGE) || 10,
       sectorMax: 2,
       concurrentMax: 8,
+      oracleEnabled: omegaValues[4] === 'true' || omegaValues[4] === null,
+      oracleVetoCount: omegaValues[5] ? parseInt(omegaValues[5]) : 0,
+      humanFeedbackEnabled: omegaValues[6] === 'true',
+      watchdogAlive,
+      watchdogEnabled: omegaValues[11] !== 'false',
+      leverageFloor: omegaValues[8] ? parseInt(omegaValues[8]) : 3,
+      liveMaxTrades: omegaValues[12] ? parseInt(omegaValues[12]) : 4,
+      paperMaxTrades: omegaValues[13] ? parseInt(omegaValues[13]) : 4,
     };
 
     const payload = {

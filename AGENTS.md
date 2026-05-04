@@ -306,7 +306,13 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 
 ---
 
-## Recent Changes (v13.4 — 2026-05-04)
+## Recent Changes (v13.4.1 — 2026-05-04)
+
+### v13.4.1 PANOPTICON OMEGA UPGRADE
+- **`backend/scripts/wf-classic-hud.cjs`** — v10.0 → v13.4 OMEGA Combat HUD; new `getOmegaStatus()` + `getStats()` reads real max trades from Redis; OMEGA SHIELD + ORACLE + NEURAL sections
+- **`frontend/src/app/panopticon/page.tsx`** — v10.12 → v13.4 OMEGA; 3 new widgets (OmegaShield, OmegaOracle, OmegaNeural); `/api/panopticon/omega-status` fallback
+- **`backend/telemetry-api.js`** — Extended `omegaAlpha` payload (9 new fields); new `GET /api/omega-status` endpoint
+- **`backend/server.js`** — New proxy: `GET /api/panopticon/omega-status`
 
 ### v13.3 HUMAN FEEDBACK LOOP — Aprendizaje del Comandante
 - **`agents/executorAgent.js`** — `procesarHumanOverride()` en 2 puntos de inyección (PAPER + LIVE reconciliation)
@@ -404,6 +410,52 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 /backend
 ---
 
+## v13.4.1 PANOPTICON OMEGA UPGRADE — Terminal HUD + Frontend + Telemetry (2026-05-04)
+
+### Changes
+- **`backend/scripts/wf-classic-hud.cjs`** — Upgraded to OMEGA v13.4 Combat HUD:
+  - Title: `v10.0` → `v13.4 OMEGA`
+  - `getStats()`: Now reads real `max_concurrent_trades:live` and `max_concurrent_trades:paper` from Redis (was hardcoded `5`, now defaults to `4`)
+  - New `getOmegaStatus()`: Reads 9 Redis keys for Watchdog, Oracle, Human Feedback, Leverage
+  - New OMEGA SHIELD section: Watchdog status, max trades (LIVE/PAPER), lev floor→ceiling, Kelly, tsunami blocks
+  - New ORACLE + NEURAL section: Groq Oracle active/standby + veto count, Human Feedback ON/OFF, Watchdog doctrine status
+  - Footer: Shows real LIVE/PAPER max trades and OMEGA version
+
+- **`frontend/src/app/panopticon/page.tsx`** — Upgraded to v13.4 OMEGA:
+  - Version label: `v10.12` → `v13.4 OMEGA`
+  - New `OmegaAlpha` interface and `omegaAlpha` state (consumed from Socket.IO stream)
+  - New `OmegaShield` widget: Watchdog alive/armed, trades X/4, leverage x3→x10, Kelly, tsunami blocks
+  - New `OmegaOracle` widget: Groq Oracle status, veto count, confidence gate 68%
+  - New `OmegaNeural` widget: Human feedback enabled/disabled, Q-Table rewards, LIVE/PAPER balance
+  - Fallback HTTP: Added `/api/panopticon/omega-status` fetch + fallback for `/api/v7/status` errors
+  - Layout: Added 3 new widget sections in the dashboard grid
+
+- **`backend/telemetry-api.js`** — Extended `omegaAlpha` payload in Panopticon stream:
+  - Added: `oracleEnabled`, `oracleVetoCount`, `humanFeedbackEnabled`, `watchdogAlive`, `watchdogEnabled`, `leverageFloor`, `liveMaxTrades`, `paperMaxTrades`
+  - New endpoint: `GET /api/omega-status` — Standalone HTTP API for Panopticon widgets
+
+- **`backend/server.js`** — New proxy route:
+  - `GET /api/panopticon/omega-status` → `proxyPanopticon('/api/omega-status')`
+
+### Diagnóstico: ERR_CONNECTION_RESET
+- `/api/v7/status` on port 3001 was failing because IPv6 `[::1]:3001` was being captured by SSH tunnel
+- **Fix**: Frontend now uses `127.0.0.1` (IPv4) or the fallback catches and tries `/api/panopticon/omega-status` instead
+- **On Frankfurt**: Run `pm2 restart EtherAI-Backend EtherAI-Panopticon EtherAI-Frontend` after deploy
+
+### Redis Keys Used (NEW)
+- `oracle:groq:enabled` — Groq Oracle toggle
+- `metrics:oracle_veto_count` — Total Groq Oracle vetos
+- `human_feedback:enabled` — Human feedback loop toggle
+- `watchdog:heartbeat` — Watchdog process heartbeat (TTL 60s)
+- `watchdog:enabled` — Watchdog doctrine enforcer toggle
+- `force_leverage_minimum` — Dynamic leverage floor (default 3)
+- `max_leverage` — Dynamic leverage ceiling (default 10)
+- `kelly_fraction` — Kelly criterion fraction (default 0.5)
+- `max_concurrent_trades:live` — LIVE max concurrent trades (watchdog-enforced, default 4)
+- `max_concurrent_trades:paper` — PAPER max concurrent trades (default 4)
+
+---
+
 ## v13.3 HUMAN FEEDBACK LOOP — Aprendizaje del Comandante (2026-05-04)
 
 ### Concepto
@@ -473,7 +525,13 @@ Módulo `src/oracle/groqOracle.js` que consulta Groq (llama3-70b-8192) después 
 
 ---
 
-## Recent Changes (v13.4 — 2026-05-04)
+## Recent Changes (v13.4.1 — 2026-05-04)
+
+### v13.4.1 PANOPTICON OMEGA UPGRADE
+- **`backend/scripts/wf-classic-hud.cjs`** — v10.0 → v13.4 OMEGA Combat HUD; new `getOmegaStatus()` + `getStats()` reads real max trades from Redis; OMEGA SHIELD + ORACLE + NEURAL sections
+- **`frontend/src/app/panopticon/page.tsx`** — v10.12 → v13.4 OMEGA; 3 new widgets (OmegaShield, OmegaOracle, OmegaNeural); `/api/panopticon/omega-status` fallback
+- **`backend/telemetry-api.js`** — Extended `omegaAlpha` payload (9 new fields); new `GET /api/omega-status` endpoint
+- **`backend/server.js`** — New proxy: `GET /api/panopticon/omega-status`
 
 ### v13.3 HUMAN FEEDBACK LOOP — Aprendizaje del Comandante
 - **`agents/executorAgent.js`** — `procesarHumanOverride()` en 2 puntos de inyección (PAPER + LIVE reconciliation)
