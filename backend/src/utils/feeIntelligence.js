@@ -75,7 +75,7 @@ export async function checkFeeViability({ symbol, positionSizeUSD, leverage, atr
     return {
       pass: false,
       reason: 'FEE_TRAP_BLACKLISTED',
-      details: { symbol, note: `Symbol ${symbol} is in fee-trap blacklist (72h)` }
+      details: { symbol, note: `Symbol ${symbol} is in fee-trap blacklist (72h)`, projectedProfit: 'N/A', feeRoundTrip: 'N/A', feeRatio: 'N/A' }
     };
   }
 
