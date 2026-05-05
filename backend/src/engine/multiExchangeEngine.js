@@ -775,7 +775,26 @@ class MultiExchangeEngine {
       console.log(`[MULTI-EX ENGINE] 📐 [TRAILING STOP] Movido a $${slPrice}${takeProfit ? ` | TP: $${takeProfit}` : ''} en Bybit para ${rawSymbol}`);
       return true;
     } catch (err) {
-      console.error(`[MULTI-EX ENGINE] ❌ [TRAILING STOP] Error actualizando Trading Stop para ${rawSymbol}: ${err.message}`);
+      const errMsg = typeof err.message === 'string' ? err.message : String(err.message || '');
+      // [v13.5.1 FIX] Ghost trade: Bybit returns 10001 "can not set tp/sl/ts for zero position"
+      // when the position was already closed but Redis still has stale data.
+      // Purge it from Redis immediately to stop the error loop.
+      if (errMsg.includes('10001') || errMsg.includes('zero position')) {
+        console.warn(`[MULTI-EX ENGINE] 🧹 [GHOST-FIX] ${rawSymbol} — Bybit 10001 zero position. Purging from Redis.`);
+        try {
+          const redis = this._ghostRedis || (this._ghostRedis = new (require('ioredis'))({ host: '127.0.0.1', port: 6379, maxRetriesPerRequest: 1 }));
+          const prefix = this.executorMode === 'LIVE' ? 'executor:live' : 'executor:paper';
+          const openTradesKey = `${prefix}:open_trades`;
+          const members = await redis.smembers(openTradesKey);
+          for (const m of members) {
+            try { const t = JSON.parse(m); if (t.symbol === normalizedSymbol) await redis.srem(openTradesKey, m); } catch(_) {}
+          }
+          await redis.del(`${prefix}:order:${normalizedSymbol}`);
+        } catch (redisErr) {
+          // [LEY 6] Silently skip Redis errors — never crash for ghost cleanup
+        }
+      }
+      console.error(`[MULTI-EX ENGINE] ❌ [TRAILING STOP] Error actualizando Trading Stop para ${rawSymbol}: ${errMsg}`);
       return false;
     }
   }

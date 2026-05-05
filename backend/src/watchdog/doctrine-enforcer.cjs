@@ -6,6 +6,7 @@
 // Protects MAX_CONCURRENT_TRADES, MAX_LEVERAGE floors, and critical params.
 // ═══════════════════════════════════════════════════════════════════════════
 
+const fs = require('fs');
 const path = require('path');
 const dotenv = require('dotenv');
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -19,6 +20,13 @@ const DOCTRINE = {
   MAX_CONCURRENT_TRADES: parseInt(process.env.MAX_CONCURRENT_TRADES) || 4,
   MAX_LEVERAGE_FLOOR: parseInt(process.env.FORCE_LEVERAGE_MINIMUM) || 3,
   CHECK_INTERVAL_MS: 30000,
+  DISK_AUTO_CLEAN_MAX_BYTES: 50 * 1024 * 1024,
+  DISK_WATCHED_LOGS: [
+    path.resolve(__dirname, '../../logs/wf-judge.log'),
+    path.resolve(__dirname, '../../logs/wf-snapshot.log'),
+    path.resolve(__dirname, '../../logs/wf-health.log'),
+    path.resolve(__dirname, '../../logs/etherai-out.log'),
+  ],
 };
 
 let violations = 0;
@@ -55,6 +63,21 @@ async function enforceDoctrine() {
       console.log('[WATCHDOG] \u2705 oracle:groq:enabled → true (inicializado)');
     }
 
+    // [LEY 9] SISTEMA INMUNOLÓGICO DE DISCO — Auto-limpieza de logs
+    for (const logFile of DOCTRINE.DISK_WATCHED_LOGS) {
+      try {
+        const stat = fs.statSync(logFile);
+        if (stat.size > DOCTRINE.DISK_AUTO_CLEAN_MAX_BYTES) {
+          const mb = (stat.size / 1024 / 1024).toFixed(1);
+          fs.truncateSync(logFile, 0);
+          console.log(`\u{1F9F9} [AUTO-CLEAN] ${path.basename(logFile)} super\u00f3 ${mb}MB. Truncado a 0 para preservar disco. [LEY 9]`);
+          await r.incr('metrics:disk_auto_clean_count');
+        }
+      } catch (_) {
+        // File doesn't exist or locked — silently skip
+      }
+    }
+
     // Heartbeat
     await r.set('watchdog:heartbeat', String(Date.now()), 'EX', 60);
 
@@ -66,4 +89,4 @@ async function enforceDoctrine() {
 setInterval(enforceDoctrine, DOCTRINE.CHECK_INTERVAL_MS);
 enforceDoctrine();
 
-console.log(`\u2705 IMMORTAL DOCTRINE SHIELD ACTIVADO | max_trades: ${DOCTRINE.MAX_CONCURRENT_TRADES} | lev_floor: x${DOCTRINE.MAX_LEVERAGE_FLOOR} | interval: ${DOCTRINE.CHECK_INTERVAL_MS / 1000}s`);
+console.log(`\u2705 IMMORTAL DOCTRINE SHIELD v13.5 ACTIVADO | max_trades: ${DOCTRINE.MAX_CONCURRENT_TRADES} | lev_floor: x${DOCTRINE.MAX_LEVERAGE_FLOOR} | disk_clean: ${DOCTRINE.DISK_AUTO_CLEAN_MAX_BYTES / 1024 / 1024}MB | interval: ${DOCTRINE.CHECK_INTERVAL_MS / 1000}s`);

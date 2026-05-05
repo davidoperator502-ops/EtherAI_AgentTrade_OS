@@ -788,29 +788,6 @@ class AnalystAgent {
     const analysisApproved = confidenceScore >= this.options.minConfidence && 
                          regime !== REGIMES.VOLATILE;
 
-      // [LEY 5] — PRIORITY 1: Fee-Viability Filter (v11.2.0)
-      // Reject trades where fees consume >30% of expected 0.3% profit target
-      if (analysisApproved) {
-        try {
-          const entryPrice = parseFloat(price) || 0;
-          const positionSizeUSD = parseFloat(process.env.POSITION_SIZE_USD) || 50;
-          const feeRate = parseFloat(process.env.TRADE_FEE_TAKER) || 0.00055;
-          const notional = entryPrice > 0 ? positionSizeUSD / entryPrice : 0;
-          const feeCost = notional * feeRate;
-          const expectedGrossPnL = positionSizeUSD * 0.003; // 0.3% target
-          
-          if (feeCost > 0 && expectedGrossPnL > 0 && feeCost > expectedGrossPnL * 0.3) {
-            log(`🚫 [FEE-TRAP] ${symbol} RECHAZADO | fee: $${feeCost.toFixed(4)} > 30% expected profit ($${expectedGrossPnL.toFixed(4)}) | notional: ${notional.toFixed(2)}`);
-            result.confirmed = false;
-            result.rejectionReason = 'FEE_TRAP';
-            await this.redis.incr('metrics:fee_trap_rejected');
-            return result;
-          }
-        } catch (feeError) {
-          log(`⚠️ [FEE-TRAP] Error calculando viabilidad: ${feeError.message}`);
-        }
-      }
-
      // [v10.16 FIX] Include direction from Scout signal for RiskManager/Executor
       // If not provided, infer from hotScore + SHORT_BIAS + regime
       let resultDirection = signalData.direction || signalData.side || null;
@@ -855,6 +832,30 @@ class AnalystAgent {
        timestamp: Date.now(),
        processingTimeMs: Date.now() - startTime
      };
+
+      // [LEY 5] — PRIORITY 1: Fee-Viability Filter (v11.2.0)
+      // Reject trades where fees consume >30% of expected 0.3% profit target
+      // [v13.5.1 FIX] Moved AFTER result declaration — was causing ReferenceError 'Cannot access result before initialization'
+      if (analysisApproved) {
+        try {
+          const entryPrice = parseFloat(price) || 0;
+          const positionSizeUSD = parseFloat(process.env.POSITION_SIZE_USD) || 50;
+          const feeRate = parseFloat(process.env.TRADE_FEE_TAKER) || 0.00055;
+          const notional = entryPrice > 0 ? positionSizeUSD / entryPrice : 0;
+          const feeCost = notional * feeRate;
+          const expectedGrossPnL = positionSizeUSD * 0.003; // 0.3% target
+          
+          if (feeCost > 0 && expectedGrossPnL > 0 && feeCost > expectedGrossPnL * 0.3) {
+            log(`🚫 [FEE-TRAP] ${symbol} RECHAZADO | fee: $${feeCost.toFixed(4)} > 30% expected profit ($${expectedGrossPnL.toFixed(4)}) | notional: ${notional.toFixed(2)}`);
+            result.confirmed = false;
+            result.rejectionReason = 'FEE_TRAP';
+            await this.redis.incr('metrics:fee_trap_rejected');
+            return result;
+          }
+        } catch (feeError) {
+          log(`⚠️ [FEE-TRAP] Error calculando viabilidad: ${feeError.message}`);
+        }
+      }
 
     await this.publish(CHANNELS.OUTPUT, result);
 

@@ -2,7 +2,7 @@
 // 🧠 GROQ ORACLE — Sentido Araña JIT v13.0 (PROTOCOLO OMEGA)
 // ═══════════════════════════════════════════════════════════════════════════
 // [LEY 5] References immutable laws. [LEY 6] Mitigates data bleed & ghost trades.
-// Queries Groq (llama3-70b-8192) to VETO suicidal trades in real-time.
+// Queries Groq (llama-3.3-70b-versatile) to VETO suicidal trades in real-time.
 // FAIL-SAFE: If Groq is unreachable, returns PASS (never blocks a good trade).
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -42,7 +42,7 @@ export async function ask(symbol, direction, price, regime) {
 
   try {
     const completion = await groq.chat.completions.create({
-      model: 'llama3-70b-8192',
+      model: 'llama-3.3-70b-versatile',
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.0,
       max_tokens: 60

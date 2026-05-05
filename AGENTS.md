@@ -2,7 +2,7 @@
 
 ## IMPORTANT: Read the Codex First
 
-**Before making ANY changes to this codebase, you MUST read `ETHERAI_CODEX.md`** at the repository root. It contains the architectural laws (LEY 1-7), post-mortems, and operational protocols that govern this system. Violating these laws causes data bleed, ghost trades, and exchange errors.
+**Before making ANY changes to this codebase, you MUST read `ETHERAI_CODEX.md`** at the repository root. It contains the architectural laws (LEY 1-9), post-mortems, and operational protocols that govern this system. Violating these laws causes data bleed, ghost trades, and exchange errors.
 
 ---
 
@@ -559,6 +559,24 @@ Módulo `src/oracle/groqOracle.js` que consulta Groq (llama3-70b-8192) después 
 ## LEY 8 — HUMAN FEEDBACK ES IRREVERSIBLE (Nueva 2026-05-04)
 
 Todo cierre de posición manual detectado por el Reconciliation Engine DEBE retroalimentar la Q-Table del SelfLearning engine. La inyección de `procesarHumanOverride()` en los puntos de purga de ghost trades no puede ser eliminada, comentada, o sobreescrita por código futuro. Cualquier modificación debe seguir el Self-Update Protocol (FASE 5) y referenciar explícitamente [LEY 8].
+
+## LEY 9 — AUTOPRESERVACIÓN INFRAESTRUCTURAL (Nueva 2026-05-04, v13.5)
+
+El Watchdog (`doctrine-enforcer.cjs`) actúa como macrófago digital: cada 30 segundos verifica si los archivos de log custom (`wf-judge.log`, `wf-snapshot.log`, `wf-health.log`, `etherai-out.log`) superan los 50MB. Si lo hacen, los trunca a 0 bytes instantáneamente vía `fs.truncateSync()`. El contador `metrics:disk_auto_clean_count` en Redis registra cada limpieza. Esta ley no puede ser eliminada ni desactivada. Complementado por PM2 logrotate (50MB max, 3 retenciones, gzip) + cron semanal `journalctl --vacuum-time=1d`.
+
+---
+
+## v13.5 SISTEMA INMUNOLÓGICO DE DISCO (2026-05-04)
+
+### doctrine-enforcer.cjs — Auto-Clean [LEY 9]
+- **Archivo**: `backend/src/watchdog/doctrine-enforcer.cjs`
+- **Nuevo**: `const fs = require('fs')` + `DISK_AUTO_CLEAN_MAX_BYTES: 50 * 1024 * 1024` + `DISK_WATCHED_LOGS` array
+- **Bloque**: `[LEY 9] SISTEMA INMUNOLÓGICO DE DISCO` — `fs.statSync()` + `fs.truncateSync()` en el ciclo de enforcement cada 30s
+- **Métrica**: `metrics:disk_auto_clean_count` en Redis
+
+### Infraestructura Complementaria
+- **PM2 logrotate**: max_size 50MB, retain 3, compress gzip, workerInterval 3600s
+- **Cron semanal**: `0 0 * * 0 sudo journalctl --vacuum-time=1d`
 
 ---
 

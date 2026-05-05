@@ -1,8 +1,8 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v13.4.1-codex  
+**Version:** v13.5-codex  
 **Date:** 2026-05-04  
-**Status:** OPERATIONAL — v13.4.1 NULL-SAFETY PATCH + PROTOCOLO OMEGA + HUMAN FEEDBACK LOOP  
+**Status:** OPERATIONAL — v13.5 SISTEMA INMUNOLÓGICO + PROTOCOLO OMEGA + HUMAN FEEDBACK LOOP  
 
 ---
 
@@ -805,6 +805,14 @@ Cualquier nueva funcionalidad debe incluir su propia mitigación o test conceptu
 
 Cualquier mejora propuesta a la arquitectura debe seguir el Protocolo de Auto-Actualización (FASE 5). El Codex es el punto de entrada obligatorio para cualquier IA o desarrollador que toque este repositorio.
 
+### LEY 9: Autopreservación Infraestructural [NUEVA v13.5]
+
+El Watchdog (`doctrine-enforcer.cjs`) monitorea archivos de log custom cada 30 segundos. Si cualquier archivo monitoreado supera los 50MB, se trunca a 0 bytes instantáneamente (`fs.truncateSync`). Esta operación es atómica y síncrona — no bloquea el event loop significativamente. El contador `metrics:disk_auto_clean_count` en Redis registra cada limpieza. **Esta ley no puede ser eliminada ni desactivada.**
+
+Archivos monitoreados: `wf-judge.log`, `wf-snapshot.log`, `wf-health.log`, `etherai-out.log`.
+
+Infraestructura complementaria: PM2 logrotate (50MB max, 3 retenciones, gzip) + cron semanal `journalctl --vacuum-time=1d`.
+
 ---
 
 ## FASE 4: Protocolo de Autodiagnóstico y Resurrección
@@ -1210,14 +1218,17 @@ grep -n "isNaN(currentSL)" backend/src/agents/executorAgent.js
 
 ## FASE 6: LEYES INMUTABLES v3.0 — Actualización (2026-05-04)
 
-Se añade la LEY 8 al sistema de Leyes Inmutables:
+Se añaden las LEYES 8 y 9 al sistema de Leyes Inmutables:
 
 **LEY 8 — HUMAN FEEDBACK ES IRREVERSIBLE:**  
 Todo cierre de posición manual detectado por el Reconciliation Engine DEBE retroalimentar la Q-Table del SelfLearning engine. La inyección de `procesarHumanOverride()` en los puntos de purga de ghost trades no puede ser eliminada, comentada, o sobreescribida por código futuro. Cualquier modificación debe seguir el Self-Update Protocol (FASE 5) y referenciar explícitamente [LEY 8] como razón de la modificación.
 
+**LEY 9 — AUTOPRESERVACIÓN INFRAESTRUCTURAL:**  
+La Quimera tiene prohibido almacenar logs infinitos. El Watchdog (`doctrine-enforcer.cjs`) actúa como macrófago digital: cada ciclo de enforcement (30s) verifica si los archivos de log custom (`wf-judge.log`, `wf-snapshot.log`, `wf-health.log`, `etherai-out.log`) superan los 50MB. Si lo hacen, los trunca a 0 bytes instantáneamente vía `fs.truncateSync()`. Esta operación es síncrona, atómica, y no bloquea el event loop significativamente. El contador `metrics:disk_auto_clean_count` registra cada limpieza. Esta ley no puede ser eliminada, commented-out, o sobrescrita. Cualquier modificación debe seguir el Self-Update Protocol (FASE 5) y referenciar explícitamente [LEY 9].
+
 **Verificación:**
 ```bash
-# LEY Compliance Lint (muestra LEY 8 violations si la inyección fue removida)
+# LEY Compliance Lint (muestra LEY 8 y LEY 9 violations)
 node backend/scripts/ley-compliance-lint.cjs
 
 # Data Bleed Regression (26 checks, incluye LEY 1, 4, 5, 6, 7)
