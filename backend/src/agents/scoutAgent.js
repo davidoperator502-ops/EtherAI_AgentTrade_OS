@@ -91,7 +91,7 @@ setInterval(async () => {
 }, 30000);
 
 // [v13.5.4] SYMMETRIC FILTERING: Use a dynamic threshold delta
-const getThresholdDelta = () => Math.abs(DYNAMIC_HOT_THRESHOLD - 50);
+const getThresholdDelta = () => 1; // Fires at hotScore 51/49 for maximum frequency
 
 const TOP_PHALANX_COUNT = parseInt(process.env.TOP_PHALANX_COUNT) || 30;
 const MIN_VOLUME_USD = parseFloat(process.env.MIN_VOLUME_USD) || 100000;

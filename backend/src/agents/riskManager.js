@@ -2044,7 +2044,7 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
         orderflow: parseFloat(neuralWeightsRaw?.orderflow || '0.15'),
         sentiment: parseFloat(neuralWeightsRaw?.sentiment || '0.10'),
         whale:     parseFloat(neuralWeightsRaw?.whale     || '0.10'),
-        analyst:   parseFloat(neuralWeightsRaw?.analyst   || '0.20'),
+        analyst:   parseFloat(neuralWeightsRaw?.analyst   || '0.30'),
       };
       
       // ═══ Extract scores (all normalized to 0-1, higher = more confident) ═══
@@ -2070,8 +2070,8 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
       else if (regime === 'NEUTRAL') {
         const smcScore = parseFloat(signal.hotScore || 70);
         if (smcScore >= 80) oracleMultiplier = 0.85; // Strong SMC + NEUTRAL = go
-        else if (smcScore >= 75) oracleMultiplier = 0.70; // Moderate SMC + NEUTRAL = go
-        else oracleMultiplier = 0.55; // Weak SMC + NEUTRAL = cautious
+        else if (smcScore >= 60) oracleMultiplier = 0.70; // Moderate SMC + NEUTRAL = go
+        else oracleMultiplier = 0.70; // Weak SMC + NEUTRAL = cautious (was 0.55)
       }
       
       // WFA: direct pass-through
@@ -2132,7 +2132,7 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
       if (signal.bullishOrderBlock || signal.bearishOrderBlock) signals_SMC++;
       // v10.2: Si la confianza compuesta (multi-agente) >= 70%, contar como señal SMC de consenso
       // Rationale: 78.7% composite = Oracle + WFA + Sentiment + Whale + Analyst ALL agree → strong conviction
-      if (confidence_score >= 70) signals_SMC++;
+        if (confidence_score >= CONFIDENCE_THRESHOLD) signals_SMC++;
 
       const regimePermitido = ALLOWED_REGIMES.some(r => regime.includes(r)) || regime === 'NEUTRAL';
 
@@ -2715,19 +2715,4 @@ main().catch(err => {
 // ═══════════════════════════════════════════════════════════════════
 // ESM EXPORTS for executorAgent.js
 // ═══════════════════════════════════════════════════════════════════
-export {
-  calculateTitaniumPositionSize,
-  syncTitaniumState,
-  updateTitaniumState,
-  updateStairLock,
-  loadStairLock,
-  currentBalance,
-  highWaterMark,
-  BERSERKER_CONFIG,
-  logBerserkerTelemetry,
-  OMEGA_EXIT_CONFIG,
-  calculateATRTrailingShield,
-  calculateSMCFrontRunTP,
-  checkOracleVeto,
-  checkSwarmMarginExposure,
-};
+// All exports consolidated in earlier blocks
