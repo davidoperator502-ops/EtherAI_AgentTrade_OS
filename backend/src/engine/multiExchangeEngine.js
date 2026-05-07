@@ -104,9 +104,11 @@ class MultiExchangeEngine {
         this.muscle = new ccxt.bybit({
           apiKey: bybitApiKey,
           secret: bybitSecret,
-          enableRateLimit: true,
-          options: { ...CONFIG.muscle.options, recvWindow: 10000 }
+          enableRateLimit: true
         });
+        // [LEY 5] recvWindow must be set directly on instance to override CCXT default (5000ms)
+        this.muscle.options.recvWindow = 60000;
+        this.muscle.options.adjustForTimeDifference = true;
         
         // Configurar apalancamiento por defecto (Doctrina Maestra: lee de env)
         const maxLeverage = parseInt(process.env.MAX_LEVERAGE);

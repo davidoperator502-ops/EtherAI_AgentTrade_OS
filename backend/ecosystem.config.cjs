@@ -68,7 +68,7 @@ module.exports = {
         NODE_ENV: 'production',
         REST_POLL_INTERVAL: '60000',
         WS_POLL_INTERVAL: '30000',
-        SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,MATICUSDT,ARBUSDT,OPUSDT,INJUSDT,RNDRUSDT,NEARUSDT,ATOMUSDT,SUIUSDT,APTUSDT,PEPEUSDT,WIFUSDT',
+        SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,POLUSDT,ARBUSDT,OPUSDT,INJUSDT,RENDERUSDT,NEARUSDT,ATOMUSDT,SUIUSDT,APTUSDT,PEPEUSDT,WIFUSDT',
         MAX_LEVERAGE: 10,
         RISK_PER_TRADE: 0.02,
         VAULT_CAPITAL: 438.00,
@@ -251,8 +251,8 @@ CONFIDENCE_THRESHOLD: 68,
       }
     },
     {
-name: 'EtherAI-RiskManager',
-      script: './src/agents/riskManager.js',
+      name: 'EtherAI-RiskManager',
+      script: './src/engine/riskManager.js',
       cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
       max_memory_restart: '256M',
       max_restarts: 15,
@@ -754,7 +754,7 @@ name: 'EtherAI-RiskManager',
         REDIS_PORT: 6379,
         ORACLE_EYE_URL: 'http://127.0.0.1:8001',
         ORACLE_POLL_INTERVAL: 300000,
-        SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,AVAXUSDT,LINKUSDT,INJUSDT,RNDRUSDT,ARBUSDT,SUIUSDT,APTUSDT'
+        SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,AVAXUSDT,LINKUSDT,INJUSDT,RENDERUSDT,ARBUSDT,SUIUSDT,APTUSDT'
       }
     },
 
@@ -818,8 +818,8 @@ name: 'EtherAI-RiskManager',
         REDIS_PORT: 6379,
         MAX_CONCURRENT_TRADES: 4,
         FORCE_LEVERAGE_MINIMUM: 3,
-        GROQ_API_KEY: process.env.GROQ_API_KEY || ''
-      }
-    }
+        // GROQ_API_KEY removed - Oracle disabled for agility
+       }
+     }
   ]
 };

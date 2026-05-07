@@ -89,7 +89,9 @@ setInterval(async () => {
         DYNAMIC_HOT_THRESHOLD = await getDynamicThreshold('BTCUSDT') || HOT_SCORE_THRESHOLD_DEFAULT;
     } catch {}
 }, 30000);
-const HOT_SCORE_THRESHOLD = DYNAMIC_HOT_THRESHOLD; // Fallback inicial
+
+// [v13.5.4] SYMMETRIC FILTERING: Use a dynamic threshold delta
+const getThresholdDelta = () => Math.abs(DYNAMIC_HOT_THRESHOLD - 50);
 
 const TOP_PHALANX_COUNT = parseInt(process.env.TOP_PHALANX_COUNT) || 30;
 const MIN_VOLUME_USD = parseFloat(process.env.MIN_VOLUME_USD) || 100000;
@@ -415,20 +417,18 @@ async function publishHotTargets(targets, totalCandidates) {
       const hot = parseFloat(target.hotScore) || 50;
       const riskFactor = hot / 100;
 
-      // [v10.16 STRATEGY TUNE-UP] Macro-Trend-Aware Direction Logic
-      // SHORT_BIAS = 0.70 means 70% shorts preferred
-      // - If BTC trend is BEARISH: ALL signals become 'sell' (Longs blocked at source)
-      // - If BTC trend is NEUTRAL: 70% short bias — hotScore needs > 70 for 'buy'
-      // - If BTC trend is BULLISH: Standard logic with mild short bias — hotScore > 55 for 'buy'
+      // [v13.5.4] ABSOLUTE SYMMETRY: Threshold 52/48 for both directions
+      // Direction depends purely on momentum (hotScore > 50 = bullish, < 50 = bearish)
       let direction;
-      const SHORT_BIAS = parseFloat(process.env.SHORT_BIAS) || 0.70;
-      if (btcTrend === 'BEARISH') {
-        direction = 'sell'; // [v10.16] Macro bearish — block ALL longs
-      } else if (btcTrend === 'BULLISH') {
-        direction = hot > 55 ? 'buy' : 'sell'; // Mild short bias: threshold at 55 instead of 60
+      const SYMMETRIC_THRESHOLD = 2; // Distance from 50 (e.g. 52 or 48)
+      
+      if (hot > 50 + SYMMETRIC_THRESHOLD) {
+        direction = 'buy';
+      } else if (hot < 50 - SYMMETRIC_THRESHOLD) {
+        direction = 'sell';
       } else {
-        // NEUTRAL — apply SHORT_BIAS: only buy if hotScore > (50 + SHORT_BIAS * 30)
-        direction = hot > (50 + SHORT_BIAS * 30) ? 'buy' : 'sell'; // ~71 threshold with 0.70 bias
+        // Momentum neutral/weak — skip
+        continue;
       }
 
       // [v10.17 STRICT SHORT-ONLY] Kill-switch: force ALL signals to 'sell' regardless of macro
@@ -563,11 +563,12 @@ function connectWebSocket() {
       });
 
       const marketVol = hotTargets.reduce((acc, t) => acc + (t.atr14 || 1), 0) / hotTargets.length || 1;
-      const adaptiveHotThreshold = HOT_SCORE_THRESHOLD;
+      const adaptiveHotThreshold = DYNAMIC_HOT_THRESHOLD;
+      const thresholdDelta = 2; // [v13.5.4] Force symmetric ±2 delta for high frequency
 
       const filteredHot = hotTargets
-        .filter(t => t.hotScore > adaptiveHotThreshold)
-        .sort((a, b) => b.hotScore - a.hotScore)
+        .filter(t => Math.abs(t.hotScore - 50) > thresholdDelta)
+        .sort((a, b) => Math.abs(b.hotScore - 50) - Math.abs(a.hotScore - 50))
         .slice(0, TOP_PHALANX_COUNT);
 
       const filtered = filteredHot.filter(target => {

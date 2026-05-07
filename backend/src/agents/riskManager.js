@@ -2,7 +2,11 @@ import Redis from 'ioredis';
 import ccxt from 'ccxt';
 import { getSmartFeeRate } from '../utils/smartFees.js';
 import { checkFeeViability, FEE_INTELLIGENCE_CONFIG_DEFAULTS } from '../utils/feeIntelligence.js';
-import { ask as groqAsk } from '../oracle/groqOracle.js';
+// [v13.5.4] GROQ ORACLE DISABLED: Removed for agility and simplicity
+// [LEY 1] Mode separation — never hardcode 'executor:paper'
+// [LEY 4] SL/TP atomic with entry via Bybit V5 TradingStop API
+// [LEY 5] Every code change must reference which Immutable Law it complies with
+// [LEY 6] Mitigation against Data Bleed and Ghost Trades
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
@@ -826,9 +830,9 @@ const SWARM_CONFIG = {
   SHORT_BIAS: (() => { const v = parseFloat(process.env.SHORT_BIAS); if (isNaN(v)) throw new Error('RiskManager: Missing SHORT_BIAS'); return v; })(),
   MAX_LONG_POSITIONS: (() => {
     const total = parseInt(process.env.MAX_CONCURRENT_TRADES);
-    const bias = parseFloat(process.env.SHORT_BIAS);
-    if (isNaN(total) || isNaN(bias)) throw new Error('RiskManager: Missing MAX_CONCURRENT_TRADES or SHORT_BIAS');
-    return Math.max(1, Math.round(total * (1 - bias)));
+    if (isNaN(total)) throw new Error('RiskManager: Missing MAX_CONCURRENT_TRADES');
+    // [v13.5.4] ABSOLUTE SYMMETRY: Exactly 50% for Longs, 50% for Shorts
+    return Math.ceil(total / 2);
   })(),
   ASSET_COOLDOWN_MS: 1800000,           // 30 minutos cooldown
   MAX_SAME_DIRECTION_TRADES: 2,         // Máximo misma dirección (longs limitados)
@@ -929,9 +933,9 @@ async function checkSwarmCorrelation(redisClient, signalDirection) {
     }
     const isLongSignal = signalDirection === 'buy' || signalDirection === 'LONG';
     
-    // SHORT BIAS: Longs máximos = MAX_LONG_POSITIONS
+    // [v13.5.4] ABSOLUTE SYMMETRY: Longs and Shorts share 50/50 capacity
     if (isLongSignal && longCount >= SWARM_CONFIG.MAX_LONG_POSITIONS) {
-      console.log(`[SHORT-BIAS] 🚫 LONG bloqueado | Longs: ${longCount}/${SWARM_CONFIG.MAX_LONG_POSITIONS} máx | Shorts: ${shortCount} | Bias: ${(SWARM_CONFIG.SHORT_BIAS * 100).toFixed(0)}%`);
+      console.log(`[SYMMETRY] 🚫 LONG bloqueado | Capacidad balanceada alcanzada (${longCount}/${SWARM_CONFIG.MAX_LONG_POSITIONS} máx)`);
       return { allowed: false, reason: 'LONG_LIMIT_REACHED', longCount, shortCount, maxLongs: SWARM_CONFIG.MAX_LONG_POSITIONS };
     }
 
@@ -1669,8 +1673,8 @@ async function calculateRiskLevels(signal) {
   if (atrVolatilityPct < ATR_MIN_VOLATILITY_PCT) {
     // Calculate round-trip fee to show why this is unviable
     const FEE_TAKER_LOCAL = parseFloat(process.env.TRADE_FEE_TAKER) || 0.00055;
-    const leverageForCalc = parseFloat(refined?.leverage) || parseFloat(process.env.MAX_LEVERAGE) || 10;
-    const positionForCalc = parseFloat(refined?.positionSizeUSD) || parseFloat(process.env.POSITION_SIZE_USD) || 50;
+    const leverageForCalc = parseFloat(process.env.MAX_LEVERAGE) || 10;
+    const positionForCalc = parseFloat(process.env.POSITION_SIZE_USD) || 50;
     const feeRoundTrip = positionForCalc * leverageForCalc * FEE_TAKER_LOCAL * 2;
     const projectedMove = positionForCalc * (atr / price); // Expected movement in USD at 1x leverage
 
@@ -2052,14 +2056,16 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
       const whalePressure = parseFloat(whaleData.pressure || 0); // -1 to +1
       
       // ═══ Convert to multipliers (all in 0.0 to 1.0 range) ═══
-      // Oracle: penalize if regime contradicts direction
+      // [v13.5.4] ABSOLUTE SYMMETRY: Harmonized Oracle penalties
       const isLong = direction === 'buy' || direction === 'LONG';
       const isShort = direction === 'sell' || direction === 'SHORT';
       let oracleMultiplier = oracleConfidence;
-      if (isLong && regime.includes('CRASH')) oracleMultiplier = 0.1;
-      else if (isShort && regime.includes('TREND') && !regime.includes('DOWN')) oracleMultiplier = 0.2;
+      
+      if (isLong && regime.includes('CRASH')) oracleMultiplier = 0.2; // Slightly relaxed
+      else if (isShort && regime.includes('BULL')) oracleMultiplier = 0.2; // Symmetric penalty for shorting bull
       else if (regime === 'CHOPPY') oracleMultiplier = 0.5;
       else if (regime === 'SIDELINES') oracleMultiplier = 0.4;
+      
       // ═══ NEUTRAL regime boost: Allow NEUTRAL with high SMC confidence (v10.1) ═══
       else if (regime === 'NEUTRAL') {
         const smcScore = parseFloat(signal.hotScore || 70);
@@ -2074,11 +2080,17 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
       // Toxicity: high toxicity → reduce confidence (toxic > 60 is dangerous)
       const toxMultiplier = toxicityScore > 60 ? 0.3 : toxicityScore > 40 ? 0.6 : 1.0;
       
-      // Sentiment: extreme fear/greed can modify conviction
+      // [v13.5.4] ABSOLUTE SYMMETRY: Symmetric Sentiment
       let sentimentMultiplier = 1.0;
-      if (sentimentLabel === 'extreme_fear' && isLong) sentimentMultiplier = 0.6;  // Contrarian caution
-      else if (sentimentLabel === 'extreme_greed' && isLong) sentimentMultiplier = 0.7; // Top signal
-      else if (sentimentLabel === 'fear' && isShort) sentimentMultiplier = 0.8;
+      if (sentimentLabel === 'extreme_fear') {
+        sentimentMultiplier = isLong ? 0.7 : 1.2; // Symmetric: Long penalized, Short boosted
+      } else if (sentimentLabel === 'extreme_greed') {
+        sentimentMultiplier = isShort ? 0.7 : 1.2; // Symmetric: Short penalized, Long boosted
+      } else if (sentimentLabel === 'fear') {
+        sentimentMultiplier = isLong ? 0.85 : 1.1; 
+      } else if (sentimentLabel === 'greed') {
+        sentimentMultiplier = isShort ? 0.85 : 1.1;
+      }
       
       // Whale: if whale is selling and we want long → reduce
       let whaleMultiplier = 1.0;
@@ -2092,7 +2104,7 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
         weights.orderflow * (1.0 - toxicityScore / 100) + // Invert: low tox = high score
         weights.sentiment * sentimentMultiplier +
         weights.whale     * whaleMultiplier +
-        weights.analyst   * (parseFloat(signal.hotScore || 70) / 100)
+        weights.analyst   * (signal.confidenceScore !== undefined ? signal.confidenceScore : (parseFloat(signal.hotScore || 70) / 100))
       );
       
       // ═══ Log the Neural Consensus ═══
@@ -2700,3 +2712,22 @@ main().catch(err => {
   console.error('[RISK] Error fatal:', err);
   process.exit(1);
 });
+// ═══════════════════════════════════════════════════════════════════
+// ESM EXPORTS for executorAgent.js
+// ═══════════════════════════════════════════════════════════════════
+export {
+  calculateTitaniumPositionSize,
+  syncTitaniumState,
+  updateTitaniumState,
+  updateStairLock,
+  loadStairLock,
+  currentBalance,
+  highWaterMark,
+  BERSERKER_CONFIG,
+  logBerserkerTelemetry,
+  OMEGA_EXIT_CONFIG,
+  calculateATRTrailingShield,
+  calculateSMCFrontRunTP,
+  checkOracleVeto,
+  checkSwarmMarginExposure,
+};

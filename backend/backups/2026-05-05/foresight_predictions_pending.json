@@ -1,0 +1,3 @@
+{
+  "wf_1777939201717:SOLUSDT": "{\"snapshotId\":\"wf_1777939201717\",\"symbol\":\"SOLUSDT\",\"timestamp\":1777939201717,\"direction\":\"SHORT\",\"reason\":\"🏹 SNIPER: Bearish Liquidity Sweep\",\"entryPrice\":84.11,\"atr\":\"0.000000\",\"slPrice\":\"84.110000\",\"tpPrice\":\"84.110000\",\"expectedPrice\":\"84.110000\",\"expectedMove\":\"0.000000\",\"stopLossMult\":1.5,\"takeProfitMult\":3,\"simulationAmount\":100,\"targetTimestamp\":1777942801717,\"status\":\"PENDING\"}"
+}

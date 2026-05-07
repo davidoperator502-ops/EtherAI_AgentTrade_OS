@@ -3,7 +3,7 @@ import ccxt from 'ccxt';
 import { fileURLToPath } from 'url';
 import { getSmartFeeRate } from '../utils/smartFees.js';
 import { checkFeeViability, FEE_INTELLIGENCE_CONFIG_DEFAULTS } from '../utils/feeIntelligence.js';
-import { ask as groqAsk } from '../oracle/groqOracle.js';
+// [v13.5.4] GROQ ORACLE DISABLED: Removed for agility and simplicity
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
@@ -841,9 +841,9 @@ const SWARM_CONFIG = {
   SHORT_BIAS: (() => { const v = parseFloat(process.env.SHORT_BIAS); if (isNaN(v)) throw new Error('RiskManager: Missing SHORT_BIAS'); return v; })(),
   MAX_LONG_POSITIONS: (() => {
     const total = parseInt(process.env.MAX_CONCURRENT_TRADES);
-    const bias = parseFloat(process.env.SHORT_BIAS);
-    if (isNaN(total) || isNaN(bias)) throw new Error('RiskManager: Missing MAX_CONCURRENT_TRADES or SHORT_BIAS');
-    return Math.max(1, Math.round(total * (1 - bias)));
+    if (isNaN(total)) throw new Error('RiskManager: Missing MAX_CONCURRENT_TRADES');
+    // [v13.5.4] ABSOLUTE SYMMETRY: Exactly 50% for Longs, 50% for Shorts
+    return Math.ceil(total / 2);
   })(),
   ASSET_COOLDOWN_MS: 1800000,           // 30 minutos cooldown
   MAX_SAME_DIRECTION_TRADES: 2,         // Máximo misma dirección (longs limitados)
@@ -2051,11 +2051,18 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
       // Toxicity: high toxicity → reduce confidence (toxic > 60 is dangerous)
       const toxMultiplier = toxicityScore > 60 ? 0.3 : toxicityScore > 40 ? 0.6 : 1.0;
       
-      // Sentiment: extreme fear/greed can modify conviction
+      // Sentiment: extreme fear/greed can modify conviction — [v13.5.4] SYMMETRIC
       let sentimentMultiplier = 1.0;
-      if (sentimentLabel === 'extreme_fear' && isLong) sentimentMultiplier = 0.6;  // Contrarian caution
-      else if (sentimentLabel === 'extreme_greed' && isLong) sentimentMultiplier = 0.7; // Top signal
-      else if (sentimentLabel === 'fear' && isShort) sentimentMultiplier = 0.8;
+      if (isLong) {
+        if (sentimentLabel === 'extreme_fear') sentimentMultiplier = 0.6;  // Contrarian caution
+        else if (sentimentLabel === 'extreme_greed') sentimentMultiplier = 0.7; // Top signal
+        else if (sentimentLabel === 'fear') sentimentMultiplier = 0.8;
+      } else {
+        // SHORT symmetry: fear = good for shorts, greed = caution
+        if (sentimentLabel === 'extreme_greed') sentimentMultiplier = 0.6;  // SHORT contrarian
+        else if (sentimentLabel === 'extreme_fear') sentimentMultiplier = 0.7; // SHORT top signal
+        else if (sentimentLabel === 'greed') sentimentMultiplier = 0.8;
+      }
       
       // Whale: if whale is selling and we want long → reduce
       let whaleMultiplier = 1.0;
@@ -2687,3 +2694,23 @@ if (isStandaloneProcess) {
 } else {
   console.log('[RISK] Imported as module — skipping main() subscription (no 3x amplification)');
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// ESM EXPORTS for executorAgent.js
+// ═══════════════════════════════════════════════════════════════════
+export {
+  calculateTitaniumPositionSize,
+  syncTitaniumState,
+  updateTitaniumState,
+  updateStairLock,
+  loadStairLock,
+  currentBalance,
+  highWaterMark,
+  BERSERKER_CONFIG,
+  logBerserkerTelemetry,
+  OMEGA_EXIT_CONFIG,
+  calculateATRTrailingShield,
+  calculateSMCFrontRunTP,
+  checkOracleVeto,
+  checkSwarmMarginExposure,
+};

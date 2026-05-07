@@ -101,8 +101,8 @@ const ANALYZER_CONFIG = {
   // [v10.16.1 FIX] Read from env (73 = 0.73) to match system doctrine
   confidenceThreshold: parseFloat(process.env.CONFIDENCE_THRESHOLD) / 100 || 0.45,
   regimeWeights: {
-    TRENDING_UP: 1.2,
-    TRENDING_DOWN: 0.7,
+    TRENDING_UP: 1.0,
+    TRENDING_DOWN: 1.0,
     RANGING: 1.0,
     VOLATILE: 0.5,
     LOW_VOLATILITY: 1.1
@@ -158,24 +158,21 @@ class AnalystAgent {
         log(`⚠️ [MACRO-TREND] ${symbol} EMA200 inválido/null (raw: ${btcEma200Raw}) — usando SOLO regime string: ${btcRegime}`);
       }
 
-      if (signalDirection === 'buy' || signalDirection === 'LONG') {
-        // If BTC is bearish, block ALL longs regardless of symbol
-        if (btcRegime.includes('DOWN') || btcRegime.includes('TRENDING_DOWN')) {
-          log(`🚫 [MACRO-TREND] ${symbol} LONG BLOQUEADO — BTC régimen BEARISH (${btcRegime})`);
-          await this.redis.incr('metrics:macro_trend_long_blocked');
-          return { allowed: false, reason: 'MACRO_BEARISH_LONG_BLOCKED', btcRegime };
-        }
-        // If BTC price is below EMA200, block longs (macro bearish structure)
-        // ONLY if EMA200 and price are both valid — never assume BULLISH on bad data
-        if (emaValid && priceValid && btcPrice < btcEma200 * 0.99) {
-          log(`🚫 [MACRO-TREND] ${symbol} LONG BLOQUEADO — BTC($${btcPrice.toFixed(0)}) < EMA200($${btcEma200.toFixed(0)})`);
-          await this.redis.incr('metrics:macro_trend_long_blocked');
-          return { allowed: false, reason: 'MACRO_BEARISH_EMA_BLOCKED', btcRegime };
-        }
+      // [v13.5.4] ABSOLUTE SYMMETRY: Macro trend no longer hard-blocks directions
+      // It can still be used by calculateConfidence to weigh signals, but the Gate is open.
+      
+      const isLong = signalDirection === 'buy' || signalDirection === 'LONG';
+      const isShort = signalDirection === 'sell' || signalDirection === 'SHORT';
+      
+      // Critical block only for extreme regimes (Safety First)
+      if (isLong && (btcRegime.includes('CRASH') || btcRegime.includes('FLASH'))) {
+        log(`🚫 [MACRO-TREND] ${symbol} LONG BLOQUEADO — BTC en RÉGIMEN DE COLAPSO (${btcRegime})`);
+        await this.redis.incr('metrics:macro_trend_long_blocked');
+        return { allowed: false, reason: 'MACRO_CRASH_LONG_BLOCKED', btcRegime };
       }
 
-      // Neutral/Bullish BTC — allow signal through
-      log(`✅ [MACRO-TREND] ${symbol} ${signalDirection} OK — BTC régimen: ${btcRegime}`);
+      // Neutral/Bullish/Bearish BTC — allow all signals through (Omnidirectional)
+      log(`✅ [MACRO-TREND] ${symbol} ${signalDirection} OK — Gate is Omnidirectional (BTC: ${btcRegime})`);
       return { allowed: true, btcRegime };
     } catch (e) {
       log(`⚠️ [MACRO-TREND] Error: ${e.message} — permitiendo paso`);
@@ -672,27 +669,25 @@ class AnalystAgent {
       return rejected;
     }
 
-    // ━━ [v10.16 STRATEGY TUNE-UP] MACRO TREND GATE ━━
-    // Blocks long (buy) signals when BTC macro trend is bearish.
-    // SHORT_BIAS is now a directional filter, not just a quota.
+    // ━━ [v13.5.4] OMNIDIRECTIONAL MACRO TREND GATE ━━
+    // Gate is now balanced 50/50. Evaluates both buy and sell signals.
     const signalDirection = signalData.direction || signalData.side || 'buy';
-    if (signalDirection === 'buy' || signalDirection === 'LONG') {
-      const macroGate = await this.macroTrendGate(signalDirection, symbol);
-      if (!macroGate.allowed) {
-        const rejected = {
-          symbol,
-          confirmed: false,
-          rejectionReason: macroGate.reason,
-          confidenceScore: 0,
-          timestamp: Date.now(),
-          processingTimeMs: Date.now() - startTime
-        };
-        await this.publish(CHANNELS.OUTPUT, rejected);
-        await this.logAnalysis(rejected);
-        await this.redis.incr('metrics:macro_trend_long_blocked');
-        log(`🚫 RECHAZADO [MACRO-TREND]: ${symbol} — ${macroGate.reason} (BTC: ${macroGate.btcRegime})`);
-        return rejected;
-      }
+    const macroGate = await this.macroTrendGate(signalDirection, symbol);
+    
+    if (!macroGate.allowed) {
+      const rejected = {
+        symbol,
+        confirmed: false,
+        rejectionReason: macroGate.reason,
+        confidenceScore: 0,
+        timestamp: Date.now(),
+        processingTimeMs: Date.now() - startTime
+      };
+      await this.publish(CHANNELS.OUTPUT, rejected);
+      await this.logAnalysis(rejected);
+      await this.redis.incr('metrics:macro_trend_blocked');
+      log(`🚫 RECHAZADO [MACRO-TREND]: ${symbol} — ${macroGate.reason} (BTC: ${macroGate.btcRegime})`);
+      return rejected;
     }
 
     // ━━ [v10.16 STRATEGY TUNE-UP] CHOPPINESS DETECTION BARRIER ━━
@@ -788,25 +783,11 @@ class AnalystAgent {
     const analysisApproved = confidenceScore >= this.options.minConfidence && 
                          regime !== REGIMES.VOLATILE;
 
-     // [v10.16 FIX] Include direction from Scout signal for RiskManager/Executor
-      // If not provided, infer from hotScore + SHORT_BIAS + regime
+     // [v13.5.4] ABSOLUTE SYMMETRY: Infer direction from momentum if missing
       let resultDirection = signalData.direction || signalData.side || null;
       if (!resultDirection) {
-        // Infer direction if missing (fallback)
-        const SHORT_BIAS = parseFloat(process.env.SHORT_BIAS) || 0.70;
-        if (signalData.btcTrend === 'BEARISH') {
-          resultDirection = 'sell';
-        } else if (signalData.btcTrend === 'BULLISH') {
-          // [LEY 5][PRIORITY 5] Allow SHORT on overbought BULLISH if high confidence
-          if (allowShortInBull && hotScore > 85) {
-            resultDirection = 'sell';
-          } else {
-            resultDirection = hotScore > 55 ? 'buy' : 'sell';
-          }
-        } else {
-          // NEUTRAL
-          resultDirection = hotScore > (50 + SHORT_BIAS * 30) ? 'buy' : 'sell';
-        }
+        // [v13.5.4] Symmetric momentum: > 50 = buy, < 50 = sell
+        resultDirection = hotScore >= 50 ? 'buy' : 'sell';
       }
 
      const result = {
@@ -1037,13 +1018,28 @@ class AnalystAgent {
     return 'extreme_greed';
   }
 
-  calculateConfidence(hotScore, regime, correlations) {
+  calculateConfidence(hotScore, regime, correlations, direction) {
     if (!hotScore) return 0.5;
 
     let confidence = hotScore / 100;
 
-    const regimeWeight = ANALYZER_CONFIG.regimeWeights[regime] || 1.0;
-    confidence *= regimeWeight;
+    // [v13.5.4] ABSOLUTE SYMMETRY: Direction-aware regime weighting
+    // Strictly symmetric: 1.25 boost for alignment, 0.75 penalty for counter-trend (±25%)
+    const isLong = direction === 'buy' || direction === 'LONG';
+    const isShort = direction === 'sell' || direction === 'SHORT';
+
+    let alignmentMultiplier = 1.0;
+    if (regime === REGIMES.TRENDING_UP) {
+      alignmentMultiplier = isLong ? 1.25 : 0.75;
+    } else if (regime === REGIMES.TRENDING_DOWN) {
+      alignmentMultiplier = isShort ? 1.25 : 0.75;
+    } else if (regime === REGIMES.VOLATILE) {
+      alignmentMultiplier = 0.5; // Both penalized equally in chaos
+    } else if (regime === REGIMES.LOW_VOLATILITY) {
+      alignmentMultiplier = 1.1; // Both boosted equally in stable setups
+    }
+
+    confidence *= alignmentMultiplier;
 
     const btcCorrelation = correlations['BTCUSDT'] || 0;
     if (btcCorrelation > 0.7) {

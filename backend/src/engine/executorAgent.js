@@ -1236,6 +1236,16 @@ class ExecutorAgent {
 
   async claimSymbol(symbol) {
     const lockKey = `${REDIS_PREFIX}:symbol_lock:${symbol}`;
+    
+    // [FIX v13.5.4] TELEMETRÍA TÁCTICA: Log state before LUA
+    try {
+      const lockExists = await this.redisCmd.exists(lockKey);
+      const openTrades = await this.redisCmd.smembers(OPEN_TRADES_SET);
+      log(`🔍 [CLAIM-DEBUG] symbol=${symbol} | lockExists=${lockExists} | openTradesCount=${openTrades.length} | openTrades=${JSON.stringify(openTrades)}`);
+    } catch (e) {
+      log(`⚠️ [CLAIM-DEBUG] Error reading pre-LUA state: ${e.message}`);
+    }
+
     const result = await this.redisCmd.eval(
       `
       if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
@@ -1253,6 +1263,10 @@ class ExecutorAgent {
       '86400000',
       symbol
     );
+
+    // [FIX v13.5.4] TELEMETRÍA TÁCTICA: Log result after LUA
+    log(`🔍 [CLAIM-DEBUG] symbol=${symbol} | LUA result=${result} | claimGranted=${Number(result) === 1}`);
+
     return Number(result) === 1;
   }
 
