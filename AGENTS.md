@@ -6,13 +6,22 @@
 
 ---
 
-## Doctrina Activa: DOCTRINA OMNIDIRECCIONAL v11.1.0
+## ⚡ LIVE-ONLY MODE: PAPER mode eliminado — Hyperliquid ÚNICO exchange
+
+**A partir de v14.0, el sistema opera exclusivamente en LIVE real sobre Hyperliquid.**
+- `get-mode-prefix.cjs` retorna `EXECUTOR_MODE = 'LIVE'` (hardcoded)
+- `MODE_PREFIX = 'executor:live'` (hardcoded)
+- No existe modo PAPER, prop-firm, ni testnet
+- ExchangeEngine (Binance), propFirmEngine (MT5), y multiExchange (Bybit) eliminados
+- Solo OKX para datos de mercado (brain) + Hyperliquid para ejecución (L1 muscle)
+
+## Doctrina Activa: DOCTRINA OMNIDIRECCIONAL v14.0 LIVE
 
 | Parámetro | Valor | Fuente |
 |---|---|---|
 | Leverage | **10x/6x/3x** dinámico por ATR | `engine/leverageEngine.js` |
 | Position Size | **Fractional Kelly** (`balance × 0.08/ATR_factor × 0.5`) | `engine/riskManager.js` |
-| Max Concurrent | **8** (PAPER y LIVE simétricos) | `ecosystem.config.cjs` |
+| Max Concurrent | **4** (LIVE) | `ecosystem.config.cjs` |
 | Sector Max | **2** trades/sector | `analystAgent.js` |
 | Kelly Fraction | **0.5** | `ecosystem.config.cjs` |
 | Correlation Tsunami | Bloquea todo si mean corr > **0.65** | `analystAgent.js` |
@@ -29,10 +38,10 @@
 ### Ley Labels in Code
 
 All critical code sections are tagged with `[LEY X]` comments. These mark compliance points with the Immutable Laws:
-- **[LEY 1]** — Mode separation (PAPER/LIVE). Never mix or sum. Use `MODE_PREFIX` and `Math.max()`.
-- **[LEY 2]** — Never send `N/A` prices to Bybit (except `triggerPrice` in conditional orders).
+- **[LEY 1]** — LIVE-ONLY desde v14.0. `get-mode-prefix.cjs` hardcodea `MODE_PREFIX = 'executor:live'`. No existe PAPER mode.
+- **[LEY 2]** — Never send `N/A` prices to exchange.
 - **[LEY 3]** — Never `.publish()` on a subscriber Redis connection. Use dedicated `redisPubOut`.
-- **[LEY 4]** — SL/TP must be sent atomically with entry via Bybit V5 `TradingStop` API.
+- **[LEY 4]** — SL/TP must be sent atomically with entry.
 - **[LEY 5]** — Every code change must reference which Immutable Law it complies with.
 - **[LEY 6]** — Every new feature must include mitigation against Data Bleed and Ghost Trades.
 - **[LEY 7]** — The Codex is sacred. Any architectural change must follow the Self-Update Protocol (FASE 5).
@@ -43,7 +52,7 @@ All scripts MUST import mode prefix from the centralized module:
 ```javascript
 const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix');
 ```
-Never hardcode `'executor:paper'` or compute `MODE_PREFIX` locally.
+The module is hardcoded to `EXECUTOR_MODE = 'LIVE'`, `MODE_PREFIX = 'executor:live'`. Never hardcode `'executor:paper'`.
 
 ## Quick Commands
 
@@ -202,11 +211,8 @@ ssh ubuntu@158.180.47.254 "cd /home/davicho/EtherAI_AgentTrade_OS/backend && pm2
 ### Post-Recovery Verification
 
 ```bash
-# Verify PAPER limit is 50
-ssh ubuntu@158.180.47.254 "pm2 env 52 | grep MAX_CONCURRENT_TRADES"
-
-# Verify LIVE limit is 15
-ssh ubuntu@158.180.47.254 "pm2 env 53 | grep MAX_CONCURRENT_TRADES"
+# Verify LIVE limit is 4
+ssh ubuntu@158.180.47.254 "pm2 env 477 | grep MAX_CONCURRENT_TRADES"
 ```
 
 ### Dashboard
@@ -252,8 +258,8 @@ node backend/scripts/test-data-bleed.cjs
 node backend/scripts/ley-compliance-lint.cjs
 
 # Ghost Trade Detector (ley 7 — Redis vs Bybit reconciliation)
-node backend/scripts/detect-ghost-trades.cjs           # PAPER mode (default)
-node backend/scripts/detect-ghost-trades.cjs --live    # LIVE mode
+node backend/scripts/detect-ghost-trades.cjs           # LIVE mode (default)
+node backend/scripts/detect-ghost-trades.cjs --live    # LIVE mode explicit
 node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 ```
 
@@ -315,25 +321,21 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 - **`backend/server.js`** — New proxy: `GET /api/panopticon/omega-status`
 
 ### v13.3 HUMAN FEEDBACK LOOP — Aprendizaje del Comandante
-- **`agents/executorAgent.js`** — `procesarHumanOverride()` en 2 puntos de inyección (PAPER + LIVE reconciliation)
-- **`engine/executorAgent.js`** — `procesarHumanOverride()` en 1 punto de inyección (PAPER reconciliation)
+- **`agents/executorAgent.js`** — `procesarHumanOverride()` en 2 puntos de inyección (LIVE reconciliation)
+- **`engine/executorAgent.js`** — `procesarHumanOverride()` en 1 punto de inyección (reconciliation)
 - **`selflearning:q_table`** — Recompensas +2.0/+1.5/-1.5 según velocidad y resultado del cierre manual
 - **`human_feedback:enabled`** — Toggle en Redis para activar/desactivar retroalimentación
 
-### v13.0 PROTOCOLO OMEGA — Dynamic Leverage + Sentido Araña
-- **`src/oracle/groqOracle.js`** — NEW: Sentido Araña JIT (Groq llama3-70b) tras GATE PASS 68%
+### v13.0 PROTOCOLO OMEGA — Dynamic Leverage
 - **`src/watchdog/doctrine-enforcer.cjs`** — NEW: Immortal Doctrine Shield (30s interval)
 - **`engine/riskManager.js`** — Dynamic Leverage x3-x10 floor + Oracle veto injection
 - **`agents/riskManager.js`** — Mirror: Dynamic Leverage + Oracle veto
 - **`services/riskManager.js`** — Mirror: Dynamic Leverage + Oracle veto
-- **`ecosystem.config.cjs`** — Watchdog process, CONFIDENCE_THRESHOLD: 68, GROQ_API_KEY vía dotenv
 - **`ETHERAI_CODEX.md`** — Updated to v13.4-codex with FASE 6 (OMEGA), FASE 7 (Human Feedback), LEY 8
 
 ### Hotfixes (v13.1-v13.2)
 - **`agents/riskManager.js`** — Fix syntax error (orphaned `return {` before dynamicLeverage)
-- **`src/oracle/groqOracle.js`** — Fix race condition (lazy `getGroq()` instead of module-level)
 - **`src/watchdog/doctrine-enforcer.cjs`** — Fix missing dotenv require
-- **`ecosystem.config.cjs`** — Fix GROQ_API_KEY hardcoded → `process.env.GROQ_API_KEY || ''`
 
 ---
 
@@ -418,14 +420,14 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
   - `getStats()`: Now reads real `max_concurrent_trades:live` and `max_concurrent_trades:paper` from Redis (was hardcoded `5`, now defaults to `4`)
   - New `getOmegaStatus()`: Reads 9 Redis keys for Watchdog, Oracle, Human Feedback, Leverage
   - New OMEGA SHIELD section: Watchdog status, max trades (LIVE/PAPER), lev floor→ceiling, Kelly, tsunami blocks
-  - New ORACLE + NEURAL section: Groq Oracle active/standby + veto count, Human Feedback ON/OFF, Watchdog doctrine status
-  - Footer: Shows real LIVE/PAPER max trades and OMEGA version
+   - New ORACLE + NEURAL section: Oracle veto count, Human Feedback ON/OFF, Watchdog doctrine status
+   - Footer: Shows real LIVE max trades and OMEGA version
 
 - **`frontend/src/app/panopticon/page.tsx`** — Upgraded to v13.4 OMEGA:
   - Version label: `v10.12` → `v13.4 OMEGA`
   - New `OmegaAlpha` interface and `omegaAlpha` state (consumed from Socket.IO stream)
   - New `OmegaShield` widget: Watchdog alive/armed, trades X/4, leverage x3→x10, Kelly, tsunami blocks
-  - New `OmegaOracle` widget: Groq Oracle status, veto count, confidence gate 68%
+   - New `OmegaOracle` widget: Oracle veto count, confidence gate 68% (Groq eliminado)
   - New `OmegaNeural` widget: Human feedback enabled/disabled, Q-Table rewards, LIVE/PAPER balance
   - Fallback HTTP: Added `/api/panopticon/omega-status` fetch + fallback for `/api/v7/status` errors
   - Layout: Added 3 new widget sections in the dashboard grid
@@ -442,9 +444,8 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 - **Fix**: Frontend now uses `127.0.0.1` (IPv4) or the fallback catches and tries `/api/panopticon/omega-status` instead
 - **On Frankfurt**: Run `pm2 restart EtherAI-Backend EtherAI-Panopticon EtherAI-Frontend` after deploy
 
-### Redis Keys Used (NEW)
-- `oracle:groq:enabled` — Groq Oracle toggle
-- `metrics:oracle_veto_count` — Total Groq Oracle vetos
+### Redis Keys Used
+- `metrics:oracle_veto_count` — Oracle veto counter
 - `human_feedback:enabled` — Human feedback loop toggle
 - `watchdog:heartbeat` — Watchdog process heartbeat (TTL 60s)
 - `watchdog:enabled` — Watchdog doctrine enforcer toggle
@@ -452,7 +453,6 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 - `max_leverage` — Dynamic leverage ceiling (default 10)
 - `kelly_fraction` — Kelly criterion fraction (default 0.5)
 - `max_concurrent_trades:live` — LIVE max concurrent trades (watchdog-enforced, default 4)
-- `max_concurrent_trades:paper` — PAPER max concurrent trades (default 4)
 
 ---
 
@@ -477,8 +477,8 @@ Cuando el Comandante cierra manualmente una posición (detectado por el Reconcil
 
 | Archivo | Línea | Contexto | Tipo |
 |---|---|---|---|
-| `agents/executorAgent.js` | ~546 | Reconciliation interno PAPER — order key no existe | PAPER ghost |
-| `agents/executorAgent.js` | ~1054 | LIVE reconciliation — posición en Redis pero no en Bybit | LIVE cierre manual |
+| `agents/executorAgent.js` | ~546 | Reconciliation interno — order key no existe | Ghost |
+| `agents/executorAgent.js` | ~1054 | LIVE reconciliation — posición en Redis pero no en exchange | Cierre manual |
 | `engine/executorAgent.js` | ~560 | Reconciliation — order key no existe | Engine ghost |
 
 ### Arquitectura
@@ -488,14 +488,12 @@ Cuando el Comandante cierra manualmente una posición (detectado por el Reconcil
 
 ---
 
-## v13.4 PROTOCOLO OMEGA + WATCHDOG — Dynamic Leverage + Sentido Araña (2026-05-04)
+## v13.4 PROTOCOLO OMEGA + WATCHDOG — Dynamic Leverage (2026-05-04)
 
 ### Doctorine Enforcer (Watchdog)
-Proceso PM2 independiente (`EtherAI-Watchdog`) que ejecuta cada 30 segundos:
+Proceso PM2 independiente (`EtherAI-Watchdog`) que ejecuta cada 15 segundos:
 - `max_concurrent_trades:live > 4` → auto-revierte a 4
-- `max_concurrent_trades:paper > 4` → auto-revierte a 4  
 - `force_leverage_minimum < 3` → auto-corregge a 3
-- `oracle:groq:enabled == null` → inicializa a `true`
 - Heartbeat: `watchdog:heartbeat` (TTL 60s) para Panopticon
 - Archivo: `src/watchdog/doctrine-enforcer.cjs`
 
@@ -510,18 +508,10 @@ dynamicLeverage = Math.max(3, Math.min(MAX_LEVERAGE, floor(positionSizeUSD / eff
 - Archivos: `riskManager.js` (engine/agents/services, los 3 mirrors)
 - Etiqueta: `[LEY 5][LEY 6] v13.0 OMEGA`
 
-### Sentido Araña JIT (Groq Oracle)
-Módulo `src/oracle/groqOracle.js` que consulta Groq (llama3-70b-8192) después del GATE PASS (68%):
-- Flujo: `Señal → Confidence Gate (68%) → GATE PASS → Groq Oracle → PASS/VETO → Regime Check`
-- Fail-safe: Error de Groq → siempre PASS (nunca bloquea por error de red)
-- Escritura: En VETO, penaliza `selflearning:q_table` con -2.5
-- Toggle: `redis-cli SET oracle:groq:enabled true/false`
-- Lazy init: Cliente Groq se inicializa en primera llamada vía `getGroq()`
-
 ### Pruebas de Estrés
 1. **ORACLE-VETO**: Abrir posición pequeña → verificar logs `pm2 logs EtherAI-RiskManager | grep ORACLE`
 2. **DYNAMIC LEVERAGE**: Esperar primer trade → buscar `[OMEGA-LEV]` en logs
-3. **HUMAN FEEDBACK**: Cerrar manualmente en Bybit → esperar reconciliation → verificar `[HUMAN-OVERRIDE]` en logs
+3. **HUMAN FEEDBACK**: Cerrar manualmente → esperar reconciliation → verificar `[HUMAN-OVERRIDE]` en logs
 
 ---
 
@@ -534,25 +524,21 @@ Módulo `src/oracle/groqOracle.js` que consulta Groq (llama3-70b-8192) después 
 - **`backend/server.js`** — New proxy: `GET /api/panopticon/omega-status`
 
 ### v13.3 HUMAN FEEDBACK LOOP — Aprendizaje del Comandante
-- **`agents/executorAgent.js`** — `procesarHumanOverride()` en 2 puntos de inyección (PAPER + LIVE reconciliation)
-- **`engine/executorAgent.js`** — `procesarHumanOverride()` en 1 punto de inyección (PAPER reconciliation)
+- **`agents/executorAgent.js`** — `procesarHumanOverride()` en 2 puntos de inyección (LIVE reconciliation)
+- **`engine/executorAgent.js`** — `procesarHumanOverride()` en 1 punto de inyección (reconciliation)
 - **`selflearning:q_table`** — Recompensas +2.0/+1.5/-1.5 según velocidad y resultado del cierre manual
 - **`human_feedback:enabled`** — Toggle en Redis para activar/desactivar retroalimentación
 
-### v13.0 PROTOCOLO OMEGA — Dynamic Leverage + Sentido Araña
-- **`src/oracle/groqOracle.js`** — NEW: Sentido Araña JIT (Groq llama3-70b) tras GATE PASS 68%
+### v13.0 PROTOCOLO OMEGA — Dynamic Leverage
 - **`src/watchdog/doctrine-enforcer.cjs`** — NEW: Immortal Doctrine Shield (30s interval)
 - **`engine/riskManager.js`** — Dynamic Leverage x3-x10 floor + Oracle veto injection
 - **`agents/riskManager.js`** — Mirror: Dynamic Leverage + Oracle veto
 - **`services/riskManager.js`** — Mirror: Dynamic Leverage + Oracle veto
-- **`ecosystem.config.cjs`** — Watchdog process, CONFIDENCE_THRESHOLD: 68, GROQ_API_KEY vía dotenv
 - **`ETHERAI_CODEX.md`** — Updated to v13.4-codex with FASE 6 (OMEGA), FASE 7 (Human Feedback), LEY 8
 
 ### Hotfixes (v13.1-v13.2)
 - **`agents/riskManager.js`** — Fix syntax error (orphaned `return {` before dynamicLeverage)
-- **`src/oracle/groqOracle.js`** — Fix race condition (lazy `getGroq()` instead of module-level)
 - **`src/watchdog/doctrine-enforcer.cjs`** — Fix missing dotenv require
-- **`ecosystem.config.cjs`** — Fix GROQ_API_KEY hardcoded → `process.env.GROQ_API_KEY || ''`
 
 ---
 
@@ -583,7 +569,6 @@ El Watchdog (`doctrine-enforcer.cjs`) actúa como macrófago digital: cada 30 se
 ├── backend
 ├── src/
 │   ├── oracle/
-│   │   └── groqOracle.js           # Sentido Araña JIT (Groq llama3-70b)
 │   ├── watchdog/
 │   │   └── doctrine-enforcer.cjs   # Immortal Doctrine Shield (PM2)
 │   ├── engine/
@@ -598,7 +583,6 @@ El Watchdog (`doctrine-enforcer.cjs`) actúa como macrófago digital: cada 30 se
 ├── server.js                     # Main server (3001) + Socket.IO bridge + rate limiting
 ├── scripts/panopticon-alerts.js  # Telegram alerts + deadman subscriber
 ├── ecosystem.config.cjs           # PM2 config (38+ processes: Watchdog, RiskMgrs, Executors)
-├── .env                          # GROQ_API_KEY, MAX_CONCURRENT_TRADES=4
 ├── .env.local                    # Bybit API keys (LIVE)
 └── src/middleware/
     ├── auth.js                   # JWT auth middleware
