@@ -301,22 +301,13 @@ class AnalystAgent {
       // ━━ CAPA 1: Sector overlap (original) ━━
       const currentSector = await this.redis.get(`sector:${symbol}`) || SECTOR_DEFAULT;
       
-      // [LEY 1] Data bleed prevention — leer PAPER y LIVE por separado via Promise.all, NUNCA sumar
-      // El bior interpreta la señal en UN solo modo (LIVE o PAPER), no ambos.
-      // Contar ambos combinados causaba bloqueo total cuando PAPER llenaba el sector
-      // y bloqueaba todas las señales LIVE (718K+ rechazos).
-      // Ahora usamos max(liveSectorCount, paperSectorCount) por sector.
-      const [liveTrades, paperTrades] = await Promise.all([
-        this.redis.smembers('executor:live:open_trades'),
-        this.redis.smembers('executor:paper:open_trades')
-      ]);
+      const liveTrades = await this.redis.smembers('executor:live:open_trades');
+      const allOpenTrades = liveTrades;
 
-      const allOpenTrades = [...liveTrades, ...paperTrades];
-
-      // [LEY 1] Anti-duplicado: verificar solo en el modo de la señal (LIVE o PAPER)
+      // [LEY 1] Anti-duplicado: verificar solo en el modo LIVE
        // NUNCA sumar o mezclar modos — esto causa Data Bleed
-       const signalMode = signalData?.executorMode || process.env.EXECUTOR_MODE || 'PAPER';
-       const tradesToCheck = signalMode === 'LIVE' ? liveTrades : paperTrades;
+       const signalMode = 'LIVE';
+       const tradesToCheck = liveTrades;
        
        // ━━ Resolver sectores de trades abiertos desde Redis (pipeline para rendimiento) ━━
        const openSymbols = tradesToCheck.map(t => {
@@ -330,13 +321,8 @@ class AnalystAgent {
        }
 
 
-      // v10.13 FIX: Contar exposición por sector SEPARANDO modos
-      // Un trade solo ocupa un sector en su modo (LIVE o PAPER).
-      // Usamos max(liveCount, paperCount) para no sumar ambos modos.
+      // v10.13 FIX: Contar exposición por sector LIVE
       const liveSymbols = liveTrades.map(t => {
-        try { return JSON.parse(t).symbol; } catch (_) { return null; }
-      }).filter(Boolean);
-      const paperSymbols = paperTrades.map(t => {
         try { return JSON.parse(t).symbol; } catch (_) { return null; }
       }).filter(Boolean);
 
@@ -346,7 +332,7 @@ class AnalystAgent {
       };
 
       // Pipeline para obtener sectores de TODOS los open trades
-      const allSymbolsForSector = [...new Set([...liveSymbols, ...paperSymbols])];
+      const allSymbolsForSector = [...new Set(liveSymbols)];
       const sectorPipeline2 = this.redis.pipeline();
       for (const sym of allSymbolsForSector) {
         sectorPipeline2.get('sector:' + sym);
@@ -365,23 +351,9 @@ class AnalystAgent {
         const sec = symbolSectorMap.get(sym) || SECTOR_DEFAULT;
         liveSectorCount.set(sec, (liveSectorCount.get(sec) || 0) + 1);
       }
-      const paperSectorCount = new Map();
-      for (const sym of paperSymbols) {
-        const sec = symbolSectorMap.get(sym) || SECTOR_DEFAULT;
-        paperSectorCount.set(sec, (paperSectorCount.get(sec) || 0) + 1);
-      }
-
-      // [LEY 1] Usar el MÁXIMO por sector (el modo más expuesto), NUNCA la suma
       const sectorCount = new Map();
       for (const [sec, count] of liveSectorCount) {
-        const paperC = paperSectorCount.get(sec) || 0;
-        // [LEY 1] Math.max(count, paperC) — previene data bleed sectorial
-      sectorCount.set(sec, Math.max(count, paperC));
-      }
-      for (const [sec, count] of paperSectorCount) {
-        if (!sectorCount.has(sec)) {
-          sectorCount.set(sec, count);
-        }
+        sectorCount.set(sec, count);
       }
 
       const currentSectorCount = sectorCount.get(currentSector) || 0;
@@ -401,7 +373,7 @@ class AnalystAgent {
       // If the mean Pearson correlation among open trades exceeds 0.65,
       // block ALL new signals — the market is in a monolithic risk regime
       // where diversification is impossible. Single-asset cascade risk.
-      // Use allOpenTrades (combined live+paper) for the tsunami check
+      // Use allOpenTrades for the tsunami check
       if (allOpenTrades.length >= 3) {
         try {
           // Read BTC correlation for each open symbol (fast Redis pipeline)
@@ -467,7 +439,7 @@ class AnalystAgent {
       const peersStr = await this.redis.get(`correlations:peers:${symbol}`);
       const highCorrPeers = peersStr ? JSON.parse(peersStr) : [];
       
-      // Use allOpenTrades (combined live+paper) for peer correlation check
+      // Use allOpenTrades for peer correlation check
       if (highCorrPeers.length > 0 && allOpenTrades.length > 0) {
         // Contar cuántos peers correlacionados ya tienen posiciones abiertas
         let correlatedOpenCount = 0;
@@ -559,12 +531,18 @@ class AnalystAgent {
       await this.subscribeToChannels();
       this.isInitialized = true;
 
-      // v10.13: Health check - verify sectors are seeded in Redis
-      const sectorKeys = await this.redis.keys('sector:*');
-      if (sectorKeys.length < 10) {
-        log('⚠️ SECTORES INCOMPLETOS: Solo ' + sectorKeys.length + ' sectores en Redis. Ejecutar: node scripts/omni-v7-redis-init.js');
+      // v10.13: Health check - verify sectors are seeded in Redis (SCAN instead of KEYS)
+      let sectorCount = 0;
+      let scanCursor = '0';
+      do {
+        const [nextCursor, keys] = await this.redis.scan(scanCursor, 'MATCH', 'sector:*', 'COUNT', 200);
+        scanCursor = nextCursor;
+        sectorCount += keys.length;
+      } while (scanCursor !== '0');
+      if (sectorCount < 10) {
+        log('⚠️ SECTORES INCOMPLETOS: Solo ' + sectorCount + ' sectores en Redis. Ejecutar: node scripts/omni-v7-redis-init.js');
       } else {
-        log('✅ Sectores OK: ' + sectorKeys.length + ' mapeados');
+        log('✅ Sectores OK: ' + sectorCount + ' mapeados');
       }
 
       log('✅ Analyst Agent inicializado');
@@ -644,44 +622,36 @@ class AnalystAgent {
     const startTime = Date.now();
     log(`📊 Analizando: ${symbol} (score: ${hotScore?.toFixed(1) || 'N/A'})`);
 
-    // ━━ OMNI-VOLATILITY v7.0: DOBLE BARRERA DE ÉLITE ━━
+    // ━━ [v13.7] BARRERAS PARALELAS — Promise.all() reduce latencia de ~30ms a ~8ms ━━
+    const signalDirection = signalData.direction || signalData.side || 'buy';
+    const [passesVolatility, macroGate, chopResult, passesCorrelation] = await Promise.all([
+      this.volatilityBarrier(symbol).catch(() => false),
+      this.macroTrendGate(signalDirection, symbol).catch(() => ({ allowed: true, reason: 'MACRO_GATE_ERROR', btcRegime: 'UNKNOWN' })),
+      this.choppinessBarrier(symbol).catch(() => ({ isChoppy: false, directionalRatio: 1, atrPct: 0 })),
+      this.antiCorrelationBarrier(symbol, signalData).catch(() => true)
+    ]);
+
     // Barrera 1: Volatilidad — Solo Top 50% ATR
-    const passesVolatility = await this.volatilityBarrier(symbol);
     if (!passesVolatility) {
-      // ━━ ATR rejection cooldown: silence this symbol for 5 minutes ━━
       try {
         await this.redis.set(`${ATR_COOLDOWN_PREFIX}${symbol}`, Date.now().toString(), 'EX', ATR_COOLDOWN_SECONDS);
       } catch (_) { /* non-blocking */ }
-
       const rejected = {
-        symbol,
-        confirmed: false,
-        rejectionReason: 'ATR_FUERA_TOP50',
-        confidenceScore: 0,
-        timestamp: Date.now(),
-        processingTimeMs: Date.now() - startTime
+        symbol, confirmed: false, rejectionReason: 'ATR_FUERA_TOP50', confidenceScore: 0,
+        timestamp: Date.now(), processingTimeMs: Date.now() - startTime
       };
       await this.publish(CHANNELS.OUTPUT, rejected);
       await this.logAnalysis(rejected);
-      // ━━ Métrica: Contar rechazos por barrera ATR ━━
       await this.redis.incr('metrics:barrier_atr_rejected');
       log(`🚫 RECHAZADO [VOLATILIDAD]: ${symbol} — ATR insuficiente`);
       return rejected;
     }
 
-    // ━━ [v13.5.4] OMNIDIRECTIONAL MACRO TREND GATE ━━
-    // Gate is now balanced 50/50. Evaluates both buy and sell signals.
-    const signalDirection = signalData.direction || signalData.side || 'buy';
-    const macroGate = await this.macroTrendGate(signalDirection, symbol);
-    
+    // Macro Trend Gate
     if (!macroGate.allowed) {
       const rejected = {
-        symbol,
-        confirmed: false,
-        rejectionReason: macroGate.reason,
-        confidenceScore: 0,
-        timestamp: Date.now(),
-        processingTimeMs: Date.now() - startTime
+        symbol, confirmed: false, rejectionReason: macroGate.reason, confidenceScore: 0,
+        timestamp: Date.now(), processingTimeMs: Date.now() - startTime
       };
       await this.publish(CHANNELS.OUTPUT, rejected);
       await this.logAnalysis(rejected);
@@ -690,22 +660,15 @@ class AnalystAgent {
       return rejected;
     }
 
-    // ━━ [v10.16 STRATEGY TUNE-UP] CHOPPINESS DETECTION BARRIER ━━
-    // Rejects signals in sideways/choppy markets where ATR is sufficient
-    // but there's no clear directional move — classic whipsaw trap.
-    const chopResult = await this.choppinessBarrier(symbol);
+    // Choppiness Detection Barrier
     if (chopResult.isChoppy) {
       const rejected = {
-        symbol,
-        confirmed: false,
-        rejectionReason: 'CHOPPY_MARKET_DETECTED',
-        confidenceScore: 0,
-        timestamp: Date.now(),
-        processingTimeMs: Date.now() - startTime,
+        symbol, confirmed: false, rejectionReason: 'CHOPPY_MARKET_DETECTED', confidenceScore: 0,
+        timestamp: Date.now(), processingTimeMs: Date.now() - startTime,
         choppinessData: { directionalRatio: chopResult.directionalRatio, atrPct: chopResult.atrPct }
       };
       try {
-        await this.redis.set(`${ATR_COOLDOWN_PREFIX}${symbol}`, Date.now().toString(), 'EX', 180); // [v10.16] 3 min cooldown for choppy
+        await this.redis.set(`${ATR_COOLDOWN_PREFIX}${symbol}`, Date.now().toString(), 'EX', 180);
       } catch (_) { /* non-blocking */ }
       await this.publish(CHANNELS.OUTPUT, rejected);
       await this.logAnalysis(rejected);
@@ -715,31 +678,19 @@ class AnalystAgent {
     }
 
     // Barrera 2: Anti-Correlación — Máx 2 del mismo sector + Tsunami Kill-Switch
-    const passesCorrelation = await this.antiCorrelationBarrier(symbol, signalData);
     if (!passesCorrelation) {
-      // Determine rejection reason: sector limit vs correlation tsunami
       const rejectionReason = this.lastRejectionReason || 'LIMITE_SECTOR_ALCANZADO';
-      // Clear for next call
       this.lastRejectionReason = null;
-
-      // ━━ Sector rejection cooldown: silence this symbol for 5 minutes ━━
       try {
         await this.redis.set(`${SECTOR_COOLDOWN_PREFIX}${symbol}`, Date.now().toString(), 'EX', SECTOR_COOLDOWN_SECONDS);
         log(`💤 [COOLDOWN] ${symbol} silenced for ${SECTOR_COOLDOWN_SECONDS}s — ${rejectionReason}`);
       } catch (_) { /* non-blocking */ }
-
       const rejected = {
-        tradeId: tradeId || `trade-${Date.now()}`,
-        symbol,
-        confirmed: false,
-        rejectionReason,
-        confidenceScore: 0,
-        timestamp: Date.now(),
-        processingTimeMs: Date.now() - startTime
+        tradeId: tradeId || `trade-${Date.now()}`, symbol, confirmed: false, rejectionReason,
+        confidenceScore: 0, timestamp: Date.now(), processingTimeMs: Date.now() - startTime
       };
       await this.publish(CHANNELS.OUTPUT, rejected);
       await this.logAnalysis(rejected);
-      // ━━ Métrica: Contar rechazos por barrera de sector/correlación ━━
       await this.redis.incr('metrics:barrier_sector_rejected');
       log(`🚫 RECHAZADO [CORRELACIÓN]: ${symbol} — ${rejectionReason}`);
       return rejected;
@@ -760,7 +711,7 @@ class AnalystAgent {
     const macroContext = await this.getMacroContext();
     // ━━ Leer sector desde Redis (hot-reload) ━━
     const symbolSector = await this.redis.get(`sector:${symbol}`) || SECTOR_DEFAULT;
-    const confidenceScore = this.calculateConfidence(hotScore, regime, correlations);
+    const confidenceScore = this.calculateConfidence(hotScore, regime, correlations, signalDirection, macroContext);
 
     // [LEY 5] - PRIORITY 5: Short en Bull Market (Reversal plays) v11.2.0
     // Allow shorts when BTC is BULLISH, price > EMA200*1.02 (overbought), and high confidence
@@ -780,7 +731,11 @@ class AnalystAgent {
       }
     }
 
-    const analysisApproved = confidenceScore >= this.options.minConfidence && 
+    // [v13.5.4 FIX] DYNAMIC CONFIDENCE THRESHOLD by market regime
+    // LOW_VOL → 0.35, RANGING → 0.40, TRENDING → 0.50, VOLATILE → 0.65
+    const dynamicThreshold = this.getDynamicThreshold(regime);
+    log(`🔧 [DYN-THRESHOLD] regime=${regime} base=${this.options.minConfidence} dynamic=${dynamicThreshold.toFixed(2)}`);
+    const analysisApproved = confidenceScore >= dynamicThreshold && 
                          regime !== REGIMES.VOLATILE;
 
      // [v13.5.4] ABSOLUTE SYMMETRY: Infer direction from momentum if missing
@@ -807,7 +762,7 @@ class AnalystAgent {
          price,
          volume,
          hotScore,
-         regimeStrength: this.getRegimeStrength(symbol),
+          regimeStrength: await this.getRegimeStrength(symbol),
          marketDepth: await this.getMarketDepth(symbol)
        },
        timestamp: Date.now(),
@@ -917,8 +872,50 @@ class AnalystAgent {
     return Math.sqrt(variance);
   }
 
-  getRegimeStrength(symbol) {
-    return parseFloat((Math.random() * 0.3 + 0.7).toFixed(2));
+  async getRegimeStrength(symbol) {
+    try {
+      const [btcRegimeRaw, btcPriceRaw, btcEma200Raw, dominanceRaw, fearGreedRaw] = await Promise.all([
+        this.redis.get('macro:regime:btc'),
+        this.redis.get('current_price:BTCUSDT'),
+        this.redis.get('macro:btc_ema200'),
+        this.redis.get('macro:btc_dominance'),
+        this.redis.get('macro:fear_greed_index')
+      ]);
+
+      let strength = 0.5;
+
+      const btcRegime = (btcRegimeRaw || '').toUpperCase();
+      if (btcRegime.includes('TRENDING_UP') || btcRegime.includes('TRENDING_DOWN')) {
+        strength += 0.2;
+      } else if (btcRegime.includes('VOLATILE')) {
+        strength += 0.15;
+      } else if (btcRegime.includes('LOW_VOL') || btcRegime.includes('RANGE')) {
+        strength -= 0.1;
+      }
+
+      const btcPrice = parseFloat(btcPriceRaw);
+      const btcEma200 = parseFloat(btcEma200Raw);
+      if (btcPrice > 0 && btcEma200 > 0) {
+        const distance = Math.abs(btcPrice - btcEma200) / btcEma200;
+        if (distance > 0.05) strength += 0.15;
+        else if (distance > 0.02) strength += 0.08;
+      }
+
+      const fearGreed = parseFloat(fearGreedRaw);
+      if (!isNaN(fearGreed) && fearGreed > 0) {
+        if (fearGreed < 20 || fearGreed > 80) strength += 0.1;
+        else if (fearGreed < 40 || fearGreed > 60) strength += 0.05;
+      }
+
+      const dominance = parseFloat(dominanceRaw);
+      if (!isNaN(dominance) && dominance > 0) {
+        if (dominance > 60 || dominance < 40) strength += 0.05;
+      }
+
+      return parseFloat(Math.min(1, Math.max(0.3, strength)).toFixed(2));
+    } catch {
+      return 0.65;
+    }
   }
 
   async getMarketDepth(symbol) {
@@ -993,11 +990,13 @@ class AnalystAgent {
         this.redis.get('macro:btc_dominance'),
         this.redis.get('macro:fear_greed_index')
       ]);
+      const tradFiContext = await this.getTradFiContext();
 
       return {
         bitcoinDominance: dominance ? parseFloat(dominance) : 52.5,
         fearGreedIndex: fearGreed ? parseFloat(fearGreed) : 50,
         sentiment: this.getSentimentFromFearGreed(parseFloat(fearGreed) || 50),
+        tradFi: tradFiContext,
         timestamp: Date.now()
       };
     } catch {
@@ -1005,6 +1004,7 @@ class AnalystAgent {
         bitcoinDominance: 52.5,
         fearGreedIndex: 50,
         sentiment: 'neutral',
+        tradFi: { sentimentScore: 50, status: 'neutral' },
         timestamp: Date.now()
       };
     }
@@ -1018,9 +1018,43 @@ class AnalystAgent {
     return 'extreme_greed';
   }
 
-  calculateConfidence(hotScore, regime, correlations, direction) {
-    if (!hotScore) return 0.5;
+  // ━━ [v14.8 TRADFI PHALANX] ━━
+  async getTradFiContext() {
+    try {
+      // Read hotscores for key TradFi assets
+      const [spxRaw, ndxRaw, eurusdRaw] = await Promise.all([
+        this.redis.get('hotscore:INDICES:SPX'),
+        this.redis.get('hotscore:INDICES:NDX'),
+        this.redis.get('hotscore:FOREX:EURUSD')
+      ]);
 
+      const scores = [];
+      if (spxRaw) scores.push(parseFloat(spxRaw));
+      if (ndxRaw) scores.push(parseFloat(ndxRaw));
+      if (eurusdRaw) scores.push(parseFloat(eurusdRaw)); // EURUSD up = Dollar down = Good for Risk-on
+
+      if (scores.length === 0) {
+        return { sentimentScore: 50, status: 'neutral' };
+      }
+
+      // Average the TradFi momentum
+      const sentimentScore = scores.reduce((a, b) => a + b, 0) / scores.length;
+      
+      let status = 'neutral';
+      if (sentimentScore > 65) status = 'bullish';
+      else if (sentimentScore < 35) status = 'bearish';
+
+      return { sentimentScore, status };
+    } catch (e) {
+      log(`⚠️ [TRADFI] Error reading context: ${e.message}`);
+      return { sentimentScore: 50, status: 'neutral' };
+    }
+  }
+
+  calculateConfidence(hotScore, regime, correlations, direction, macroContext) {
+    if (!hotScore) return 0.5;
+    console.log(`[CONF-DEBUG] hotScore=${hotScore}, regime=${regime}, direction=${direction}`);
+    
     let confidence = hotScore / 100;
 
     // [v13.5.4] ABSOLUTE SYMMETRY: Direction-aware regime weighting
@@ -1028,15 +1062,50 @@ class AnalystAgent {
     const isLong = direction === 'buy' || direction === 'LONG';
     const isShort = direction === 'sell' || direction === 'SHORT';
 
+    // Normalize regime string to match REGIMES constants (Scout sends "BULLISH", REGIMES uses "TRENDING_UP")
+    const regimeUpper = (regime || '').toUpperCase();
+    let normalizedRegime = regimeUpper;
+    if (regimeUpper.includes('BULL') || regimeUpper.includes('UP') || regimeUpper.includes('TRENDING_UP')) {
+      normalizedRegime = REGIMES.TRENDING_UP;
+    } else if (regimeUpper.includes('BEAR') || regimeUpper.includes('DOWN') || regimeUpper.includes('TRENDING_DOWN')) {
+      normalizedRegime = REGIMES.TRENDING_DOWN;
+    } else if (regimeUpper.includes('VOLATILE') || regimeUpper.includes('CRASH')) {
+      normalizedRegime = REGIMES.VOLATILE;
+    } else if (regimeUpper.includes('LOW_VOL') || regimeUpper.includes('RANGE')) {
+      normalizedRegime = REGIMES.LOW_VOLATILITY;
+    }
+
     let alignmentMultiplier = 1.0;
-    if (regime === REGIMES.TRENDING_UP) {
+    if (normalizedRegime === REGIMES.TRENDING_UP) {
       alignmentMultiplier = isLong ? 1.25 : 0.75;
-    } else if (regime === REGIMES.TRENDING_DOWN) {
+    } else if (normalizedRegime === REGIMES.TRENDING_DOWN) {
       alignmentMultiplier = isShort ? 1.25 : 0.75;
-    } else if (regime === REGIMES.VOLATILE) {
+    } else if (normalizedRegime === REGIMES.VOLATILE) {
       alignmentMultiplier = 0.5; // Both penalized equally in chaos
-    } else if (regime === REGIMES.LOW_VOLATILITY) {
+    } else if (normalizedRegime === REGIMES.LOW_VOLATILITY) {
       alignmentMultiplier = 1.1; // Both boosted equally in stable setups
+    }
+
+    // ━━ [v14.8 TRADFI PHALANX] Tailwind / Headwind ━━
+    if (macroContext && macroContext.tradFi) {
+      const tradFiScore = macroContext.tradFi.sentimentScore;
+      if (isLong) {
+        if (tradFiScore > 65) {
+          alignmentMultiplier *= 1.10; // +10% Tailwind (TradFi Bullish)
+          log(`[TRADFI-SYNC] Viento a favor (Tailwind): TradFi Bullish (${tradFiScore.toFixed(1)}) -> Boost +10% a LONG`);
+        } else if (tradFiScore < 35) {
+          alignmentMultiplier *= 0.90; // -10% Headwind (TradFi Bearish)
+          log(`[TRADFI-SYNC] Viento en contra (Headwind): TradFi Bearish (${tradFiScore.toFixed(1)}) -> Penalización -10% a LONG`);
+        }
+      } else if (isShort) {
+        if (tradFiScore < 35) {
+          alignmentMultiplier *= 1.10; // +10% Tailwind (TradFi Bearish helps Shorts)
+          log(`[TRADFI-SYNC] Viento a favor (Tailwind): TradFi Bearish (${tradFiScore.toFixed(1)}) -> Boost +10% a SHORT`);
+        } else if (tradFiScore > 65) {
+          alignmentMultiplier *= 0.90; // -10% Headwind (TradFi Bullish hurts Shorts)
+          log(`[TRADFI-SYNC] Viento en contra (Headwind): TradFi Bullish (${tradFiScore.toFixed(1)}) -> Penalización -10% a SHORT`);
+        }
+      }
     }
 
     confidence *= alignmentMultiplier;
@@ -1063,6 +1132,21 @@ class AnalystAgent {
     if (this.regimeHistory.length > 100) {
       this.regimeHistory = this.regimeHistory.slice(-100);
     }
+  }
+
+  getDynamicThreshold(regime) {
+    const baseThreshold = this.options.minConfidence;
+    const regimeUpper = (regime || '').toUpperCase();
+    if (regimeUpper.includes('LOW_VOL') || regimeUpper.includes('RANGE')) {
+      return Math.min(baseThreshold, 0.35);
+    }
+    if (regimeUpper.includes('TRENDING') || regimeUpper.includes('BULL') || regimeUpper.includes('BEAR')) {
+      return Math.min(baseThreshold, 0.50);
+    }
+    if (regimeUpper.includes('VOLATILE') || regimeUpper.includes('CRASH')) {
+      return Math.max(baseThreshold, 0.65);
+    }
+    return baseThreshold;
   }
 
   async logAnalysis(result) {

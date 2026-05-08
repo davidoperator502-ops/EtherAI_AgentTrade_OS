@@ -103,14 +103,33 @@ async function getSniper() {
 }
 
 async function getAudit() {
-    const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
-    const r = await redis.smembers(prefix + ':resolved_trades');
-    if (!r || !r.length) return [{ a: '---', res: 'SIN OPS', pnl: '---', st: IC.hold, win: '---' }];
+    const r = await redis.lrange('journal:live:resolved_trades', -5, -1);
+    if (!r || !r.length) return [{ a: '---', res: 'SIN OPS', pnl: '---', st: IC.hold, win: '---', age: '---' }];
+    
+    const all = await redis.lrange('journal:live:resolved_trades', 0, -1);
     let w = 0;
-    return r.slice(0, 10).map(x => {
+    all.forEach(x => { const j = JSON.parse(x); if (parseFloat(j.pnl||0) > 0) w++; });
+    const winRate = all.length ? (w * 100 / all.length).toFixed(1) + '%' : '---';
+
+    return r.reverse().map(x => {
         const j = JSON.parse(x), p = parseFloat(j.pnl)||0;
-        if (p > 0) w++;
-        return { a: (j.symbol||'---').replace('USDT',''), res: (j.reason||j.signal||'CLOSE').toUpperCase().substring(0,8), pnl: p>=0?C.gr('+$'+p.toFixed(2)):C.r('-$'+Math.abs(p).toFixed(2)), st: p>=0?IC.yes:IC.no, win: (w*100/r.length).toFixed(0)+'%' };
+        const ts = j.timestamp || j.closeTime || j.time || 0;
+        const age = agoCalc(typeof ts === 'string' ? new Date(ts).getTime() : ts);
+        const rawReason = (j.closeReason || j.reason || j.signal || j.direction || 'CLOSE').toUpperCase();
+        let resClean = rawReason.replace('EXCHANGE_', '').substring(0, 8);
+        if (resClean === 'MANUAL') resClean = 'MANUAL 🛑';
+        else if (resClean.includes('TAKE')) resClean = 'TP 🎯';
+        else if (resClean.includes('STOP')) resClean = 'SL 💥';
+        else if (resClean.includes('TRAIL')) resClean = 'TSL 🛡️';
+        
+        return { 
+            a: (j.symbol||'---').replace('USDT',''), 
+            res: resClean, 
+            pnl: p>=0?C.gr('+$'+p.toFixed(2)):C.r('-$'+Math.abs(p).toFixed(2)), 
+            st: p>=0?IC.yes:IC.no, 
+            win: winRate,
+            age: age
+        };
     });
 }
 
@@ -136,7 +155,7 @@ function fmtPrice(p, dec) {
 
 async function getActivePositions() {
     try {
-        const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+        const prefix = 'executor:live';
 
         // ═══ STEP 1: Build enrichment map from current mode's order:* ═══
         const orderKeys = await redis.keys(prefix + ':order:*').catch(() => []) || [];
@@ -170,6 +189,7 @@ async function getActivePositions() {
                 const order = orderById[tradeId] || null;
 
                 // Extract fields with surgical parseFloat (handles string numbers like "98.790120")
+                const exchange = order?.exchange || 'bybit';
                 const entryPrice = parseFloat(order?.entryPrice || order?.rawEntryPrice || stub.entryPrice || 0);
                 const sl = parseFloat(order?.stopLoss || stub.stopLoss || 0);
                 const tp = parseFloat(order?.takeProfit || stub.takeProfit || 0);
@@ -221,8 +241,9 @@ async function getActivePositions() {
                 const sideStr = isLong ? (GRN + '▲ LONG' + R) : (RED + '▼ SHORT' + R);
 
                 // Mode badge + ID
-                const modeTag = EXECUTOR_MODE === 'LIVE' ? C.gr('L') : C.y('P');
+                const modeTag = C.gr('L');
                 const idShort = tradeId ? tradeId.substring(0, 8) : '---';
+                const exchTag = exchange === 'hyperliquid' ? C.m('HL') : 'BYBIT';
 
                 positions.push({
                     label: C.b(symbolShort) + C.gy('/') + modeTag,
@@ -232,7 +253,8 @@ async function getActivePositions() {
                     tpsl: tpStr + C.gy(' / ') + slStr,
                     pnl: pnlStr,
                     _pnlVal: pnlPct,
-                    _symbol: symbolShort
+                    _symbol: symbolShort,
+                    exchange: exchTag
                 });
             } catch {
                 // Skip invalid trade silently
@@ -616,54 +638,57 @@ async function getOracleML() {
 }
 
 async function getScore() {
-    const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
     const s = {'Bullish FVG':{t:0,w:0,p:0}, 'Bearish FVG':{t:0,w:0,p:0}, 'Bullish OB':{t:0,w:0,p:0}, 'Bearish OB':{t:0,w:0,p:0}, 'Other':{t:0,w:0,p:0}};
-    const r = await redis.smembers(prefix + ':resolved_trades');
-    if(r?.length) r.forEach(x=>{ const j=JSON.parse(x), rs=(j.reason||j.signal||'').toUpperCase(); let k='Other'; if(rs.includes('FVG'))k=rs.includes('BEAR')?'Bearish FVG':'Bullish FVG'; else if(rs.includes('OB')||rs.includes('ORDER'))k=rs.includes('BEAR')?'Bearish OB':'Bullish OB'; if(s[k]){s[k].t++;const p=parseFloat(j.pnl)||0;s[k].p+=p;if(p>0)s[k].w++;} });
+    const r = await redis.lrange('journal:live:resolved_trades', 0, -1);
+    if(r?.length) r.forEach(x=>{ const j=JSON.parse(x), rs=(j.entryReason||j.reason||j.signal||'').toUpperCase(); let k='Other'; if(rs.includes('FVG'))k=rs.includes('BEAR')?'Bearish FVG':'Bullish FVG'; else if(rs.includes('OB')||rs.includes('ORDER'))k=rs.includes('BEAR')?'Bearish OB':'Bullish OB'; if(s[k]){s[k].t++;const p=parseFloat(j.pnl)||0;s[k].p+=p;if(p>0)s[k].w++;} });
     return Object.entries(s).map(([n,d])=>({strat:n,trd:String(d.t),wr:d.t?Math.round(d.w/d.t*100)+'%':'0%',pnl:d.p>=0?C.gr('+$'+d.p.toFixed(2)):C.r('-$'+Math.abs(d.p).toFixed(2))}));
 }
 
 async function getStats() {
     try {
-        const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+        const prefix = 'executor:live';
         const cap = JSON.parse(await redis.get('capital:allocation')||'{}');
         const open = await redis.scard(prefix + ':open_trades');
-        const res = await redis.smembers(prefix + ':resolved_trades');
+        const res = await redis.lrange('journal:live:resolved_trades', 0, -1);
         let pnl = 0; if(res) res.forEach(x=>{try{pnl+=parseFloat(JSON.parse(x).pnl||0);}catch{}});
         const maxTradesLive = parseInt(await redis.get('max_concurrent_trades:live') || '4', 10);
-        const maxTradesPaper = parseInt(await redis.get('max_concurrent_trades:paper') || '4', 10);
-        const maxTrades = EXECUTOR_MODE === 'LIVE' ? maxTradesLive : maxTradesPaper;
-        return { open: open, maxP: maxTrades, resolved: res?.length||0, pnl, doc: cap.doctrine||'N/A', maxLive: maxTradesLive, maxPaper: maxTradesPaper };
+        const maxTrades = maxTradesLive;
+        return { open: open, maxP: maxTrades, resolved: res?.length||0, pnl, doc: cap.doctrine||'N/A', maxLive: maxTradesLive };
     } catch { return {open:0,maxP:4,resolved:0,pnl:0,doc:'N/A',maxLive:4,maxPaper:4}; }
 }
 
-async function getOmegaStatus() {
+async function getCognitiveAndMacro() {
     try {
-        const [oracleEnabled, oracleVetoCount, humanFbEnabled, watchdogHb, levFloor, maxLev, kellyFrac, tsunamiBlocked, watchdogEnabled] = await Promise.all([
-            redis.get('oracle:groq:enabled').catch(() => null),
-            redis.get('metrics:oracle_veto_count').catch(() => null),
-            redis.get('human_feedback:enabled').catch(() => null),
-            redis.get('watchdog:heartbeat').catch(() => null),
-            redis.get('force_leverage_minimum').catch(() => null),
-            redis.get('max_leverage').catch(() => null),
-            redis.get('kelly_fraction').catch(() => null),
-            redis.get('metrics:correlation_tsunami_blocked').catch(() => null),
-            redis.get('watchdog:enabled').catch(() => null),
-        ]);
-        const watchdogAlive = watchdogHb ? (Date.now() - parseInt(watchdogHb, 10)) < 60000 : false;
+        const pipeline = redis.pipeline();
+        pipeline.get('selflearning:confidence_threshold');
+        pipeline.get('selflearning:win_rate');
+        pipeline.get('hotscore:INDICES:SPX');
+        pipeline.get('hotscore:INDICES:NDX');
+        pipeline.get('hotscore:FOREX:EURUSD');
+        pipeline.get('watchdog:heartbeat');
+        pipeline.get('watchdog:enabled');
+        const res = await pipeline.exec();
+        
+        const cThresh = parseFloat(res[0][1]) || 0;
+        const confThreshDisp = cThresh > 1 ? cThresh.toFixed(0) : (cThresh * 100).toFixed(0);
+        
+        const wRate = parseFloat(res[1][1]) || 0;
+        const winRateDisp = wRate > 1 ? wRate.toFixed(1) : (wRate * 100).toFixed(1);
+        
+        const wdHb = res[5][1];
+        const watchdogAlive = wdHb ? (Date.now() - parseInt(wdHb, 10)) < 60000 : false;
+        
         return {
-            oracleEnabled: oracleEnabled === 'true' || oracleEnabled === null,
-            oracleVetoCount: parseInt(oracleVetoCount || '0', 10),
-            humanFbEnabled: humanFbEnabled === 'true',
+            confThresh: confThreshDisp,
+            winRate: winRateDisp,
+            spx: parseFloat(res[2][1] || 50).toFixed(1),
+            ndx: parseFloat(res[3][1] || 50).toFixed(1),
+            eurusd: parseFloat(res[4][1] || 50).toFixed(1),
             watchdogAlive,
-            levFloor: parseInt(levFloor || '3', 10),
-            maxLev: parseInt(maxLev || '10', 10),
-            kellyFrac: parseFloat(kellyFrac || '0.5'),
-            tsunamiBlocked: parseInt(tsunamiBlocked || '0', 10),
-            watchdogEnabled: watchdogEnabled !== 'false',
+            watchdogEnabled: res[6][1] !== 'false'
         };
     } catch {
-        return { oracleEnabled: true, oracleVetoCount: 0, humanFbEnabled: false, watchdogAlive: false, levFloor: 3, maxLev: 10, kellyFrac: 0.5, tsunamiBlocked: 0, watchdogEnabled: true };
+        return { confThresh: 50, winRate: 50, spx: 50, ndx: 50, eurusd: 50, watchdogAlive: false, watchdogEnabled: true };
     }
 }
 
@@ -671,7 +696,7 @@ async function getOmegaStatus() {
 async function render() {
     process.stdout.write('\x1Bc\x1b[0;0H');
     const ts = new Date().toISOString().replace('T',' ').split('.')[0];
-    const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
+    const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'LIVE').trim().toUpperCase();
     const mod = await redis.get('mode:current') || EXECUTOR_MODE;
     const st = await getStats();
     const pnlC = st.pnl >= 0 ? C.gr : C.r;
@@ -682,9 +707,9 @@ async function render() {
     const bersStatus = bersActive === 'true' ? C.gr('ON ') : C.r('OFF');
     const bersStatusStr = bersActive === 'true' ? 'ON' : 'OFF';
 
-    const modeIndicator = EXECUTOR_MODE === 'LIVE' ? (C.r('🔴 LIVE-FIRE')) : (C.gy('○ ') + EXECUTOR_MODE);
+    const modeIndicator = C.r('🔴 LIVE-FIRE');
     
-    console.log(C.b(C.c('  ETHERAI OMEGA v13.4 COMBAT HUD | ' + ts + ' | ' + modeIndicator)));
+    console.log(C.b(C.c('  ETHERAI OMEGA v15.0 TRUE-SIGHT HUD | ' + ts + ' | ' + modeIndicator)));
     console.log(DIM + '─'.repeat(80) + R);
     
     // SNIPER
@@ -705,7 +730,7 @@ async function render() {
             style: { head: [], border: [GRY], padding: 1 },
             colWidths: [10, 10, 16, 16, 16, 18, 14, 8]
         });
-        const pendingCount = pending[0].symbol && pending[0].symbol.toString().includes('SIN ESPERAS') ? 0 : pending.length;
+        const pendingCount = pending[0].side && pending[0].side.toString().includes('SIN ESPERAS') ? 0 : pending.length;
         pending.slice(0, 10).forEach(x => tWaiting.push([x.symbol, x.side, x.entry, x.target, x.stopLoss, x.qty, x.distance, x.age]));
         console.log('\n' + C.b(C.y('  ⏳ SALA DE ESPERA TÁCTICA (PENDING ENTRIES)')) + C.w(' | ' + pendingCount + ' francotiradores preparados'));
         console.log(tWaiting.toString());
@@ -716,9 +741,9 @@ async function render() {
     // AUDIT
     try {
         const au = await getAudit();
-        const t2 = new Table({ head: [B+'ACTIVO',B+'RESULT',B+'PNL',B+'STATUS',B+'WIN%'], chars: BOX, style:{head:[],border:[GRY],padding:1} });
-        au.slice(0, 5).forEach(x=>t2.push([x.a,x.res,x.pnl,x.st,x.win]));
-        console.log('\n' + C.b(C.c('  ⚖️ AUDITORÍA (RESOLVED)')) + C.w(' | ' + (au[0].a==='---'?'0':au.length) + ' trades'));
+        const t2 = new Table({ head: [B+'ACTIVO',B+'RESULT',B+'PNL',B+'STATUS',B+'WIN%',B+'AGE'], chars: BOX, style:{head:[],border:[GRY],padding:1} });
+        au.forEach(x=>t2.push([x.a,x.res,x.pnl,x.st,x.win,x.age]));
+        console.log('\n' + C.b(C.c('  ⚖️ AUDITORÍA (RESOLVED TRADES REALES)')) + C.w(' | Últimos 5'));
         console.log(t2.toString());
     } catch {}
     
@@ -726,13 +751,13 @@ async function render() {
     try {
         const pos = await getActivePositions();
         const tActive = new Table({
-            head: [B+'ACTIVO/ID', B+'LADO', B+'ENTRADA (PRECIO - HORA - EDAD)', B+'ACTUAL', B+'TP / SL', B+'PNL %'],
+            head: [B+'ACTIVO/ID', B+'LADO', B+'ENTRADA (PRECIO - HORA - EDAD)', B+'ACTUAL', B+'TP / SL', B+'PNL %', B+'EXCH'],
             chars: BOX,
             style: { head: [], border: [GRY], padding: 1 },
-            colWidths: [16, 12, 36, 14, 26, 12]
+            colWidths: [16, 12, 36, 14, 26, 12, 8]
         });
         const posCount = pos[0].label && pos[0].side && pos[0].side.toString().includes('ESPERANDO') ? 0 : pos.length;
-        pos.slice(0, 5).forEach(x => tActive.push([x.label, x.side, x.entry, x.current, x.tpsl, x.pnl]));
+        pos.slice(0, 5).forEach(x => tActive.push([x.label, x.side, x.entry, x.current, x.tpsl, x.pnl, x.exchange || C.gy('---')]));
         console.log('\n' + C.b(C.y('  ⚔️ POSICIONES ACTIVAS (EN COMBATE)')) + C.w(' | ' + posCount + ' vivas') + C.gy('  [COL/EST]'));
         console.log(tActive.toString());
     } catch {
@@ -785,46 +810,34 @@ async function render() {
         console.log(t4.toString());
     } catch {}
     
-    // ═══ v13.4 OMEGA SHIELD + ORACLE + NEURAL FEEDBACK ═══
+    // ═══ v15.0 COGNITIVE & TRADFI MACRO SENSORS ═══
     try {
-        const omega = await getOmegaStatus();
-        const wdStatus = omega.watchdogAlive ? C.gr('🟢 ALIVE') : C.r('🔴 OFFLINE');
-        const oracleStatus = omega.oracleEnabled ? C.gr('🧠 ACTIVE') : C.y('⏸ STANDBY');
-        const fbStatus = omega.humanFbEnabled ? C.gr('✅ ON') : C.gy('⏸ OFF');
-        const wdShield = omega.watchdogEnabled ? C.gr('🛡️ ARMED') : C.y('⚠️ DISARMED');
+        const cog = await getCognitiveAndMacro();
+        const wdStatus = cog.watchdogAlive ? C.gr('🟢 ALIVE') : C.r('🔴 OFFLINE');
+        const wdShield = cog.watchdogEnabled ? C.gr('🛡️ ARMED') : C.y('⚠️ DISARMED');
 
-        // Shield section
-        console.log('\n' + B + C.m('  🛡️ OMEGA SHIELD | WATCHDOG DOCTRINE'));
-        const tShield = new Table({ head: [B+'PARAM', B+'VALUE'], chars: BOX, style:{head:[],border:[GRY],padding:1} });
-        tShield.push(
-            [C.c('Watchdog'), wdStatus + C.gy(' | ') + wdShield],
-            [C.c('Max Trades'), C.w(st.maxLive + ' LIVE / ' + st.maxPaper + ' PAPER') + C.gy(' | ') + C.w(st.open + '/' + st.maxP + ' active')],
-            [C.c('Lev Floor'), C.w('x' + omega.levFloor) + C.gy(' → x' + omega.maxLev + ' ceiling')],
-            [C.c('Kelly Fraction'), C.w(omega.kellyFrac.toFixed(2))],
-            [C.c('Tsunami Blocks'), C.y(String(omega.tsunamiBlocked))]
+        console.log('\n' + B + C.m('  🧠 ESTADO COGNITIVO L1 | 🌍 TRADFI MACRO SENSORS'));
+        const tCog = new Table({ head: [B+'MÉTRICA', B+'VALOR', B+'DESCRIPCIÓN'], chars: BOX, style:{head:[],border:[GRY],padding:1} });
+        tCog.push(
+            [C.c('Confidence Threshold'), C.y(cog.confThresh + '%'), C.gy('Exigencia mínima de la Red Neuronal')],
+            [C.c('Win Rate Estimado'), C.gr(cog.winRate + '%'), C.gy('Aprendizaje Q-Table actual')],
+            [C.c('SPX (S&P 500)'), cog.spx > 50 ? C.gr(cog.spx) : C.r(cog.spx), C.gy('Pulso de Wall Street')],
+            [C.c('NDX (Nasdaq)'), cog.ndx > 50 ? C.gr(cog.ndx) : C.r(cog.ndx), C.gy('Tecnológicas')],
+            [C.c('EUR/USD'), cog.eurusd > 50 ? C.gr(cog.eurusd) : C.r(cog.eurusd), C.gy('Liquidez Dólar')],
+            [C.c('Watchdog Shield'), wdStatus + C.gy(' | ') + wdShield, C.gy('Doctrina v15.0 Enforced')]
         );
-        console.log(tShield.toString());
-
-        // Oracle + Neural section
-        const tOmega = new Table({ head: [B+'MODULE', B+'STATUS', B+'METRIC'], chars: BOX, style:{head:[],border:[GRY],padding:1} });
-        tOmega.push(
-            [C.c('👁️ Groq Oracle'), oracleStatus, C.w('Vetos: ') + C.r(String(omega.oracleVetoCount))],
-            [C.c('🧬 Human Feedback'), fbStatus, C.gy('Q-Table rewards active')],
-            [C.c('🛡️ Watchdog'), wdShield, C.gy('Doctrina v13.4 enforced')]
-        );
-        console.log('\n' + B + C.c('  👁️ ORÁCULO GROQ & HUMAN FEEDBACK LOOP'));
-        console.log(tOmega.toString());
+        console.log(tCog.toString());
     } catch {}
     
     // FOOTER
     console.log('\n' + DIM + '─'.repeat(80) + R);
-    console.log(C.gy('  Refresco: 3s | Redis: 127.0.0.1:6379 | CPU: ') + C.g(os.loadavg()[0].toFixed(1)) + C.gy(' | Engine: wf-classic-hud.cjs OMEGA v13.4 | Status: ') + C.gr('ONLINE'));
+    console.log(C.gy('  Refresco: 3s | Redis: 127.0.0.1:6379 | CPU: ') + C.g(os.loadavg()[0].toFixed(1)) + C.gy(' | Engine: wf-classic-hud.cjs OMEGA v15.0 | Status: ') + C.gr('ONLINE'));
     console.log(DIM + '─'.repeat(80) + R);
-    console.log(C.gy('  BERS: ') + bersStatus + C.gy(' | Doctrine: ') + C.c(st.doc) + C.gy(' | Trades: ') + C.c(st.open) + '/' + C.c(st.maxP) + C.gy(' (LIVE max:') + C.c(st.maxLive) + C.gy(' PAPER max:') + C.c(st.maxPaper) + C.gy(') | Resolved: ') + C.c(st.resolved) + C.gy(' | PnL: ') + pnlC((st.pnl>=0?'+':'') + st.pnl.toFixed(2)));
+    console.log(C.gy('  BERS: ') + bersStatus + C.gy(' | Doctrine: ') + C.c(st.doc) + C.gy(' | Trades: ') + C.c(st.open) + '/' + C.c(st.maxP) + C.gy(' (max:') + C.c(st.maxLive) + C.gy(') | Resolved: ') + C.c(st.resolved) + C.gy(' | PnL: ') + pnlC((st.pnl>=0?'+':'') + st.pnl.toFixed(2)));
     console.log(DIM + '─'.repeat(80) + R);
 }
 
-console.log(C.c('[WF-COMBAT-HUD] v13.4 OMEGA - Sentido Araña + Watchdog Shield + Human Feedback - Iniciando...'));
+console.log(C.c('[WF-COMBAT-HUD] v15.0 OMEGA TRUE-SIGHT - Iniciando sensores...'));
 setInterval(render, 3000);
 render();
 process.on('SIGINT', () => { console.log(C.gy('\n[WF] Apagando...')); process.exit(0); });

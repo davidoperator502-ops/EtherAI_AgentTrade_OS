@@ -38,14 +38,13 @@ function getRedis() {
   return redisShared;
 }
 
-// ━━ FEE TIERS — Sincronizado con smartFees.js y env vars ━━
-// [LEY 5] Bybit real rates, never hardcoded assumptions
-const FEE_TAKER_DEFAULT = parseFloat(process.env.TRADE_FEE_TAKER) || 0.00055; // 0.055%
-const FEE_MAKER_DEFAULT = parseFloat(process.env.TRADE_FEE_MAKER) || 0.0002;   // 0.02%
+// [LEY 5] Hyperliquid L1 real rates as defaults
+const FEE_TAKER_DEFAULT = parseFloat(process.env.TRADE_FEE_TAKER) || 0.00035; // 0.035% (Hyperliquid)
+const FEE_MAKER_DEFAULT = parseFloat(process.env.TRADE_FEE_MAKER) || 0.00010;   // 0.010% (Hyperliquid)
 
 // ━━ CONFIGURABLE PARAMETERS ━━
 const FEE_INTELLIGENCE_CONFIG = {
-  FEE_VIABILITY_MIN_MULTIPLIER: 3.0,    // Default: projected profit must cover 3x fees
+  FEE_VIABILITY_MIN_MULTIPLIER: 1.5,    // Scalping Mode: projected profit must cover 1.5x fees
   FEE_TRAP_BLACKLIST_TTL_HOURS: 72,     // Blacklist duration for fee-trap symbols
   MAKER_LIMIT_TIMEOUT_MS: 5000,         // Wait 5s for limit fill before market fallback
   MAKER_ATR_SPREAD_THRESHOLD: 0.003,    // If spread/ATR > 0.3%, skip maker (too wide)
@@ -92,9 +91,15 @@ export async function checkFeeViability({ symbol, positionSizeUSD, leverage, atr
     }
   } catch (_) { /* Use default */ }
 
-  // 1c. Calcular fee round-trip (taker worst case)
-  const feeTaker = parseFloat(process.env.TRADE_FEE_TAKER) || FEE_TAKER_DEFAULT;
-  const feeRoundTrip = positionSizeUSD * leverage * feeTaker * 2;
+  // 1c. Determinar taker fee: Hyperliquid (0.035%) si el símbolo está soportado, Bybit (0.055%) default
+  let effectiveFeeTaker = parseFloat(process.env.TRADE_FEE_TAKER) || FEE_TAKER_DEFAULT;
+  try {
+    const hlSupported = await r.sismember('hyperliquid:symbols', symbol);
+    if (hlSupported) {
+      effectiveFeeTaker = parseFloat(process.env.HYPERLIQUID_TAKER_FEE) || 0.00035;
+    }
+  } catch (_) { /* non-blocking */ }
+  const feeRoundTrip = positionSizeUSD * leverage * effectiveFeeTaker * 2;
 
   // 1d. Calcular projected profit usando ATR-based TP
   // TP = entry + (ATR × tp_multiplier × hotScore/100) — misma fórmula que RiskManager
@@ -274,11 +279,11 @@ export function calculateAdaptiveFeeMultiplier(tradeHistory) {
   let newMultiplier = FEE_INTELLIGENCE_CONFIG.FEE_VIABILITY_MIN_MULTIPLIER;
 
   if (trapRatio > 0.3) {
-    newMultiplier = 4.0; // Más estricto
+    newMultiplier = 2.5; // Más estricto (antes 4.0)
   } else if (trapRatio > 0.15) {
-    newMultiplier = 3.5;
+    newMultiplier = 2.0; // Intermedio
   } else if (trapRatio < 0.05 && totalProfit > totalFees * 5) {
-    newMultiplier = 2.5; // Más permisivo (rara vez hay fee-traps y profits son altos)
+    newMultiplier = 1.2; // Más permisivo (antes 2.5)
   }
 
   return newMultiplier;

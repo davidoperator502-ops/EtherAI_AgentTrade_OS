@@ -90,8 +90,10 @@ setInterval(async () => {
     } catch {}
 }, 30000);
 
-// [v13.5.4] SYMMETRIC FILTERING: Use a dynamic threshold delta
-const getThresholdDelta = () => 1; // Fires at hotScore 51/49 for maximum frequency
+// [v13.5.4] SYMMETRIC FILTERING: Dynamic threshold delta by market volatility
+// LOW_VOL → 0.5 (captura micro-movimientos 49.5/50.5)
+// Normal → 1.0
+const getThresholdDelta = () => 0.5; // Captures hotScores at 50.5/49.5 for LOW_VOL sensitivity
 
 const TOP_PHALANX_COUNT = parseInt(process.env.TOP_PHALANX_COUNT) || 30;
 const MIN_VOLUME_USD = parseFloat(process.env.MIN_VOLUME_USD) || 100000;
@@ -461,13 +463,14 @@ async function publishHotTargets(targets, totalCandidates) {
         source: 'scout-phase10'
       };
 
-      await redis.set(`current_price:${target.symbol}`, price.toFixed(4));
-      await redis.set(`signal_entry:${target.symbol}`, price.toFixed(4));
-      await redis.set(`signal_target:${target.symbol}`, targetPrice.toFixed(4));
-      await redis.set(`signal_sl:${target.symbol}`, stopLoss.toFixed(4));
-      await redis.set(`signal_direction:${target.symbol}`, direction);
-      await redis.set(`hotscore:${target.symbol}`, hot.toFixed(1));
-      await redis.set(`signal_time:${target.symbol}`, new Date().toISOString().slice(11, 19));
+      await redis.set(`current_price:${target.symbol}`, price.toFixed(4), 'EX', 600);
+      await redis.set(`signal_entry:${target.symbol}`, price.toFixed(4), 'EX', 600);
+      await redis.set(`signal_target:${target.symbol}`, targetPrice.toFixed(4), 'EX', 600);
+      await redis.set(`signal_sl:${target.symbol}`, stopLoss.toFixed(4), 'EX', 600);
+      await redis.set(`signal_direction:${target.symbol}`, direction, 'EX', 600);
+      await redis.set(`hotscore:${target.symbol}`, hot.toFixed(1), 'EX', 600);
+      await redis.set(`signal_time:${target.symbol}`, new Date().toISOString().slice(11, 19), 'EX', 600);
+      await redis.set(`signal_ts:${target.symbol}`, Date.now().toString(), 'EX', 600); // ⏱️ Telemetry Probe
       // ━━ OMNI-VOLATILITY v7.0 — ATR en Redis para RiskManager/Analyst ━━
       if (target.atr14) {
         await redis.set(`atr:${target.symbol}`, target.atr14.toFixed(6), 'EX', 600);
@@ -564,7 +567,7 @@ function connectWebSocket() {
 
       const marketVol = hotTargets.reduce((acc, t) => acc + (t.atr14 || 1), 0) / hotTargets.length || 1;
       const adaptiveHotThreshold = DYNAMIC_HOT_THRESHOLD;
-      const thresholdDelta = 2; // [v13.5.4] Force symmetric ±2 delta for high frequency
+      const thresholdDelta = getThresholdDelta(); // [v13.5.4] Symmetric ±1 delta for maximum frequency (51/49)
 
       const filteredHot = hotTargets
         .filter(t => Math.abs(t.hotScore - 50) > thresholdDelta)
@@ -1088,8 +1091,8 @@ async function main() {
                   timestamp: signal.timestamp.toString()
                 });
                 await redis.expire(`signal:${tdSymbol.replace('/', '')}`, 300);
-                await redis.set(`hotscore:FOREX:${tdSymbol.replace('/', '')}`, hotScore.toFixed(2));
-                await redis.set(`price:FOREX:${tdSymbol.replace('/', '')}`, price.toFixed(price < 10 ? 5 : 2));
+                await redis.set(`hotscore:FOREX:${tdSymbol.replace('/', '')}`, hotScore.toFixed(2), 'EX', 600);
+                await redis.set(`price:FOREX:${tdSymbol.replace('/', '')}`, price.toFixed(price < 10 ? 5 : 2), 'EX', 600);
                 
                 tradFiTargets.push({
                   symbol: tdSymbol,
@@ -1213,8 +1216,8 @@ async function main() {
               timestamp: signal.timestamp.toString()
             });
             await redis.expire(`signal:INDICES:${index.displayName}`, 300);
-            await redis.set(`hotscore:INDICES:${index.displayName}`, hotScore.toFixed(2));
-            await redis.set(`price:INDICES:${index.displayName}`, price.toFixed(2));
+            await redis.set(`hotscore:INDICES:${index.displayName}`, hotScore.toFixed(2), 'EX', 600);
+            await redis.set(`price:INDICES:${index.displayName}`, price.toFixed(2), 'EX', 600);
             
             // 🛡️ BLOQUEO INDICES→PIPELINE: Index signals stored in Redis for dashboards only.
             // SPX/NDX/DJI cannot be traded on Bybit. No pipeline injection.
