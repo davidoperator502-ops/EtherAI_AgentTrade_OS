@@ -2,6 +2,7 @@ const Redis = require('ioredis');
 const Binance = require('binance-api-node').default;
 
 const redis = new Redis();
+const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
 const binance = Binance({
   apiKey: process.env.BINANCE_API_KEY,
   apiSecret: process.env.BINANCE_API_SECRET
@@ -10,7 +11,7 @@ const binance = Binance({
 async function secureGains() {
   console.log('🔒 INICIANDO RESCATE DE GANANCIAS (50%)...');
   
-  const openTrades = await redis.smembers('executor:live:open_trades');
+  const openTrades = await redis.smembers(`executor:${MODE_PREFIX}:open_trades`);
   const btcTrades = openTrades.filter(t => {
     const trade = JSON.parse(t);
     return trade.symbol === 'BTCUSDT';
@@ -20,7 +21,7 @@ async function secureGains() {
   
   for (let tradeStr of btcTrades) {
     const trade = JSON.parse(tradeStr);
-    const orderKey = 'executor:live:order:' + trade.tradeId;
+    const orderKey = `executor:${MODE_PREFIX}:order:` + trade.tradeId;
     const orderData = await redis.get(orderKey);
     
     if (orderData) {

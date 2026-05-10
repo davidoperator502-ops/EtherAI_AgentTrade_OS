@@ -46,7 +46,8 @@ async function operate() {
     // 2. LIMPIEZA DE REDIS (TESTSYM y BTC)
     console.log('🧹 Iniciando limpieza profunda de Redis...');
     const tradeIds = ['live-1777003932235-1nx9zo', 'live-1777003657224-ib5dxf', 'TESTSYM'];
-    const sets = ['executor:live:open_trades', 'executor:paper:open_trades'];
+    const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+    const sets = [`executor:${MODE_PREFIX}:open_trades`];
 
     for (const set of sets) {
       const members = await redis.smembers(set);

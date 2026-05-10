@@ -16,14 +16,18 @@ const INSTITUTIONAL_PARAMS = {
 const redis = new Redis({
   host: REDIS_HOST,
   port: REDIS_PORT,
-  lazyConnect: true
+  lazyConnect: true,
+  retryStrategy: times => Math.min(times * 100, 3000)
 });
+redis.on('error', err => console.error('[INST_CAPITAL] Redis error:', err.message));
 
 const redisSub = new Redis({
   host: REDIS_HOST,
   port: REDIS_PORT,
-  lazyConnect: true
+  lazyConnect: true,
+  retryStrategy: times => Math.min(times * 100, 3000)
 });
+redisSub.on('error', err => console.error('[INST_CAPITAL] RedisSub error:', err.message));
 
 const portfolioState = {
   totalValue: INSTITUTIONAL_PARAMS.initialCapital,
@@ -164,18 +168,24 @@ async function subscribe() {
 
 async function heartbeat() {
   setInterval(async () => {
-    const status = {
-      totalValue: portfolioState.totalValue,
-      cash: portfolioState.cash,
-      positions: portfolioState.positions.size,
-      trades: portfolioState.trades.length,
-      drawdown: (await calculateDrawdown() * 100).toFixed(2),
-      sharpe: (await calculateSharpe()).toFixed(2),
-      timestamp: Date.now()
-    };
-    
-    await redis.set('institutional:heartbeat', JSON.stringify(status));
-  }, 60000);
+    try {
+      // [MISIÓN 1] Plain timestamp for Watchdog/Audit compatibility
+      await redis.set('institutional:heartbeat', String(Date.now()), 'EX', 120);
+      // Detailed JSON status for telemetry
+      const status = {
+        totalValue: portfolioState.totalValue,
+        cash: portfolioState.cash,
+        positions: portfolioState.positions.size,
+        trades: portfolioState.trades.length,
+        drawdown: (await calculateDrawdown() * 100).toFixed(2),
+        sharpe: (await calculateSharpe()).toFixed(2),
+        timestamp: Date.now()
+      };
+      await redis.set('institutional:heartbeat:json', JSON.stringify(status));
+    } catch (err) {
+      console.error('[INST_CAPITAL] Heartbeat error:', err.message);
+    }
+  }, 30000);
 }
 
 async function autoRebalance() {
@@ -196,6 +206,10 @@ async function main() {
   console.log(`[INST_CAPITAL]    Capital inicial: $${INSTITUTIONAL_PARAMS.initialCapital}`);
   console.log(`[INST_CAPITAL]    Rebalance automático: cada ${INSTITUTIONAL_PARAMS.autoRebalanceInterval/1000}s`);
 }
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[INST_CAPITAL] ⚠️ Unhandled Rejection:', reason);
+});
 
 process.on('SIGINT', async () => {
   console.log('[INST_CAPITAL] 🛑 Cerrando...');

@@ -21,18 +21,17 @@ module.exports = {
         PORT: 3001,
         SUPABASE_URL: 'https://agagjyeedkacydgyctwf.supabase.co',
         SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFnYWdqeWVlZGthY3lkZ3ljdHdmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3OTc0OTEsImV4cCI6MjA5MDM3MzQ5MX0.rYWau0S7UmGf3KOyuo1wiA684yyBc4PAVKE4oaJW73Y',
-        // ═══ DOCTRINA MAESTRA — v11.6.2 FRANCOTIRADOR (100 USD / 10x max / 4 trades / 75% conf) ═══
-        POSITION_SIZE_USD: 100,
+        // ═══ DOCTRINA MAESTRA — v15.4 DUAL-STRIKE (150 USD / 10x max / 4 trades / 45% conf) ═══
+        POSITION_SIZE_USD: 150,
         MAX_CONCURRENT_TRADES: 4,
-        PAPER_MAX_CONCURRENT_TRADES: 4,
         LIVE_MAX_CONCURRENT_TRADES: 4,
         MAX_LEVERAGE: 10,
         LIVE_MAX_LEVERAGE: 10,
-        PAPER_MAX_LEVERAGE: 10,
+
         KELLY_FRACTION: 0.5,
         STOP_LOSS_PCT: 0.015,
         TAKE_PROFIT_PCT: 0.035,
-        CONFIDENCE_THRESHOLD: 68,
+        CONFIDENCE_THRESHOLD: 45,
         ATR_MIN_VOLATILITY_PCT: 0.3,
         CORRELATION_PEER_LIMIT: 2,
         CORRELATION_TSUNAMI_THRESHOLD: 0.65,
@@ -44,7 +43,6 @@ module.exports = {
         TRADE_SLIPPAGE: 0.0005,
         RISK_PER_TRADE: 0.02,
         VAULT_CAPITAL: 438.00,
-        PAPER_MIN_POSITION_SIZE: 50.00,
         LIVE_MIN_POSITION_SIZE: 50.00,
         LIVE_TRADING: 'true',
         LIVE_TRADING_ENABLED: 'true'
@@ -68,7 +66,7 @@ module.exports = {
         NODE_ENV: 'production',
         REST_POLL_INTERVAL: '60000',
         WS_POLL_INTERVAL: '30000',
-        SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,POLUSDT,ARBUSDT,OPUSDT,INJUSDT,RENDERUSDT,NEARUSDT,ATOMUSDT,SUIUSDT,APTUSDT,PEPEUSDT,WIFUSDT',
+        SYMBOLS_CRYPTO: 'BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,ADAUSDT,DOGEUSDT,AVAXUSDT,LINKUSDT,DOTUSDT,POLUSDT,ARBUSDT,OPUSDT,INJUSDT,RENDERUSDT,NEARUSDT,ATOMUSDT,SUIUSDT,APTUSDT,PEPEUSDT,WIFUSDT,SHIBUSDT,BONKUSDT,FLOKIUSDT,FETUSDT,AKTUSDT,TAOUSDT,WLDUSDT,ARUSDT,SEIUSDT,TIAUSDT,GALAUSDT,DYDXUSDT,JUPUSDT',
         MAX_LEVERAGE: 10,
         RISK_PER_TRADE: 0.02,
         VAULT_CAPITAL: 438.00,
@@ -88,54 +86,6 @@ module.exports = {
       exp_backoff_restart_delay: 1000,
       env: { NODE_ENV: 'production', MAX_CONCURRENT_TRADES: 8, RISK_PER_TRADE: 0.02, VAULT_CAPITAL: 438.00, STRICT_SHORT_ONLY: process.env.STRICT_SHORT_ONLY || 'false' }
     },
-    // ═══════════════════════════════════════════════════════════════════
-// SIMETRÍA TOTAL v10.0 — GEMELOS IDÉNTICOS (PAPER = LIVE Clone)
-// Ambos ejecutores usan exactamente la misma doctrina de riesgo.
-// $50 USD por trade | 8 trades max | 10x leverage max (dynamic) | $438 capital | 70% SHORT bias | 0.055% taker fee
-    // ═══════════════════════════════════════════════════════════════════
-    {
-       name: 'EtherAI-Executor-PAPER',
-       script: './src/engine/executorAgent.js',
-      cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
-      node_args: '--env-file=.env.local',
-      max_memory_restart: '500M',
-      max_restarts: 10,
-      min_uptime: '10s',
-      cron_restart: '0 */4 * * *',
-      autorestart: true,
-      exp_backoff_restart_delay: 1000,
-       env: {
-         NODE_ENV: 'production',
-         EXECUTOR_MODE: 'PAPER',
-         REDIS_PREFIX: 'executor:paper',
-         VAULT_CAPITAL: 438,
-         RISK_PER_TRADE: 0.02,
-MAX_CONCURRENT_TRADES: 4,
-          POSITION_SIZE_USD: 100,
-          PAPER_MAX_CONCURRENT_TRADES: 4,
-          LIVE_MAX_CONCURRENT_TRADES: 4,
-          MAX_LEVERAGE: 10,
-          LIVE_MAX_LEVERAGE: 10,
-          PAPER_MAX_LEVERAGE: 10,
-          KELLY_FRACTION: 0.5,
-          STOP_LOSS_PCT: 0.015,
-          TAKE_PROFIT_PCT: 0.035,
-CONFIDENCE_THRESHOLD: 68,
-            ATR_MIN_VOLATILITY_PCT: 0.3,
-            CORRELATION_PEER_LIMIT: 2,
-            CORRELATION_TSUNAMI_THRESHOLD: 0.65,
-            SECTOR_MAX_CONCURRENT: 2,
-            TRADE_FEE_TAKER: 0.00055,
-            TRADE_FEE_MAKER: 0.0002,
-            MAKER_LIMIT_TIMEOUT_MS: 5000,
-            FEE_EVOLUTION_INTERVAL_MS: 86400000,
-            SHORT_BIAS: 0.70,
-            LIVE_TRADING: 'false',
-            LIVE_TRADING_ENABLED: 'false',
-           USE_SMC: 'true',
-           STRICT_SHORT_ONLY: process.env.STRICT_SHORT_ONLY || 'false'
-        }
-     },
     // ═══════════════════════════════════════════════════════════════════
     // LIVE EXECUTOR — Bybit Muscle (usa --env-file=.env.local para API keys)
     // ═══════════════════════════════════════════════════════════════════
@@ -158,16 +108,16 @@ CONFIDENCE_THRESHOLD: 68,
          VAULT_CAPITAL: 438,
          RISK_PER_TRADE: 0.02,
 MAX_CONCURRENT_TRADES: 4,
-          POSITION_SIZE_USD: 100,
-          PAPER_MAX_CONCURRENT_TRADES: 8,
+          POSITION_SIZE_USD: 150,
+
           LIVE_MAX_CONCURRENT_TRADES: 4,
           MAX_LEVERAGE: 10,
           LIVE_MAX_LEVERAGE: 10,
-          PAPER_MAX_LEVERAGE: 10,
+
           KELLY_FRACTION: 0.5,
           STOP_LOSS_PCT: 0.015,
           TAKE_PROFIT_PCT: 0.035,
-CONFIDENCE_THRESHOLD: 68,
+CONFIDENCE_THRESHOLD: 45,
            ATR_MIN_VOLATILITY_PCT: 0.3,
            CORRELATION_PEER_LIMIT: 2,
            CORRELATION_TSUNAMI_THRESHOLD: 0.65,
@@ -208,7 +158,7 @@ CONFIDENCE_THRESHOLD: 68,
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_backoff_restart_delay: 1000,
-      env: { NODE_ENV: 'production' }
+      env: { NODE_ENV: 'production', POSITION_SIZE_USD: 150, CONFIDENCE_THRESHOLD: 45, MAX_LEVERAGE: 10 }
     },
     {
       name: 'EtherAI-Operator',
@@ -247,7 +197,10 @@ CONFIDENCE_THRESHOLD: 68,
       env: {
         NODE_ENV: 'production',
         PREDICTION_INTERVAL_MS: process.env.ML_PREDICTION_INTERVAL || '300000',
-        TF_CPP_MIN_LOG_LEVEL: '3'
+        TF_CPP_MIN_LOG_LEVEL: '3',
+        POSITION_SIZE_USD: 150,
+        CONFIDENCE_THRESHOLD: 45,
+        MAX_LEVERAGE: 10
       }
     },
     {
@@ -260,7 +213,7 @@ CONFIDENCE_THRESHOLD: 68,
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_back_off_restart_delay: 1000,
-      env: { NODE_ENV: 'production', EXECUTOR_MODE: 'LIVE', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true', MAX_CONCURRENT_TRADES: 4, POSITION_SIZE_USD: 100, MAX_LEVERAGE: 10, LIVE_MAX_LEVERAGE: 10, KELLY_FRACTION: 0.5, STOP_LOSS_PCT: 0.015, TAKE_PROFIT_PCT: 0.035, CONFIDENCE_THRESHOLD: 68, ATR_MIN_VOLATILITY_PCT: 0.3, CORRELATION_PEER_LIMIT: 2, CORRELATION_TSUNAMI_THRESHOLD: 0.65, SECTOR_MAX_CONCURRENT: 2, TRADE_FEE_TAKER: 0.00055, TRADE_FEE_MAKER: 0.0002, MAKER_LIMIT_TIMEOUT_MS: 5000, FEE_EVOLUTION_INTERVAL_MS: 86400000, TRADE_SLIPPAGE: 0.0005, SHORT_BIAS: 0.70, VAULT_CAPITAL: 438.00, RISK_PER_TRADE: 0.02, GROQ_API_KEY: process.env.GROQ_API_KEY || '' }
+      env: { NODE_ENV: 'production', EXECUTOR_MODE: 'LIVE', RISK_CHECK_INTERVAL: '30000', RISK_MANAGER_MAIN: 'true', MAX_CONCURRENT_TRADES: 4, POSITION_SIZE_USD: 150, MAX_LEVERAGE: 10, LIVE_MAX_LEVERAGE: 10, KELLY_FRACTION: 0.5, STOP_LOSS_PCT: 0.015, TAKE_PROFIT_PCT: 0.035, CONFIDENCE_THRESHOLD: 45, ATR_MIN_VOLATILITY_PCT: 0.3, CORRELATION_PEER_LIMIT: 2, CORRELATION_TSUNAMI_THRESHOLD: 0.65, SECTOR_MAX_CONCURRENT: 2, TRADE_FEE_TAKER: 0.00055, TRADE_FEE_MAKER: 0.0002, MAKER_LIMIT_TIMEOUT_MS: 5000, FEE_EVOLUTION_INTERVAL_MS: 86400000, TRADE_SLIPPAGE: 0.0005, SHORT_BIAS: 0.70, VAULT_CAPITAL: 438.00, RISK_PER_TRADE: 0.02 }
     },
     {
       name: 'EtherAI-SelfLearning',
@@ -272,7 +225,7 @@ CONFIDENCE_THRESHOLD: 68,
       // cron_restart: '0 */4 * * *',  // DISABLED: Lean Combat — no auto-restart heavy modules
       autorestart: true,
       exp_backoff_restart_delay: 1000,
-      env: { NODE_ENV: 'production', POSITION_SIZE_USD: 50, RISK_PER_TRADE: 0.02, VAULT_CAPITAL: 438.00 }
+      env: { NODE_ENV: 'production', POSITION_SIZE_USD: 150, RISK_PER_TRADE: 0.02, VAULT_CAPITAL: 438.00 }
     },
     {
       name: 'EtherAI-Sentinel',
@@ -296,7 +249,7 @@ CONFIDENCE_THRESHOLD: 68,
       cron_restart: '0 */4 * * *',
       autorestart: true,
       exp_backoff_restart_delay: 1000,
-      env: { NODE_ENV: 'production', POSITION_SIZE_USD: 100, PAPER_MAX_CONCURRENT_TRADES: 4, LIVE_MAX_CONCURRENT_TRADES: 4, RISK_PER_TRADE: 0.02, VAULT_CAPITAL: 438.00 }
+      env: { NODE_ENV: 'production', POSITION_SIZE_USD: 150, LIVE_MAX_CONCURRENT_TRADES: 4, RISK_PER_TRADE: 0.02, VAULT_CAPITAL: 438.00 }
     },
 
     // ═══════════════════════════════════════════════════════════════════
@@ -818,8 +771,113 @@ CONFIDENCE_THRESHOLD: 68,
         REDIS_PORT: 6379,
         MAX_CONCURRENT_TRADES: 4,
         FORCE_LEVERAGE_MINIMUM: 3,
-        // GROQ_API_KEY removed - Oracle disabled for agility
-       }
-     }
-  ]
+      }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
+    // SMART LIVEFIRE DAEMON — Oráculo Táctico Autónomo (v1.0)
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-SmartLiveFire',
+      script: './scripts/smart-live-fire-daemon.cjs',
+      cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
+      max_memory_restart: '100M',
+      max_restarts: 10,
+      min_uptime: '10s',
+      autorestart: true,
+      exp_backoff_restart_delay: 5000,
+      env: {
+        NODE_ENV: 'production',
+        LIVEFIRE_INTERVAL_MS: 300000,
+        LIVEFIRE_COOLDOWN_MS: 300000,
+        LIVEFIRE_MIN_HOTSCORE: 40,
+        LIVEFIRE_MAX_TRADES: 4,
+        LIVEFIRE_NOTIONAL_USD: 25,
+      }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
+    // OMEGA SYNC GUARD — Drift Auto-Heal (LIVE only)
+    // [LEY 5][LEY 6] Sync Hyperliquid ↔ livefire:pending_trades ↔ executor:live:*
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-OmegaSyncGuard',
+      script: './scripts/omega-sync-guard.cjs',
+      cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
+      max_memory_restart: '120M',
+      max_restarts: 10,
+      min_uptime: '10s',
+      autorestart: true,
+      exp_backoff_restart_delay: 5000,
+      env: {
+        NODE_ENV: 'production',
+        OMEGA_SYNC_GUARD_INTERVAL_MS: 60000,
+      }
+    },
+
+    // ═══════════════════════════════════════════════════════════════════
+    // NEURAL-MATRIX AUDIT — Radiografía programada (cada 6h)
+    // [LEY 1] Verifica balance, Q-Table, escudos y PM2
+    // ═══════════════════════════════════════════════════════════════════
+    {
+      name: 'EtherAI-NeuralMatrixAudit',
+      script: './scripts/audit-omni-matrix.cjs',
+      cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
+      autorestart: false,
+      cron_restart: '0 */6 * * *',
+      max_memory_restart: '200M',
+      env: {
+        NODE_ENV: 'production',
+      }
+    },
+    // ═══ FASE Q: Q-Table Backup (diario 4AM) ═══
+    {
+      name: 'EtherAI-QTable-Backup',
+      script: './scripts/fase-q-backup.cjs',
+      cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '100M',
+      cron_restart: '0 4 * * *',
+      autorestart: false,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    },
+    // ═══ FASE Q: Q-Table Decay (diario 5AM) ═══
+    {
+      name: 'EtherAI-QTable-Decay',
+      script: './scripts/fase-q-decay.cjs',
+      cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '100M',
+      cron_restart: '0 5 * * *',
+      autorestart: false,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379,
+        QTABLE_DECAY_FACTOR: '0.99'
+      }
+    },
+    // ═══ FASE Q: Cross-Symbol Generalization (cada 6h) ═══
+    {
+      name: 'EtherAI-QTable-CrossGeneralize',
+      script: './scripts/fase-q-cross-generalize.cjs',
+      cwd: '/home/ubuntu/EtherAI_AgentTrade_OS/backend',
+      instances: 1,
+      exec_mode: 'fork',
+      max_memory_restart: '100M',
+      cron_restart: '0 */6 * * *',
+      autorestart: false,
+      env: {
+        NODE_ENV: 'production',
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6379
+      }
+    }
+   ]
 };

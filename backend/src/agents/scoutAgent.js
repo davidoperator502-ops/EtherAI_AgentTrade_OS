@@ -5,7 +5,7 @@ import https from 'https';
 import http from 'http';
 
 // v8.2: Cognitive Weights Adapter (dinámico)
-import { getDynamicThreshold } from '../utils/cognitiveAdapter.js';
+import { getDynamicThreshold, getDynamicSymmetricThreshold } from '../utils/cognitiveAdapter.js';
 
 function httpGet(url, options = {}) {
   return new Promise((resolve, reject) => {
@@ -90,11 +90,6 @@ setInterval(async () => {
     } catch {}
 }, 30000);
 
-// [v13.5.4] SYMMETRIC FILTERING: Dynamic threshold delta by market volatility
-// LOW_VOL → 0.5 (captura micro-movimientos 49.5/50.5)
-// Normal → 1.0
-const getThresholdDelta = () => 0.5; // Captures hotScores at 50.5/49.5 for LOW_VOL sensitivity
-
 const TOP_PHALANX_COUNT = parseInt(process.env.TOP_PHALANX_COUNT) || 30;
 const MIN_VOLUME_USD = parseFloat(process.env.MIN_VOLUME_USD) || 100000;
 const DEPTH_STREAM_SYMBOLS = SYMBOLS_CRYPTO;
@@ -171,6 +166,10 @@ const redis = new Redis({
   lazyConnect: true
 });
 
+process.on('unhandledRejection', (reason) => {
+  console.error('[SCOUT] 🛑 Unhandled Rejection:', reason instanceof Error ? reason.message : reason);
+});
+
 redis.on('error', (err) => {
   console.error('[SCOUT] Redis error:', err.message);
 });
@@ -189,12 +188,20 @@ const redisSubscriber = new Redis({
   enableReadyCheck: true
 });
 
+redisSubscriber.on('error', (err) => {
+  console.error('[SCOUT] Subscriber Redis error:', err.message);
+});
+
 const redisPublisher = new Redis({
   host: REDIS_HOST,
   port: REDIS_PORT,
   maxRetriesPerRequest: 3,
   retryStrategy: (times) => Math.min(times * 200, 2000),
   enableReadyCheck: true
+});
+
+redisPublisher.on('error', (err) => {
+  console.error('[SCOUT] Publisher Redis error:', err.message);
 });
 
 redisSubscriber.subscribe('WAR_ROOM_CONFIG', 'HUNT_STATUS_CHANGED');
@@ -419,10 +426,12 @@ async function publishHotTargets(targets, totalCandidates) {
       const hot = parseFloat(target.hotScore) || 50;
       const riskFactor = hot / 100;
 
+      // [v16.0] ADAPTIVE HUNTING: Fetch dynamic symmetric threshold per symbol
+      const { threshold: SYMMETRIC_THRESHOLD } = await getDynamicSymmetricThreshold(target.symbol);
+
       // [v13.5.4] ABSOLUTE SYMMETRY: Threshold 52/48 for both directions
       // Direction depends purely on momentum (hotScore > 50 = bullish, < 50 = bearish)
       let direction;
-      const SYMMETRIC_THRESHOLD = 2; // Distance from 50 (e.g. 52 or 48)
       
       if (hot > 50 + SYMMETRIC_THRESHOLD) {
         direction = 'buy';
@@ -567,11 +576,17 @@ function connectWebSocket() {
 
       const marketVol = hotTargets.reduce((acc, t) => acc + (t.atr14 || 1), 0) / hotTargets.length || 1;
       const adaptiveHotThreshold = DYNAMIC_HOT_THRESHOLD;
-      const thresholdDelta = getThresholdDelta(); // [v13.5.4] Symmetric ±1 delta for maximum frequency (51/49)
+      
+      // [v16.0] DYNAMIC SECTOR-AWARE SENSITIVITY
+      const filteredHot = [];
+      for (const t of hotTargets) {
+        const { threshold, delta } = await getDynamicSymmetricThreshold(t.symbol);
+        if (Math.abs(t.hotScore - 50) > delta) {
+          filteredHot.push(t);
+        }
+      }
 
-      const filteredHot = hotTargets
-        .filter(t => Math.abs(t.hotScore - 50) > thresholdDelta)
-        .sort((a, b) => Math.abs(b.hotScore - 50) - Math.abs(a.hotScore - 50))
+      filteredHot.sort((a, b) => Math.abs(b.hotScore - 50) - Math.abs(a.hotScore - 50))
         .slice(0, TOP_PHALANX_COUNT);
 
       const filtered = filteredHot.filter(target => {
@@ -922,6 +937,8 @@ function stopRESTPolling() {
 async function main() {
   await redis.connect();
   
+  redisSubscriber.subscribe('WAR_ROOM_CONFIG', 'HUNT_STATUS_CHANGED');
+  
   connectWebSocket();
   connectAllDepthStreams();
   startFallbackPolling();
@@ -940,12 +957,13 @@ async function main() {
   console.log('═══════════════════════════════════════════════════════════════');
   console.log('');
 
-  // Heartbeat every 10s + memory cleanup
+  // Heartbeat every 10s + memory cleanup + Redis key for Watchdog
   setInterval(() => {
     const now = Date.now();
     cleanupOldHistory(now);
     
     if (redis.status === 'ready') {
+      redis.set('scout:heartbeat', String(now), 'EX', 120).catch(() => {});
       const depthStatus = USE_DEPTH_STREAM 
         ? `Depth: ${depthConnections.filter(c => c?._isConnected).length}/${depthConnections.length} shards OK` 
         : 'Depth disabled';

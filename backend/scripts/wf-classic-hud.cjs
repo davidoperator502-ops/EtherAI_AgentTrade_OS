@@ -103,10 +103,11 @@ async function getSniper() {
 }
 
 async function getAudit() {
-    const r = await redis.lrange('journal:live:resolved_trades', -5, -1);
+    const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+    const r = await redis.lrange(`journal:${MODE_PREFIX}:resolved_trades`, -5, -1);
     if (!r || !r.length) return [{ a: '---', res: 'SIN OPS', pnl: '---', st: IC.hold, win: '---', age: '---' }];
     
-    const all = await redis.lrange('journal:live:resolved_trades', 0, -1);
+    const all = await redis.lrange(`journal:${MODE_PREFIX}:resolved_trades`, 0, -1);
     let w = 0;
     all.forEach(x => { const j = JSON.parse(x); if (parseFloat(j.pnl||0) > 0) w++; });
     const winRate = all.length ? (w * 100 / all.length).toFixed(1) + '%' : '---';
@@ -639,17 +640,17 @@ async function getOracleML() {
 
 async function getScore() {
     const s = {'Bullish FVG':{t:0,w:0,p:0}, 'Bearish FVG':{t:0,w:0,p:0}, 'Bullish OB':{t:0,w:0,p:0}, 'Bearish OB':{t:0,w:0,p:0}, 'Other':{t:0,w:0,p:0}};
-    const r = await redis.lrange('journal:live:resolved_trades', 0, -1);
+    const r = await redis.lrange(`journal:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}:resolved_trades`, 0, -1);
     if(r?.length) r.forEach(x=>{ const j=JSON.parse(x), rs=(j.entryReason||j.reason||j.signal||'').toUpperCase(); let k='Other'; if(rs.includes('FVG'))k=rs.includes('BEAR')?'Bearish FVG':'Bullish FVG'; else if(rs.includes('OB')||rs.includes('ORDER'))k=rs.includes('BEAR')?'Bearish OB':'Bullish OB'; if(s[k]){s[k].t++;const p=parseFloat(j.pnl)||0;s[k].p+=p;if(p>0)s[k].w++;} });
     return Object.entries(s).map(([n,d])=>({strat:n,trd:String(d.t),wr:d.t?Math.round(d.w/d.t*100)+'%':'0%',pnl:d.p>=0?C.gr('+$'+d.p.toFixed(2)):C.r('-$'+Math.abs(d.p).toFixed(2))}));
 }
 
 async function getStats() {
     try {
-        const prefix = 'executor:live';
+        const prefix = `executor:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}`;
         const cap = JSON.parse(await redis.get('capital:allocation')||'{}');
         const open = await redis.scard(prefix + ':open_trades');
-        const res = await redis.lrange('journal:live:resolved_trades', 0, -1);
+        const res = await redis.lrange(`journal:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}:resolved_trades`, 0, -1);
         let pnl = 0; if(res) res.forEach(x=>{try{pnl+=parseFloat(JSON.parse(x).pnl||0);}catch{}});
         const maxTradesLive = parseInt(await redis.get('max_concurrent_trades:live') || '4', 10);
         const maxTrades = maxTradesLive;
@@ -667,6 +668,7 @@ async function getCognitiveAndMacro() {
         pipeline.get('hotscore:FOREX:EURUSD');
         pipeline.get('watchdog:heartbeat');
         pipeline.get('watchdog:enabled');
+        pipeline.get('selflearning:ghost_confidence_threshold');
         const res = await pipeline.exec();
         
         const cThresh = parseFloat(res[0][1]) || 0;
@@ -678,6 +680,8 @@ async function getCognitiveAndMacro() {
         const wdHb = res[5][1];
         const watchdogAlive = wdHb ? (Date.now() - parseInt(wdHb, 10)) < 60000 : false;
         
+        const ghostConf = parseFloat(res[7][1]) || 0.85;
+        
         return {
             confThresh: confThreshDisp,
             winRate: winRateDisp,
@@ -685,10 +689,30 @@ async function getCognitiveAndMacro() {
             ndx: parseFloat(res[3][1] || 50).toFixed(1),
             eurusd: parseFloat(res[4][1] || 50).toFixed(1),
             watchdogAlive,
-            watchdogEnabled: res[6][1] !== 'false'
+            watchdogEnabled: res[6][1] !== 'false',
+            ghostConfidence: (ghostConf * 100).toFixed(0)
         };
     } catch {
-        return { confThresh: 50, winRate: 50, spx: 50, ndx: 50, eurusd: 50, watchdogAlive: false, watchdogEnabled: true };
+        return { confThresh: 50, winRate: 50, spx: 50, ndx: 50, eurusd: 50, watchdogAlive: false, watchdogEnabled: true, ghostConfidence: 85 };
+    }
+}
+
+async function getQTableData() {
+    try {
+        const qTableRaw = await redis.hgetall('selflearning:q_table');
+        if (!qTableRaw) return { size: 0, top: [], bottom: [], ghostSkipMaker: 0, ghostQTotal: 0 };
+        const entries = Object.entries(qTableRaw)
+            .filter(([k]) => k.startsWith('ghost:'))
+            .map(([k, v]) => ({ symbol: k.replace('ghost:', ''), qValue: parseFloat(v) || 0 }))
+            .sort((a, b) => b.qValue - a.qValue);
+        const top = entries.slice(0, 5);
+        const bottom = entries.slice(-5).reverse();
+        const ghostSkipMaker = parseInt(await redis.get('metrics:ghost_q_skip_maker').catch(() => '0')) || 0;
+        const ghostQFill = parseInt(await redis.get('metrics:ghost_q_fill').catch(() => '0')) || 0;
+        const ghostQTotal = ghostQFill + (parseInt(await redis.get('metrics:ghost_q_rejection').catch(() => '0')) || 0) + (parseInt(await redis.get('metrics:ghost_q_abort').catch(() => '0')) || 0);
+        return { size: entries.length, top, bottom, ghostSkipMaker, ghostQTotal, ghostQFill };
+    } catch {
+        return { size: 0, top: [], bottom: [], ghostSkipMaker: 0, ghostQTotal: 0, ghostQFill: 0 };
     }
 }
 
@@ -824,9 +848,33 @@ async function render() {
             [C.c('SPX (S&P 500)'), cog.spx > 50 ? C.gr(cog.spx) : C.r(cog.spx), C.gy('Pulso de Wall Street')],
             [C.c('NDX (Nasdaq)'), cog.ndx > 50 ? C.gr(cog.ndx) : C.r(cog.ndx), C.gy('Tecnológicas')],
             [C.c('EUR/USD'), cog.eurusd > 50 ? C.gr(cog.eurusd) : C.r(cog.eurusd), C.gy('Liquidez Dólar')],
-            [C.c('Watchdog Shield'), wdStatus + C.gy(' | ') + wdShield, C.gy('Doctrina v15.0 Enforced')]
+            [C.c('Watchdog Shield'), wdStatus + C.gy(' | ') + wdShield, C.gy('Doctrina v15.0 Enforced')],
+            [C.c('Ghost FB Threshold'), C.y(cog.ghostConfidence + '%'), C.gy('Q-Adjusted Smart Fallback')]
         );
         console.log(tCog.toString());
+    } catch {}
+    
+    // ═══ FASE Q: GHOST SNIPER Q-TABLE ═══
+    try {
+        const qd = await getQTableData();
+        if (qd.size > 0) {
+            console.log('\n' + B + C.m('  📚 GHOST SNIPER Q-TABLE (Top ' + qd.size + ' símbolos)'));
+            const tQ = new Table({ head: [B+'SÍMBOLO', B+'Q-VALUE', B+'ESTADO'], chars: BOX, style:{head:[],border:[GRY],padding:1} });
+            qd.top.forEach(e => {
+                const label = e.qValue > 1.0 ? '🏆 MASTER' : e.qValue > 0.5 ? '✅ GOOD' : e.qValue > 0 ? '🟡 WARM' : '⬜ NEUTRAL';
+                tQ.push([C.c(e.symbol), C.gr('+' + e.qValue.toFixed(2)), C.gr(label)]);
+            });
+            if (qd.bottom.length > 0 && qd.bottom[0].qValue < 0) {
+                tQ.push([C.gy('───'), C.gy('───'), C.gy('───')]);
+                qd.bottom.forEach(e => {
+                    const label = e.qValue < -1.0 ? '🔴 SKIP' : e.qValue < -0.3 ? '🟡 POOR' : '⬜ NEUTRAL';
+                    tQ.push([C.c(e.symbol), C.r(e.qValue.toFixed(2)), C.r(label)]);
+                });
+            }
+            console.log(tQ.toString());
+            const fillRate = qd.ghostQTotal > 0 ? (qd.ghostQFill / qd.ghostQTotal * 100).toFixed(1) : '--';
+            console.log(C.gy('  Fills: ') + C.gr(qd.ghostQFill) + C.gy(' | Skip-Maker: ') + C.y(qd.ghostSkipMaker) + C.gy(' | Fill Rate: ') + (parseFloat(fillRate) > 50 ? C.gr(fillRate+'%') : C.r(fillRate+'%')));
+        }
     } catch {}
     
     // FOOTER

@@ -30,8 +30,8 @@ const CONFIG = {
   OPTIMIZE_TRIALS: parseInt(process.env.OPTIMIZE_TRIALS) || 50,
   SIMULATIONS: parseInt(process.env.SIMULATIONS) || 10000,
   
-  // Modes: 'paper' or 'live'
-  MODE: process.env.MODE || 'paper',
+  // Mode: 'live'
+  MODE: process.env.MODE || 'live',
   
   // Cognitive keys prefix
   COGNITIVE_PREFIX: 'cognitive:',
@@ -308,7 +308,7 @@ Cron (agregar a PM2):
     name: 'EtherAI-TriggerBrain',
     script: './scripts/trigger-brain.js',
     cron_restart: '0 4 * * *',
-    env: { MODE: 'paper' }
+    env: { MODE: 'live' }
   }
 `);
     return;

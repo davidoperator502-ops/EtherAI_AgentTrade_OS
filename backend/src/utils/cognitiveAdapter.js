@@ -118,6 +118,35 @@ export async function getDynamicThreshold(symbol = null) {
     return threshold;
 }
 
+export async function getDynamicSymmetricThreshold(symbol = null) {
+    await fetchWeights();
+    
+    let baseThreshold = 2.0; // Default distance from 50 (52/48)
+    let delta = 0.5;         // Default sensitivity
+    
+    if (symbol && redis) {
+        try {
+            const [btcRegime, sector] = await Promise.all([
+                redis.get('macro:regime:btc'),
+                redis.get(`sector:${symbol}`)
+            ]);
+            
+            const isGlobalBullish = btcRegime === 'BULLISH';
+            const isHighAlphaSector = ['Memecoin', 'AI_DePIN', 'L2', 'DeFi', 'L1_Mayor'].includes(sector);
+            
+            if (isGlobalBullish && isHighAlphaSector) {
+                baseThreshold = 1.0; // Ultra aggressive (51/49)
+                delta = 0.2;        // Maximum sensitivity
+            } else if (isGlobalBullish) {
+                baseThreshold = 1.5; // Moderately aggressive
+                delta = 0.3;
+            }
+        } catch {}
+    }
+    
+    return { threshold: baseThreshold, delta };
+}
+
 export async function getDynamicRSI() {
     await fetchWeights();
     return defaults.rsi_trigger;

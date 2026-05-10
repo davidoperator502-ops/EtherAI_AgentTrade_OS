@@ -113,7 +113,7 @@ function formatCsvRow(trade) {
   const direction = side === 'buy' ? 'LONG' : side === 'sell' ? 'SHORT' : side || '';
   
   // Determinar modo
-  const modo = executionMode === 'LIVE' ? 'LIVE' : executionMode === 'PAPER' ? 'PAPER' : executionMode || 'UNKNOWN';
+    const modo = executionMode === 'LIVE' ? 'LIVE' : executionMode || 'UNKNOWN';
   
   // Calcular duración si hay exit timestamp
   const durationMinutes = trade.exitTimestamp 
@@ -179,7 +179,6 @@ async function main() {
 
     // Separar por modo
     const liveOrders = allOrders.filter(o => o.executionMode === 'LIVE');
-    const paperOrders = allOrders.filter(o => o.executionMode === 'PAPER');
 
     if (allOrders.length === 0) {
       console.log('⚠️ No se encontraron operaciones en el historial');
@@ -246,23 +245,18 @@ async function main() {
     console.log('═════════════════════════════════════════════════════════════════════');
 
     const liveCount = liveOrders.length;
-    const paperCount = paperOrders.length;
     
     // Calcular PnLTotal si está disponible
     const totalPnLLive = liveOrders.reduce((sum, t) => sum + (parseFloat(t.pnl) || 0), 0);
-    const totalPnLPaper = paperOrders.reduce((sum, t) => sum + (parseFloat(t.pnl) || 0), 0);
     
     // Contar exitosas
     const liveSuccess = liveOrders.filter(o => o.success === true).length;
-    const paperSuccess = paperOrders.filter(o => o.success === true).length;
 
     console.log(`📈 Total operaciones: ${allOrders.length}`);
     console.log(`   - LIVE:  ${liveCount} (${liveSuccess} exitosas)`);
-    console.log(`   - PAPER: ${paperCount} (${paperSuccess} exitosas)`);
     console.log('');
     console.log(`💰 PnL acumulado:`);
     console.log(`   - LIVE:  $${totalPnLLive.toFixed(2)}`);
-    console.log(`   - PAPER: $${totalPnLPaper.toFixed(2)}`);
     console.log('');
     console.log(`✅ Certificado generado exitosamente: ${OUTPUT_FILE}`);
     console.log(`📂 Ubicación: ${path.resolve(OUTPUT_FILE)}`);

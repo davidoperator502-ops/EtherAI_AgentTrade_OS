@@ -1,16 +1,17 @@
 const Redis = require('ioredis');
 
 const redis = new Redis();
+const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
 
 async function saveTPSL() {
   console.log('💾 GUARDANDO TAKE PROFIT Y STOP LOSS...');
   
-  const openTrades = await redis.smembers('executor:live:open_trades');
+  const openTrades = await redis.smembers(`executor:${MODE_PREFIX}:open_trades`);
   
   for (let tradeStr of openTrades) {
     const trade = JSON.parse(tradeStr);
     if (trade.symbol === 'BTCUSDT') {
-      const orderKey = 'executor:live:order:' + trade.tradeId;
+      const orderKey = `executor:${MODE_PREFIX}:order:` + trade.tradeId;
       const order = JSON.parse(await redis.get(orderKey));
       
       const entryPrice = parseFloat(order.entryPrice);

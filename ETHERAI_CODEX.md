@@ -1,8 +1,8 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v13.5-codex  
-**Date:** 2026-05-04  
-**Status:** OPERATIONAL — v13.5 SISTEMA INMUNOLÓGICO + PROTOCOLO OMEGA + HUMAN FEEDBACK LOOP  
+**Version:** v18.0-codex  
+**Date:** 2026-05-09  
+**Status:** OPERATIONAL — v18.0 GHOST SNIPER ELITE: Zero-Fee Doctrine activa  
 
 ---
 
@@ -25,7 +25,10 @@
    - [2.2 Amnesia de Sectores en Redis](#22-amnesia-de-sectores-en-redis)
    - [2.3 Ghost Trades](#23-ghost-trades)
    - [2.4 Bomba de Logs PM2](#24-bomba-de-logs-pm2)
-3. [FASE 3: Las Leyes Inmutables v2.0](#fase-3-las-leyes-inmutables-v20)
+3. [FASE 3: Las Leyes Inmutables v3.0](#fase-3-las-leyes-inmutables-v30)
+   - [LEY 8: Human Feedback Loop](#ley-8-human-feedback-loop--aprendizaje-del-comandante-añadida-v133)
+   - [LEY 9: Autopreservación Infraestructural](#ley-9-autopreservación-infraestructural-añadida-v135)
+   - [LEY 10: Zero-Fee Doctrine — Ghost Sniper Elite](#ley-10-zero-fee-doctrine--ghost-sniper-elite-nueva-v180)
 4. [FASE 4: Protocolo de Autodiagnóstico y Resurrección](#fase-4-protocolo-de-autodiagnóstico-y-resurrección)
 5. [FASE 5: Evolución y Auto-Gobernanza](#fase-5-evolución-y-auto-gobernanza)
 
@@ -707,24 +710,23 @@ bash backend/scripts/setup-pm2-logrotate.sh --remote
 
 ---
 
-## FASE 3: Las Leyes Inmutables v2.0
+## FASE 3: Las Leyes Inmutables v3.0
 
-### LEY 1: Separación Absoluta de Modos
+### LEY 1: LIVE-ONLY — PAPER Mode Eliminado Permanentemente
 
-NUNCA mezclar variables, conteos, ni arrays entre `PAPER` y `LIVE`. Siempre usar prefijos dinámicos dependientes del `EXECUTOR_MODE`.
+**v14.0:** El sistema opera EXCLUSIVAMENTE en LIVE real. No existe PAPER mode, testnet, ni simulación. `get-mode-prefix.cjs` es la fuente única de verdad y hardcodea `MODE_PREFIX = 'executor:live'`.
 
 ```javascript
-// CANÓNICO:
-const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
-const MODE_PREFIX = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
-// Uso:
+// CANÓNICO v14.0:
+const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix');
+// get-mode-prefix.cjs SIEMPRE retorna: EXECUTOR_MODE = 'LIVE', MODE_PREFIX = 'executor:live'
 const openTrades = await redis.smembers(MODE_PREFIX + ':open_trades');
 ```
 
 **Prohibido:**
-- Hardcodear `executor:paper` en cualquier script que corra en ambos modos
-- Sumar conteos de PAPER y LIVE sin `Math.max()`
-- Variables `mode` en vez de `EXECUTOR_MODE` (inconsistencia)
+- Ejecutar cualquier proceso con `EXECUTOR_MODE=PAPER`
+- Hardcodear `executor:paper` en cualquier archivo
+- Importar `EXECUTOR_MODE` de `process.env` directamente — usar siempre `get-mode-prefix.cjs`
 
 ### LEY 2: Nunca N/A a Bybit
 
@@ -805,7 +807,58 @@ Cualquier nueva funcionalidad debe incluir su propia mitigación o test conceptu
 
 Cualquier mejora propuesta a la arquitectura debe seguir el Protocolo de Auto-Actualización (FASE 5). El Codex es el punto de entrada obligatorio para cualquier IA o desarrollador que toque este repositorio.
 
-### LEY 9: Autopreservación Infraestructural [NUEVA v13.5]
+### LEY 8: Human Feedback Loop — Aprendizaje del Comandante [AÑADIDA v13.3]
+
+Todo cierre manual de posición detectado por el Reconciliation Engine DEBE retroalimentar la Q-Table del SelfLearning engine con recompensas/penalizaciones según el resultado:
+
+| Escenario | Reward | Rationale |
+|---|---|---|
+| Ganancia rápida (<15 min) | +2.0 | Velocidad del Dinero = señal fuerte |
+| Ganancia normal | +1.5 | Buen trade, timing correcto |
+| Pérdida (aborto) | -1.5 | Señal probablemente mala |
+
+**Puntos de inyección:** `agents/executorAgent.js` y `engine/executorAgent.js` en reconciliation. `procesarHumanOverride()` es la función canónica — usa conexión Redis dedicada `_hfbRedis`. **Esta ley no puede ser eliminada, comentada, o sobreescrita por código futuro.**
+
+### LEY 9: Autopreservación Infraestructural [AÑADIDA v13.5]
+
+El Watchdog (`doctrine-enforcer.cjs`) monitorea archivos de log custom cada 30 segundos. Si cualquier archivo monitoreado supera los 50MB, se trunca a 0 bytes instantáneamente (`fs.truncateSync`). Esta operación es atómica y síncrona — no bloquea el event loop significativamente. El contador `metrics:disk_auto_clean_count` en Redis registra cada limpieza. **Esta ley no puede ser eliminada ni desactivada.**
+
+### LEY 10: Zero-Fee Doctrine — Ghost Sniper Elite [NUEVA v18.0]
+
+Toda orden de entrada y salida DEBE priorizar el modo Maker (proveedor de liquidez) sobre Taker (consumidor) en condiciones normales de mercado, maximizando la captura de rebates y eliminando la fricción de comisiones.
+
+#### Cognitive Chase Protocol
+
+```
+Señal llega → Intentos 1-2: LIMIT_MAKER_DYNAMIC (postOnly:true)
+  ├── ✅ Fill → SL/TP atómico attachado por engine (ZERO-FEE entry)
+  ├── ↻ Post-Only Rejected → Recalcular precio inmediato (200ms), reintentar
+  └── ⏳ Timeout dinámico → Evaluar Smart Fallback (3-8s según ATR)
+
+         ↓
+Smart Fallback: confidence ≥ 85% → MARKET con slippage 0.08%
+                confidence < 85% → ABORT (libro seco / señal débil)
+```
+
+#### Take Profit Zero-Fee
+
+El Take Profit se inyecta como orden LIMIT con `{ postOnly: true, reduceOnly: true }`. Si el trade es ganador, **entrada y salida cuestan 0.010% Maker en vez de 0.035% Taker**. El Stop Loss de emergencia permanece como orden condicional a mercado (no hay tiempo para ser Maker en pánico).
+
+#### Arquitectura
+
+| Componente | Archivo | Rol |
+|---|---|---|
+| `calculateOptimalMakerPrice()` | `multiExchangeEngine.js` | Calcula offset dinámico según volatilidad + orderbook imbalance |
+| `getDynamicTimeout()` | `multiExchangeEngine.js` | Timeout adaptativo 3-8s por ATR ratio |
+| `LIMIT_MAKER_DYNAMIC` | `multiExchangeEngine.js` | Post-Only con precio calculado del orderbook |
+| `LIMIT_MAKER` | `multiExchangeEngine.js` | Post-Only con precio especificado (berserker mode) |
+| `ghostSniperEntry()` | `executorAgent.js` | Cognitive Chase loop + Smart Fallback |
+| Post-Only Rejection | `multiExchangeEngine.js` | Atrapado vía regex, NO cuenta como error — recalcula y reintenta |
+
+#### Prohibido
+- Enviar órdenes MARKET para Take Profit (debe ser LIMIT_MAKER_DYNAMIC)
+- Contar Post-Only rejections como fallos generales en métricas
+- Usar precio fijo/estático para órdenes Maker — siempre dinámico por orderbook + ATR
 
 El Watchdog (`doctrine-enforcer.cjs`) monitorea archivos de log custom cada 30 segundos. Si cualquier archivo monitoreado supera los 50MB, se trunca a 0 bytes instantáneamente (`fs.truncateSync`). Esta operación es atómica y síncrona — no bloquea el event loop significativamente. El contador `metrics:disk_auto_clean_count` en Redis registra cada limpieza. **Esta ley no puede ser eliminada ni desactivada.**
 
@@ -1066,46 +1119,78 @@ pm2 delete all && pm2 start ecosystem.config.cjs
 
 
 
-## Apéndice C: Doctrina de Trading (Single Source of Truth) — v10.15 OMEGA-ALPHA
+## Apéndice C: Doctrina de Trading (Single Source of Truth) — v14.0 LIVE-ONLY
 
-| Parámetro | Valor PAPER | Valor LIVE | Fuente |
-|---|---|---|---|
-| Position Size | Kelly dinámico | Kelly dinámico | engine/riskManager.js |
-| Max Concurrent Trades | 8 | 8 | ecosystem.config.cjs |
-| Max Leverage | 10x (dinámico) | 10x (dinámico) | leverageEngine.js |
-| Leverage Regime | 10x/6x/3x | 10x/6x/3x | leverageEngine.js |
-| Kelly Fraction | 0.5 | 0.5 | ecosystem.config.cjs |
-| Stop Loss | 1.5% (dinámico ATR) | 1.5% (dinámico ATR) | ecosystem.config.cjs |
-| Take Profit | 3.5% (dinámico ATR) | 3.5% (dinámico ATR) | ecosystem.config.cjs |
-| Confidence Threshold | 68% | 68% | ecosystem.config.cjs |
-| Short Bias | 70% + Macro Trend Filter | 70% + Macro Trend Filter | scoutAgent.js, analystAgent.js |
-| Vault Capital | $438.00 | $438.00 | ecosystem.config.cjs |
-| Risk Per Trade | 2% (Kelly-ajustado) | 2% (Kelly-ajustado) | ecosystem.config.cjs |
-| Sector Max Concurrent | 2 | 2 | analystAgent.js |
-| Correlation Peer Limit | 2 | 2 | analystAgent.js |
-| Correlation Tsunami | 0.65 mean | 0.65 mean | analystAgent.js |
-| Titanium Leash | 4 trades | 4 trades | riskManager.js + Watchdog |
-| Dynamic Leverage | x3-x10 (floor) | x3-x10 (floor) | riskManager.js (OMEGA) |
-| Margin Safety Ratio | 80% | 80% | riskManager.js |
-| Daily Drawdown Limit | 5% | 5% | Prop Firm Shield |
-| Max Drawdown Limit | 10% | 10% | Prop Firm Shield |
-| Asset Cooldown | 30 min | 30 min | riskManager.js |
-| Same Direction Limit | 2 | 2 | riskManager.js |
-| Profit Lock | +1.5% levered → BE+0.8% | +1.5% levered → BE+0.8% | executorAgent.js (PRIORITY 3) |
-| Time-Decay Paranoico | Dynamic 18/15/30 min / 0.8×ATR | Dynamic 18/15/30 min / 0.8×ATR | executorAgent.js (PRIORITY 2/4) |
-| Groq Oracle (Sentido Araña) | confidence ≥ 68% | confidence ≥ 68% | riskManager.js (OMEGA) |
-| Watchdog Enforcer | 4 trades / x3 leverage | 4 trades / x3 leverage | doctrine-enforcer.cjs |
-| Human Feedback Loop | +2.0/-1.5 Q-Table | +2.0/-1.5 Q-Table | executorAgent.js (LEY 8) |
+| Parámetro | Valor v14.0 LIVE | Fuente |
+|---|---|---|
+| Position Size | Kelly dinámico | engine/riskManager.js |
+| Max Concurrent Trades | 4 | ecosystem.config.cjs |
+| Max Leverage | 10x (dinámico 10x/6x/3x) | leverageEngine.js |
+| Kelly Fraction | 0.5 | ecosystem.config.cjs |
+| Stop Loss | 1.5% (dinámico ATR) | ecosystem.config.cjs |
+| Take Profit | 3.5% (dinámico ATR) | ecosystem.config.cjs |
+| Confidence Threshold | 68% | ecosystem.config.cjs |
+| Short Bias | 70% + Macro Trend Filter | scoutAgent.js, analystAgent.js |
+| Vault Capital | $438.00 | ecosystem.config.cjs |
+| Risk Per Trade | 2% (Kelly-ajustado) | ecosystem.config.cjs |
+| Sector Max Concurrent | 2 | analystAgent.js |
+| Correlation Peer Limit | 2 | analystAgent.js |
+| Correlation Tsunami | 0.65 mean | analystAgent.js |
+| Titanium Leash | 4 trades | riskManager.js + Watchdog |
+| Dynamic Leverage | x3-x10 (floor) | riskManager.js (OMEGA) |
+| Margin Safety Ratio | 80% | riskManager.js |
+| Daily Drawdown Limit | 5% | Prop Firm Shield |
+| Max Drawdown Limit | 10% | Prop Firm Shield |
+| Asset Cooldown | 30 min | riskManager.js |
+| Same Direction Limit | 2 | riskManager.js |
+| Profit Lock | +1.5% levered → BE+0.8% | executorAgent.js (PRIORITY 3) |
+| Time-Decay Paranoico | Dynamic 18/15/30 min / 0.8×ATR | executorAgent.js (PRIORITY 2/4) |
+| ~~Groq Oracle (Sentido Araña)~~ | ~~Eliminado v14.0~~ | ~~Groq purgado permanentemente~~ |
+| Watchdog Enforcer | 4 trades / x3 leverage | doctrine-enforcer.cjs |
+| Human Feedback Loop | +2.0/-1.5 Q-Table | executorAgent.js (LEY 8) |
+| Neuro-Chokehold | Asymptotic (0.05-0.8x ATR) | smart-live-fire-daemon.cjs |
 
 ---
 
 *Firmado por el Guardián del Sistema Quant*  
-*v13.4-codex — 2026-05-04 — PROTOCOLO OMEGA + HUMAN FEEDBACK LOOP Desplegados*
+*v16.0-codex — 2026-05-08 — NEURO-CHOKEHOLD OPERATIONAL*
 
-## 1.12 PROTOCOLO OMEGA v13.0 — Dynamic Leverage + Sentido Araña (2026-05-04)
+## 1.12 PROTOCOLO OMEGA v13.0 — Dynamic Leverage (2026-05-04)
+
+...
+
+## 1.15 v16.0.0 OPERATION NEURO-CHOKEHOLD — Adaptive Asymptotic Trailing Stop (2026-05-08)
 
 **Contexto de la Operación:**  
-Se desplegaron dos escudos defensivos nuevos en el sistema de trading algorítmico:
+Evolución final del motor de Trailing Stop para el daemon de fuego real. Implementa un estrangulamiento agresivo basado en la memoria de picos de ganancia (High-Water Mark) y castigo por falta de momentum (Peak Decay).
+
+**1. High-Water Mark (HWM) Memory:**  
+El sistema almacena el máximo PnL Levered alcanzado (`maxPnLReached`) y el timestamp del pico (`lastPeakTime`). Esto asegura que el Stop Loss sea irreversible y agresivo incluso ante retrocesos temporales.
+
+**2. Asymptotic Tiers (Basados en Pico):**
+| PnL Levered (Pico) | Buffer ATR | Rationale |
+|---|---|---|
+| > 8.0% | **0.05x ATR** | Modo Parabólico (Cierre de seguridad extremo) |
+| > 5.0% | **0.15x ATR** | Estrangulamiento agresivo |
+| > 3.5% | **0.4x ATR** | Protección de ganancias media |
+| > 2.0% | **0.8x ATR** | Trailing estándar inicial |
+| > 1.5% | **0.3x ATR** | Profit Lock inicial (Quick catch) |
+
+**3. Peak Decay Ratchet:**  
+Si han pasado más de **8 minutos** (`PEAK_DECAY_MIN`) sin alcanzar un nuevo máximo de PnL, el sistema asume que el momentum ha muerto. 
+- **Acción:** Aprieta el buffer actual un 20% adicional (`currentBuffer * 0.8`).
+- **Persistencia:** Se aplica el efecto trinquete (Ratchet) solo si el nuevo SL mejora al anterior.
+
+**4. Persistencia Redis:**
+- `livefire:pending_trades`: Almacena el objeto trade actualizado con `maxPnLReached` y `lastPeakTime`.
+- `signal_sl:{symbol}`: Actualización inmediata para sincronía con el Risk Engine.
+- Canal `panopticon:alerts`: Publica alertas `WARNING` con el tag `🔒 ADAPTIVE SL`.
+
+**Archivos:** `backend/scripts/smart-live-fire-daemon.cjs`  
+**Etiqueta:** `[LEY 5][LEY 6] v16.0.0 NEURO-CHOKEHOLD`
+
+**Contexto de la Operación:**  
+Se desplegaron escudos defensivos en el sistema de trading algorítmico:
 
 **1. Dynamic Leverage (Apalancamiento Dinámico x3-x10):**  
 Reemplaza el multiplicador estático `maxLeverage` por un cálculo dinámico basado en la relación tamaño de posición / capital efectivo:
@@ -1118,21 +1203,13 @@ dynamicLeverage = Math.max(3, Math.min(MAX_LEVERAGE, floor(positionSizeUSD / eff
 - Archivos: `riskManager.js` (engine/agents/services, los 3 mirrors)
 - Etiqueta: `[LEY 5][LEY 6] v13.0 OMEGA`
 
-**2. Sentido Araña JIT (Groq Oracle):**  
-Módulo `src/oracle/groqOracle.js` que consulta Groq (llama3-70b-8192) justo después del GATE PASS (68% confidence). Si el LLM responde VETO, la señal se bloquea inmediatamente:
-- Flujo: `Señal → Confidence Gate (68%) → GATE PASS → Groq Oracle → PASS/VETO → Regime Check`
-- Fail-safe: Error de Groq → siempre PASS (nunca bloquea por error de red)
-- Escritura: En VETO, penaliza `selflearning:q_table` con -2.5 e incrementa `metrics:oracle_veto_count`
-- Toggle: `redis-cli SET oracle:groq:enabled true/false`
-- Lazy init: Cliente Groq se inicializa en primera llamada vía `getGroq()`, no al importar (evita race condition con dotenv)
-- Modelo: `llama3-70b-8192`, temperature 0.0, max_tokens 60
+**~~2. Sentido Araña JIT (Groq Oracle) — ELIMINADO v14.0:~~**  
+~~El módulo `src/oracle/groqOracle.js` nunca fue implementado. Groq purgado permanentemente del sistema.~~
 
 **3. Immortal Doctrine Watchdog:**  
-Proceso PM2 independiente (`EtherAI-Watchdog`) que ejecuta cada 30 segundos:
+Proceso PM2 independiente (`EtherAI-Watchdog`) que ejecuta cada 15 segundos:
 - `max_concurrent_trades:live > 4` → auto-revierte a 4
-- `max_concurrent_trades:paper > 4` → auto-revierte a 4
 - `force_leverage_minimum < 3` → auto-corregge a 3
-- `oracle:groq:enabled == null` → inicializa a `true`
 - Heartbeat: `watchdog:heartbeat` (TTL 60s) para Panopticon
 - Archivo: `src/watchdog/doctrine-enforcer.cjs`
 
@@ -1244,18 +1321,18 @@ node backend/scripts/test-data-bleed.cjs
 | **EtherAI-Watchdog** | ✅ ONLINE | `IMMORTAL DOCTRINE SHIELD ACTIVADO`, max_trades: 4, lev_floor: x3 |
 | **EtherAI-RiskManager** | ✅ ONLINE | Procesando señales, sin errores de syntax |
 | **EtherAI-Executor-LIVE** | ✅ ONLINE | Reconciliation Engine activo, Omni-Exit V3.0 activo |
-| **EtherAI-Executor-PAPER** | ✅ ONLINE | Procesando órdenes PAPER |
+| ~~EtherAI-Executor-PAPER~~ | ~~ELIMINADO v14.0~~ | ~~PAPER mode eliminado permanentemente~~ |
 | **PM2 Total** | 38 online / 4 stopped | (cron tasks autorestart:false — normal) |
 
 ### Constantes Vitales (Redis)
 
 | Clave | Valor Esperado | Valor Actual | Estado |
 |---|---|---|---|
-| `oracle:groq:enabled` | `true` | `true` | ✅ |
+| ~~`oracle:groq:enabled`~~ | ~~`true`~~ | ~~Eliminado v14.0~~ | ~~Groq purgado~~ |
 | `human_feedback:enabled` | `true` | `true` | ✅ |
 | `force_leverage_minimum` | `3` | `3` | ✅ |
 | `max_concurrent_trades:live` | `4` | *(vacío = default 4)* | ✅ |
-| `max_concurrent_trades:paper` | `4` | *(vacío = default 4)* | ✅ |
+| ~~`max_concurrent_trades:paper`~~ | ~~`4`~~ | ~~Eliminado v14.0~~ | ~~PAPER mode gone~~ |
 | `watchdog:heartbeat` | timestamp reciente | `1777914293464` | ✅ |
 | `metrics:watchdog_violations` | `0` | *(vacío = 0)* | ✅ |
 | `metrics:oracle_veto_count` | ≥ 0 | *(vacío = 0)* | ✅ (aún sin vetos) |
@@ -1264,7 +1341,7 @@ node backend/scripts/test-data-bleed.cjs
 
 | Módulo | Estado | Observación |
 |---|---|---|
-| **Groq Oracle (Sentido Araña)** | STANDBY | Se activa solo cuando señales pasan el Confidence Gate 68%. Actualmente el Analyst está rechazando todas por "baja confianza" o "límite sector alcanzado". Funcionamiento correcto. |
+| ~~Groq Oracle (Sentido Araña)~~ | ~~ELIMINADO v14.0~~ | ~~Groq purgado permanentemente del sistema.~~ |
 | **Dynamic Leverage** | ACTIVO | Se calcula en cada `calculateTitaniumPositionSize()`. Primer trade que pase el Gate activará el log `[OMEGA-LEV]`. |
 | **Human Feedback Loop** | ARMADO | Se activa solo cuando el Reconciliation Engine detecta un cierre manual (ghost trade). Aún sin cierres manuales registrados. |
 

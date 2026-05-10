@@ -34,7 +34,6 @@ function getOrderMode(order) {
   }
   const mode = (order.executorMode || order.mode || 'UNKNOWN').toUpperCase();
   if (mode === 'LIVE') return 'LIVE';
-  if (mode === 'PAPER') return 'PAPER';
   return 'UNKNOWN';
 }
 
@@ -70,7 +69,8 @@ async function main() {
     
     // Posiciones ABIERTAS
     const openPositions = [];
-    const openKeys = ['executor:live:open_trades', 'executor:paper:open_trades'];
+    const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+    const openKeys = [`executor:${MODE_PREFIX}:open_trades`];
     
     for (const key of openKeys) {
       try {
@@ -110,33 +110,29 @@ async function main() {
     // ========================================
     
     const liveOpen = openPositions.filter(p => getOrderMode(p) === 'LIVE').length;
-    const paperOpen = openPositions.filter(p => getOrderMode(p) === 'PAPER').length;
     const shadowOpen = openPositions.filter(p => getOrderMode(p) === 'SHADOW').length;
     
     const liveClosed = closedOrders.filter(o => getOrderMode(o) === 'LIVE').length;
-    const paperClosed = closedOrders.filter(o => getOrderMode(o) === 'PAPER').length;
     const shadowClosed = closedOrders.filter(o => getOrderMode(o) === 'SHADOW').length;
     
     // ========================================
     // PnL CALCULADO
     // ========================================
     
-    let pnlLive = 0, pnlPaper = 0, pnlShadow = 0;
-    let winsLive = 0, winsPaper = 0, winsShadow = 0;
-    let totalLive = 0, totalPaper = 0, totalShadow = 0;
+    let pnlLive = 0, pnlShadow = 0;
+    let winsLive = 0, winsShadow = 0;
+    let totalLive = 0, totalShadow = 0;
     
     for (const order of closedOrders) {
       const pnl = parseFloat(order.pnlAbsolute) || 0;
       const mode = getOrderMode(order);
       
       if (mode === 'LIVE') { pnlLive += pnl; totalLive++; if (pnl > 0) winsLive++; }
-      else if (mode === 'PAPER') { pnlPaper += pnl; totalPaper++; if (pnl > 0) winsPaper++; }
       else if (mode === 'SHADOW') { pnlShadow += pnl; totalShadow++; if (pnl > 0) winsShadow++; }
     }
     
     // Win Rates
     const wrLive = totalLive > 0 ? (winsLive / totalLive * 100).toFixed(1) : '0.0';
-    const wrPaper = totalPaper > 0 ? (winsPaper / totalPaper * 100).toFixed(1) : '0.0';
     const wrShadow = totalShadow > 0 ? (winsShadow / totalShadow * 100).toFixed(1) : '0.0';
     
     // ========================================
@@ -151,24 +147,23 @@ async function main() {
 
 📈 POSICIONES ABIERTAS
 ────────────────────────────────────────────────────────────────
-  LIVE:   ${String(liveOpen).padStart(3)}   |   PAPER: ${String(paperOpen).padStart(3)}   |   SHADOW: ${String(shadowOpen).padStart(3)}
-  TOTAL:  ${String(liveOpen + paperOpen + shadowOpen).padStart(3)}
+  LIVE:   ${String(liveOpen).padStart(3)}   |   SHADOW: ${String(shadowOpen).padStart(3)}
+  TOTAL:  ${String(liveOpen + shadowOpen).padStart(3)}
 
 ✅ OPERACIONES CERRADAS
 ────────────────────────────────────────────────────────────────
-  LIVE:   ${String(liveClosed).padStart(3)}   |   PAPER: ${String(paperClosed).padStart(3)}   |   SHADOW: ${String(shadowClosed).padStart(3)}
-  TOTAL:  ${String(liveClosed + paperClosed + shadowClosed).padStart(3)}
+  LIVE:   ${String(liveClosed).padStart(3)}   |   SHADOW: ${String(shadowClosed).padStart(3)}
+  TOTAL:  ${String(liveClosed + shadowClosed).padStart(3)}
 
 💰 PnL REALIZADO
 ────────────────────────────────────────────────────────────────
   LIVE:   ${formatPnL(pnlLive).padStart(8)}  (WR: ${wrLive}%)
-  PAPER: ${formatPnL(pnlPaper).padStart(8)}  (WR: ${wrPaper}%)
   SHADOW:${formatPnL(pnlShadow).padStart(8)}  (WR: ${wrShadow}%)
 
 📊 RESUMEN
 ────────────────────────────────────────────────────────────────
-  Total Operaciones: ${liveClosed + paperClosed + shadowClosed}
-  Win Rate Global:   ${((winsLive + winsPaper + winsShadow) / (totalLive + totalPaper + totalShadow) * 100 || 0).toFixed(1)}%
+  Total Operaciones: ${liveClosed + shadowClosed}
+  Win Rate Global:   ${((winsLive + winsShadow) / (totalLive + totalShadow) * 100 || 0).toFixed(1)}%
 
 ══════════════════════════════════════════════════════════════════════
 `;
@@ -182,8 +177,8 @@ async function main() {
     try {
       const logEntry = `
 --- ${timestamp} ---
-LIVE: ${liveOpen}/${liveClosed} | PAPER: ${paperOpen}/${paperClosed} | SHADOW: ${shadowOpen}/${shadowClosed}
-PnL: LIVE:${formatPnL(pnlLive)} PAPER:${formatPnL(pnlPaper)} SHADOW:${formatPnL(pnlShadow)}
+LIVE: ${liveOpen}/${liveClosed} | SHADOW: ${shadowOpen}/${shadowClosed}
+PnL: LIVE:${formatPnL(pnlLive)} SHADOW:${formatPnL(pnlShadow)}
 `;
       
       fs.appendFileSync(LOG_FILE, logEntry);

@@ -40,11 +40,12 @@ async function run() {
       port: process.env.REDIS_PORT || 6379,
     });
     
+    const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
     const tradeIds = ['live-1777003932235-1nx9zo', 'live-1777003657224-ib5dxf'];
     for (const id of tradeIds) {
-      const members = await redis.smembers('executor:live:open_trades');
+      const members = await redis.smembers(`executor:${MODE_PREFIX}:open_trades`);
       for (const m of members) {
-        if (m.includes(id)) await redis.srem('executor:live:open_trades', m);
+        if (m.includes(id)) await redis.srem(`executor:${MODE_PREFIX}:open_trades`, m);
       }
       const keys = await redis.keys(`executor:*:order:*${id}*`);
       for (const k of keys) await redis.del(k);

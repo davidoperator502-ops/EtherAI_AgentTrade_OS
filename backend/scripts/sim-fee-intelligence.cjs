@@ -5,8 +5,7 @@
 // trade data to project fee savings before live deployment.
 //
 // Usage:
-//   node scripts/sim-fee-intelligence.cjs          # PAPER mode (default)
-//   node scripts/sim-fee-intelligence.cjs --live   # LIVE mode
+//   node scripts/sim-fee-intelligence.cjs          # LIVE mode (default)
 //   node scripts/sim-fee-intelligence.cjs --days 7 # Specify number of days
 //   node scripts/sim-fee-intelligence.cjs --verbose # Show per-trade details
 //
@@ -20,12 +19,11 @@ const path = require('path');
 
 // Parse args
 const args = process.argv.slice(2);
-const IS_LIVE = args.includes('--live');
 const VERBOSE = args.includes('--verbose');
 const DAYS_ARG = args.indexOf('--days');
 const SIMULATE_DAYS = DAYS_ARG >= 0 ? parseInt(args[DAYS_ARG + 1]) || 7 : 7;
 
-const MODE = IS_LIVE ? 'live' : 'paper';
+const MODE = 'live';
 const HISTORY_KEY = `audit:trade_history:${MODE}`;
 
 const FEE_TAKER = parseFloat(process.env.TRADE_FEE_TAKER) || 0.00055;
@@ -199,7 +197,7 @@ async function simulate() {
 
   console.log(`\n${'─'.repeat(70)}`);
   console.log(`  Fee Intelligence v11.4.0 Simulation Complete`);
-  console.log(`  Run: node scripts/sim-fee-intelligence.cjs --live --verbose for detailed LIVE simulation`);
+  console.log(`  Run: node scripts/sim-fee-intelligence.cjs --verbose for detailed LIVE simulation`);
   console.log(`${'─'.repeat(70)}\n`);
 
   await redis.quit();

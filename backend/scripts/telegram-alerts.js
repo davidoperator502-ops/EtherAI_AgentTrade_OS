@@ -69,8 +69,8 @@ async function verificarAlertas() {
     // Obtener posiciones abiertas según el modo actual
     // [LEY 1] Mode detection — must match get-mode-prefix.js canonical pattern
 // (ESM module — can't require() directly, but pattern is identical)
-const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
-const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'LIVE').trim().toUpperCase();
+const prefix = 'executor:live';
     const openPositions = await redis.smembers(prefix + ':open_trades');
     const totalAbiertas = openPositions.length;
     
@@ -96,7 +96,7 @@ const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
       await enviarTelegram(
         `🚀 <b>NUEVAS OPORTUNIDADES</b>\n\n` +
         `${totalAbiertas} posiciones abiertas\n` +
-        `Modo: ${EXECUTOR_MODE === 'LIVE' ? 'LIVE' : 'PAPER'}`
+        `Modo: LIVE`
       );
       ultimoEstado = 'CON_POSICIONES';
     }

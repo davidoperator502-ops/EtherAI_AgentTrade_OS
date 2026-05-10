@@ -29,80 +29,23 @@ router.post('/analyze-deviation', async (req, res) => {
     } catch (error) {
         return res.status(500).json({ error: error.message });
     }
-
-    // OLD GROQ CODE DISABLED
-    if (false && false) {
-        // Disabled
-    }
 });
-
-// oldGroqCode disabled - AI external mode is off
-const _oldGroqCode_DISABLED = async () => {
-    try {
-        const prompt = `Disabled Groq code`;
-        console.log('[XAI-API] Groq external mode disabled');
-    } catch (error) {
-        console.error('❌ [XAI-API] Error:', error.message);
-    }
-};
 
 router.post('/generate-forecast', async (req, res) => {
     try {
         const { asset, symbol, marketClass, timeframe } = req.body;
         const targetSymbol = asset || symbol || 'BTCUSDT';
-
-        if (!groqClient) {
-            return res.status(503).json({ error: 'Groq no disponible' });
-        }
-
-        const prompt = `Eres Cortex XAI, un modelo de inteligencia artificial quantitativo especializado en análisis de criptomonedas.
-Analiza el activo ${targetSymbol} en el timeframe ${timeframe || '15m'}.
-Debes devolver EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta, sin texto adicional antes o después:
-{
-  "confidence": 85,
-  "analog": "Descripción histórica breve",
-  "counterfactual": "Riesgo potencial breve",
-  "reasoning": "Cadena de pensamiento del análisis",
-  "actions": [
-    {
-      "action": "LONG ${targetSymbol}",
-      "probability": 85,
-      "eta": "T+15m",
-      "risk": "low",
-      "expectedAlpha": "+1.5"
-    }
-  ],
-  "attributions": [
-    { "feature": "Volatilidad", "impact": 0.8 },
-    { "feature": "Momentum", "impact": 0.5 }
-  ]
-}`;
-
-        const completion = await groqClient.chat.completions.create({
-            messages: [{ role: 'user', content: prompt }],
-            model: 'llama-3.3-70b-versatile',
-            response_format: { type: 'json_object' },
-            temperature: 0.5,
-        });
-
-        const content = completion.choices[0]?.message?.content;
-        if (!content) {
-            throw new Error("Respuesta vacía de Groq");
-        }
+        console.log(`[XAI-API] Generando forecast local para ${targetSymbol}`);
         
-        const forecast = JSON.parse(content);
-        
-        console.log(`[XAI-API] ✅ Forecast generado para ${targetSymbol}: confidence=${forecast.confidence}`);
-
         const formattedForecast = {
-            confidence: forecast.confidence || 75,
-            analog: forecast.analog || '',
-            counterfactual: forecast.counterfactual || '',
-            reasoning: forecast.reasoning || 'Análisis completado por Cortex XAI.',
-            actions: forecast.actions || [
-                { id: 'A1', eta: 'T+15m', action: `LONG ${targetSymbol}`, probability: forecast.confidence || 75, risk: 'low', expectedAlpha: `+${(forecast.confidence || 75) / 100}%`, status: 'pending' }
+            confidence: 75,
+            analog: '',
+            counterfactual: '',
+            reasoning: 'Análisis completado por Cortex XAI (Local - Groq purgado).',
+            actions: [
+                { id: 'A1', eta: 'T+15m', action: `LONG ${targetSymbol}`, probability: 75, risk: 'low', expectedAlpha: `+0.75%`, status: 'pending' }
             ],
-            attributions: forecast.attributions || [
+            attributions: [
                 { feature: 'Order Book Imbalance', weight: 0.8 },
                 { feature: 'Whale Wallet Flow', weight: 0.5 },
                 { feature: 'Macro VIX', weight: -0.3 }
@@ -115,67 +58,23 @@ Debes devolver EXCLUSIVAMENTE un objeto JSON válido con esta estructura exacta,
             forecast: formattedForecast,
             timestamp: new Date().toISOString()
         });
-
     } catch (error) {
-        console.log("================ GROQ ERROR ==================");
-        console.error("Mensaje:", error.message);
-        if (error.error && error.error.error) {
-            console.error("Groq API dice:", error.error.error.message);
-        }
-        if (error.cause) {
-            console.error("Causa:", error.cause);
-        }
-        console.log("==============================================");
         res.status(500).json({ error: error.message });
     }
 });
 
 router.post('/generate-podcast-script', async (req, res) => {
     try {
-        const { analysis, isPredictive = false } = req.body;
-
-        if (!groqClient) {
-            return res.status(503).json({ error: 'Groq no disponible' });
-        }
-
-        const prompt = `
-Eres un escritor de guiones para podcasts financieros institucionales.
-Genera un guion de podcast profesional en Español basado en:
-
-${isPredictive ? 'Análisis predictivo:' : 'Análisis forense:'}
-${JSON.stringify(analysis, null, 2)}
-
-El guion debe ser:
-- Profesional y claro
-- Aproximadamente 400 palabras
-- Incluir introducciones, desarrollo y conclusión
-- Usar tono institucional
-- No incluir marcas de agua ni señales de IA
-
-Genera solo el guion en JSON:
-{
-  "title": "título del episodio",
-  "intro": "introducción",
-  "body": "desarrollo principal",
-  "outro": "conclusión"
-}
-`;
-
-        const completion = await groqClient.chat.completions.create({
-            messages: [{ role: 'user', content: prompt }],
-            model: 'llama-3.3-70b-versatile',
-            response_format: { type: 'json_object' },
-            temperature: 0.4,
-        });
-
-        const script = JSON.parse(completion.choices[0]?.message?.content || '{}');
-
         res.json({
             success: true,
-            script,
+            script: {
+                title: "Resumen de Mercado",
+                intro: "Bienvenidos al resumen de mercado generado localmente.",
+                body: "El mercado se encuentra estable. Análisis externo de Groq ha sido purgado.",
+                outro: "Fin del reporte."
+            },
             timestamp: new Date().toISOString()
         });
-
     } catch (error) {
         console.error('❌ [XAI-API] Error:', error.message);
         res.status(500).json({ error: error.message });

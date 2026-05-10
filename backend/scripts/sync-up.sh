@@ -107,8 +107,7 @@ else
   ssh "$SERVER" "cd $REMOTE_DIR && \
     pm2 restart EtherAI-Analyst && \
     pm2 restart EtherAI-RiskManager && \
-    pm2 restart EtherAI-Executor-LIVE && \
-    pm2 restart EtherAI-Executor-PAPER" 2>/dev/null
+    pm2 restart EtherAI-Executor-LIVE" 2>/dev/null
 
 fi
 
@@ -145,9 +144,6 @@ echo "   Sectores Redis: $SECTORS"
 
 LIVE_TRADES=$(ssh "$SERVER" "redis-cli SCARD executor:live:open_trades" 2>/dev/null)
 echo "   Trades LIVE: $LIVE_TRADES"
-
-PAPER_TRADES=$(ssh "$SERVER" "redis-cli SCARD executor:paper:open_trades" 2>/dev/null)
-echo "   Trades PAPER: $PAPER_TRADES"
 
 echo ""
 echo "═══════════════════════════════════════════════════════════════"

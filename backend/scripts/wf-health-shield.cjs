@@ -19,7 +19,6 @@
  * 
  * Redis Keys monitoreadas:
  * - smc:meta:{symbol} → .updatedAt (timestamp de última actualización)
- * - executor:paper:open_trades → Set de trades PAPER abiertos
  * - executor:live:open_trades → Set de trades LIVE abiertos
  * - metrics:trailing → Métricas de rendimiento
  */
@@ -66,6 +65,9 @@ loadEnv();
 
 // ============================================================
 // CONFIGURACIÓN
+// ============================================================
+const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+
 // ============================================================
 const CONFIG = {
     // Cycle
@@ -548,8 +550,7 @@ async function checkRedisPersistence() {
 async function collectTradeMetrics() {
     try {
         // Trades abiertos
-        const paperTrades = await redis.smembers('executor:paper:open_trades');
-        const liveTrades = await redis.smembers('executor:live:open_trades');
+        const liveTrades = await redis.smembers(`executor:${MODE_PREFIX}:open_trades`);
         
         // Métricas de rendimiento
         let pnl = 0;
@@ -569,14 +570,13 @@ async function collectTradeMetrics() {
         } catch (e) { /* ignore */ }
         
         return {
-            paperOpen: paperTrades ? paperTrades.length : 0,
             liveOpen: liveTrades ? liveTrades.length : 0,
             pnl,
             winRate,
             totalTrades,
         };
     } catch (e) {
-        return { paperOpen: 0, liveOpen: 0, pnl: 0, winRate: 0, totalTrades: 0 };
+        return { liveOpen: 0, pnl: 0, winRate: 0, totalTrades: 0 };
     }
 }
 
@@ -619,7 +619,7 @@ async function sendHeartbeat(results) {
     const message = 
         `${statusIcon} <b>${timeStr} — Enjambre Operativo</b>\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `📊 Trades: ${metrics.paperOpen} PAPER | ${metrics.liveOpen} LIVE\n` +
+        `📊 Trades: ${metrics.liveOpen} LIVE\n` +
         `💰 PnL: ${pnlStr} | WR: ${metrics.winRate.toFixed(1)}%\n` +
         `🧠 Oráculo: ${oracle.ageStr || 'N/A'} ago | ${oracle.healthy ? '✅' : '⚠️ STALE'}\n` +
         `📡 Binance: ${binance.healthy ? `✅ ${binance.latency || 0}ms` : '❌ ERROR'}\n` +

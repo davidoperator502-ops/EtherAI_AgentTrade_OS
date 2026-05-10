@@ -25,21 +25,26 @@ function isFuturesSymbol(symbol) {
   return s.includes('PERP') || s.includes('-M') || s.includes('USDT-M') || s.endsWith('_M');
 }
 
-// 🧠 Get Smart Fee Rate - determina tasa correcta según símbolo y tipo
-export function getSmartFeeRate(symbol, isMaker = false) {
+// 🧠 Get Smart Fee Rate - determina tasa correcta según símbolo, tipo y exchange
+export function getSmartFeeRate(symbol, isMaker = false, exchange = 'bybit') {
   const s = symbol.toUpperCase();
-  
-  // 1. Verificar símbolo especial
+
+  // 0. Hyperliquid: tasa plana 0.035% taker (sin maker discount)
+  if (exchange === 'hyperliquid') {
+    return parseFloat(process.env.HYPERLIQUID_TAKER_FEE) || 0.00035;
+  }
+
+  // 1. Verificar símbolo especial (Bybit)
   if (SPECIAL_FEE_SYMBOLS[s]) {
     return isMaker ? SPECIAL_FEE_SYMBOLS[s].maker : SPECIAL_FEE_SYMBOLS[s].taker;
   }
-  
-  // 2. Diferenciar Spot vs Futures
+
+  // 2. Diferenciar Spot vs Futures (Bybit)
   if (isFuturesSymbol(s)) {
     return isMaker ? FEE_TIERS.FUTURES_MAKER : FEE_TIERS.FUTURES_TAKER;
   }
-  
-  // 3. Default spot
+
+  // 3. Default spot (Bybit)
   return isMaker ? FEE_TIERS.SPOT_MAKER : FEE_TIERS.SPOT_TAKER;
 }
 

@@ -1,264 +1,151 @@
 /**
- * ETHERAI MULTI-EXCHANGE ENGINE v10.9 — "SILVER BULLET"
- * =====================================================
- * Arquitectura Híbrida: OKX (DATA) + BYBIT (EXECUTION)
+ * ETHERAI HYPERLIQUID ENGINE v14.0 — "L1-ONLY"
+ * =============================================
+ * [LEY 1] LIVE-ONLY: PAPER mode eliminado. Solo ejecución LIVE.
+ * [LEY 2] Smart Router valida precios antes de enviar a Hyperliquid.
+ * [LEY 4] SL/TP se colocan post-fill como órdenes condicionales en HL.
+ * [LEY 5] Todas las secciones críticas referencian su LEY aplicable.
+ * [LEY 6] Blacklist evita Data Bleed. OMNI-EXIT routing impide Ghost Trades.
  * 
- * BRAIN  → OKX   → fetchOHLCV, fetchTicker, fetchOrderBook
- * MUSCLE → BYBIT → createOrder, executeOrder
+ * BRAIN    → OKX         → fetchOHLCV, fetchTicker, fetchOrderBook (datos)
+ * L1 EXEC  → HYPERLIQUID → createOrder (comisión 0.035% Taker)
  * 
- * v10.9 UPGRADE: Native Bybit V5 Trading Stop
- * - Replaces CCXT conditional orders (createOrder + triggerPrice) with
- *   privatePostV5PositionTradingStop endpoint.
- * - Eliminates Error 110093 (Rising/Falling direction mismatch)
- * - Eliminates Error 110009 (10 conditional order limit)
- * - SL/TP are anchored directly to the position on Bybit servers.
+ * Bybit ELIMINADO. Solo Hyperliquid.
  * 
- * @author EtherAI Lead AI Architect
- * @date 2026-04-29
+ * @author EtherAI Lead AI Architect + Comandante Davicho
+ * @date 2026-05-07
  */
 
 import ccxt from 'ccxt';
-import Redis from 'ioredis';
-import { calculateDynamicLeverage } from './leverageEngine.js'; // [v10.15 OMEGA-ALPHA]
+import { config as dotenvConfig } from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { calculateDynamicLeverage } from './leverageEngine.js';
+import { getSharedClient } from '../utils/redisClient.js';
 
-// ═══════════════════════════════════════════════════════════════════════════
-// CONFIGURACIÓN DE EXCHANGE
-// ═══════════════════════════════════════════════════════════════════════════
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
-const CONFIG = {
-  brain: {
-    exchange: 'okx',
-    options: { defaultType: 'swap' }  // Perpetual Swaps en OKX
-  },
-  muscle: {
-    exchange: 'bybit', 
-    options: { defaultType: 'linear' }  // USDT Perpetuals en Bybit
-  }
-};
+dotenvConfig({ path: path.resolve(__dirname, '../../.env.local') });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// CLASE PRINCIPAL: MULTI EXCHANGE ENGINE
-// ═══════════════════════════════════════════════════════════════════════════
+const HL_TAKER_FEE = parseFloat(process.env.HYPERLIQUID_TAKER_FEE) || 0.00035;
 
 class MultiExchangeEngine {
   constructor() {
-    this.brain = null;      // OKX - DATA PROVIDER
-    this.muscle = null;     // BYBIT - EXECUTION ENGINE
+    this.brain = null;
+    this.hyperliquid = null;
     this.redis = null;
     this.initialized = false;
-    this.executorMode = process.env.EXECUTOR_MODE || 'PAPER';
+    this.executorMode = 'LIVE';
     
-    console.log(`[MULTI-EX ENGINE] 🧠🚀 Modo: ${this.executorMode}`);
-    console.log(`[MULTI-EX ENGINE] Brain (Datos):   OKX`);
-    console.log(`[MULTI-EX ENGINE] Muscle (Exec):  BYBIT`);
+    console.log(`[HYPERLIQUID ENGINE] 🧠🚀 Modo: ${this.executorMode}`);
+    console.log(`[HYPERLIQUID ENGINE] Brain (Datos):   OKX`);
+    console.log(`[HYPERLIQUID ENGINE] L1 Exec: HYPERLIQUID (0.035%)`);
     
     this.init();
   }
 
   async init() {
-    const isLiveMode = this.executorMode === 'LIVE' && 
-                       (process.env.LIVE_TRADING_ENABLED === 'true' || 
-                        process.env.LIVE_SHADOW_MODE === 'true');
-
     try {
-      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      // BRAIN: INICIALIZAR OKX (LECTURA DE DATOS)
-      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+      // BRAIN: OKX (datos de mercado)
+      this.brain = new ccxt.okx({ enableRateLimit: true });
       
-      const okxApiKey = process.env.OKX_API_KEY;
-      const okxSecret = process.env.OKX_API_SECRET;
-      const okxPassword = process.env.OKX_PASSWORD;
-
-      if (okxApiKey && okxSecret && okxPassword) {
-        this.brain = new ccxt.okx({
-          apiKey: okxApiKey,
-          secret: okxSecret,
-          password: okxPassword,
-          enableRateLimit: true,
-          options: CONFIG.brain.options
-        });
-        
-        // Verificar conexión
-        try {
-          await this.brain.fetchTime();
-          console.log(`[MULTI-EX ENGINE] ✅ BRAIN (OKX) conectado y verificado`);
-        } catch (e) {
-          console.log(`[MULTI-EX ENGINE] ⚠️ BRAIN (OKX) sin conexión en modo BRAIN-only: ${e.message}`);
-        }
-      } else {
-        console.log(`[MULTI-EX ENGINE] 🟡 BRAIN (OKX) en modo SIMULADO - Faltan credenciales`);
-        console.log(`[MULTI-EX ENGINE] ℹ️ Necesitas agregar OKX_API_KEY, OKX_API_SECRET, OKX_PASSWORD en .env.local`);
-        
-        // Modo simulación para datos
-        this.brain = new ccxt.okx({ enableRateLimit: true });
+      try {
+        await this.brain.fetchTime();
+        console.log(`[HYPERLIQUID ENGINE] ✅ BRAIN (OKX) conectado`);
+      } catch (e) {
+        console.log(`[HYPERLIQUID ENGINE] ⚠️ BRAIN (OKX) sin conexión: ${e.message}`);
       }
 
-      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      // MUSCLE: INICIALIZAR BYBIT (EJECUCIÓN)
-      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      
-      const bybitApiKey = process.env.BYBIT_API_KEY;
-      const bybitSecret = process.env.BYBIT_API_SECRET;
+      // L1: HYPERLIQUID (ejecución)
+      const hlWallet = process.env.HYPERLIQUID_WALLET_ADDRESS;
+      const hlKey = process.env.HYPERLIQUID_PRIVATE_KEY;
 
-      if (isLiveMode && bybitApiKey && bybitSecret) {
-        this.muscle = new ccxt.bybit({
-          apiKey: bybitApiKey,
-          secret: bybitSecret,
-          enableRateLimit: true
-        });
-        // [LEY 5] recvWindow must be set directly on instance to override CCXT default (5000ms)
-        this.muscle.options.recvWindow = 60000;
-        this.muscle.options.adjustForTimeDifference = true;
-        
-        // Configurar apalancamiento por defecto (Doctrina Maestra: lee de env)
-        const maxLeverage = parseInt(process.env.MAX_LEVERAGE);
-        if (isNaN(maxLeverage)) throw new Error('[MULTI-EX ENGINE] Falta configuración crítica: MAX_LEVERAGE');
+      if (hlWallet && hlKey) {
         try {
-          // Bybit requiere setLeverage por símbolo
-          console.log(`[MULTI-EX ENGINE] 🔒 MUSCLE (BYBIT) configurado con ${maxLeverage}x apalancamiento`);
+          this.hyperliquid = new ccxt.hyperliquid({
+            walletAddress: hlWallet,
+            privateKey: hlKey,
+            enableRateLimit: true,
+            options: { defaultSlippage: 0.05 },
+          });
+          await this.hyperliquid.loadMarkets();
+          
+          const hlSymbols = Object.keys(this.hyperliquid.markets);
+          if (this.redis && hlSymbols.length > 0) {
+            try {
+              await this.redis.sadd('hyperliquid:symbols', ...hlSymbols);
+              await this.redis.expire('hyperliquid:symbols', 86400);
+            } catch (_) {}
+          }
+          
+          console.log(`[HYPERLIQUID ENGINE] ✅ L1 (HYPERLIQUID) activo — ${hlSymbols.length} mercados`);
+          this.muscle = true;
         } catch (e) {
-          console.log(`[MULTI-EX ENGINE] ⚠️ No se pudo pre-configurar apalancamiento: ${e.message}`);
+          console.log(`[HYPERLIQUID ENGINE] ❌ HYPERLIQUID no disponible: ${e.message}`);
         }
-        
-        console.log(`[MULTI-EX ENGINE] 🔴 MUSCLE (BYBIT) en modo LIVE`);
-        console.log(`[MULTI-EX ENGINE] 🔑 API Key: ${bybitApiKey.slice(0, 10)}...`);
-        
-      } else if (isLiveMode) {
-        console.log(`[MULTI-EX ENGINE] ❌ LIVE MODE solicitado pero sin credenciales BYBIT`);
-        console.log(`[MULTI-EX ENGINE] ℹ️ Necesitas agregar BYBIT_API_KEY, BYBIT_API_SECRET en .env.local`);
       } else {
-        console.log(`[MULTI-EX ENGINE] 🟢 MUSCLE (BYBIT) en modo PAPER/SIMULADO`);
+        console.log(`[HYPERLIQUID ENGINE] ❌ HYPERLIQUID_WALLET_ADDRESS y HYPERLIQUID_PRIVATE_KEY requeridos`);
       }
 
-      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      // REDIS: CONEXIÓN OPCIONAL PARA PRECIOS
-      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      
       this.initRedis();
-      
       this.initialized = true;
-      console.log(`[MULTI-EX ENGINE] ✅ Sistema MultI-Exchange Híbrido iniciado`);
+      console.log(`[HYPERLIQUID ENGINE] ✅ Sistema listo`);
 
     } catch (err) {
-      console.error(`[MULTI-EX ENGINE] ❌ Error en inicialización:`, err.message);
+      console.error(`[HYPERLIQUID ENGINE] ❌ Error init:`, err.message);
     }
   }
 
   async initRedis() {
     try {
-      this.redis = new Redis({
-        host: process.env.REDIS_HOST || '127.0.0.1',
-        port: process.env.REDIS_PORT || 6379,
-        lazyConnect: true
-      });
-      
-      this.redis.on('error', (err) => {
-        if (err.message.includes('EPIPE') || err.code === 'EPIPE') {
-          console.log('⚠️ [SAFE] Redis EPIPE error atrapado (multiExchangeEngine):', err.message);
-        } else {
-          console.error('[MULTI-EX ENGINE] Redis error:', err.message);
-        }
-      });
-      this.redis.on('end', () => {
-        console.log('⚠️ [SAFE] Redis conexión cerrada (multiExchangeEngine). ioredis reintentará automáticamente');
-      });
-      
-      await this.redis.connect();
-      console.log(`[MULTI-EX ENGINE] ✅ Redis conectado`);
-    } catch (e) {
-      console.log(`[MULTI-EX ENGINE] ⚠️ Redis no disponible, usando fallback local`);
+      this.redis = getSharedClient();
+      console.log('[HYPERLIQUID ENGINE] ✅ Redis conectado');
+    } catch (err) {
+      console.warn('[HYPERLIQUID ENGINE] ⚠️ Redis:', err.message);
     }
   }
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // BRAIN METHODS (OKX - DATA ONLY)
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  /**
-   * Obtiene velas OHLCV desde OKX (BRAIN)
-   * @param {string} symbol - Símbolo (ej: 'BTC/USDT:USDT')
-   * @param {string} timeframe - Timeframe (ej: '5m', '1h', '1d')
-   * @param {number} limit - Cantidad de velas (default: 100)
-   * @returns {Promise<Array>} Array de velas [timestamp, open, high, low, close, volume]
-   */
+  // BRAIN METHODS (OKX)
   async fetchOHLCV(symbol, timeframe = '5m', limit = 100) {
-    if (!this.brain) {
-      throw new Error('BRAIN (OKX) no inicializado');
-    }
-
+    if (!this.brain) throw new Error('BRAIN (OKX) no inicializado');
     try {
-      const ohlcv = await this.brain.fetchOHLCV(symbol, timeframe, undefined, limit);
-      console.log(`[BRAIN] 📊 OHLCV ${symbol} ${timeframe} × ${limit} → ${ohlcv.length} velas`);
-      return ohlcv;
+      return await this.brain.fetchOHLCV(symbol, timeframe, undefined, limit);
     } catch (err) {
-      console.error(`[BRAIN] ❌ Error fetchOHLCV: ${err.message}`);
+      console.error(`[BRAIN] ❌ fetchOHLCV: ${err.message}`);
       throw err;
     }
   }
 
-  /**
-   * Obtiene ticker desde OKX (BRAIN)
-   * @param {string} symbol - Símbolo
-   * @returns {Promise<Object>} Datos del ticker
-   */
   async fetchTicker(symbol) {
-    if (!this.brain) {
-      throw new Error('BRAIN (OKX) no inicializado');
-    }
-
+    if (!this.brain) throw new Error('BRAIN (OKX) no inicializado');
     try {
-      const ticker = await this.brain.fetchTicker(symbol);
-      return ticker;
+      return await this.brain.fetchTicker(symbol);
     } catch (err) {
-      console.error(`[BRAIN] ❌ Error fetchTicker: ${err.message}`);
+      console.error(`[BRAIN] ❌ fetchTicker: ${err.message}`);
       throw err;
     }
   }
 
-  /**
-   * Obtiene order book desde OKX (BRAIN)
-   * @param {string} symbol - Símbolo
-   * @param {number} limit - Profundidad
-   * @returns {Promise<Object>} Order book
-   */
   async fetchOrderBook(symbol, limit = 20) {
-    if (!this.brain) {
-      throw new Error('BRAIN (OKX) no inicializado');
-    }
-
+    if (!this.brain) throw new Error('BRAIN (OKX) no inicializado');
     try {
-      const orderBook = await this.brain.fetchOrderBook(symbol, limit);
-      return orderBook;
+      return await this.brain.fetchOrderBook(symbol, limit);
     } catch (err) {
-      console.error(`[BRAIN] ❌ Error fetchOrderBook: ${err.message}`);
+      console.error(`[BRAIN] ❌ fetchOrderBook: ${err.message}`);
       throw err;
     }
   }
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // MUSCLE METHODS (BYBIT - EXECUTION ONLY)
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // UTILITY METHODS
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  /**
-   * Normalizes symbol to Bybit linear perpetual format (e.g., 'BTC/USDT:USDT')
-   * @param {string} s - Raw symbol
-   * @returns {string} Normalized symbol
-   */
+  // UTILITY
   _normalizeSymbol(s) {
     let sym = String(s || '').trim().toUpperCase();
-    // Remove existing :USDT or similar suffix
     sym = sym.replace(/:\w+$/, '');
-    // If already has / separator
     if (sym.includes('/')) {
       const parts = sym.split('/');
       if (parts[1] === 'USDT') return `${sym}:USDT`;
       return sym;
     }
-    // Raw symbol without / (e.g., BTCUSDT)
     if (sym.endsWith('USDT')) {
       const base = sym.slice(0, -4);
       return `${base}/USDT:USDT`;
@@ -266,47 +153,92 @@ class MultiExchangeEngine {
     return sym;
   }
 
-  /**
-   * Normalizes trade side to CCXT-compatible 'buy'/'sell'.
-   * Converts 'LONG'→'buy', 'SHORT'→'sell' (case-insensitive).
-   * @param {string} side - Raw side ('buy','sell','LONG','SHORT','long','short')
-   * @returns {string} 'buy' or 'sell'
-   */
+  _normalizeSymbolForHyperliquid(s) {
+    let sym = String(s || '').trim().toUpperCase();
+    sym = sym.replace(/:\w+$/, '');
+    if (sym.includes('/')) {
+      const parts = sym.split('/');
+      if (parts[1] === 'USDT') return `${parts[0]}/USDC:USDC`;
+      return sym;
+    }
+    if (sym.endsWith('USDT')) {
+      const base = sym.slice(0, -4);
+      return `${base}/USDC:USDC`;
+    }
+    return sym;
+  }
+
   _normalizeSide(side) {
     const s = String(side || '').toLowerCase();
     if (s === 'long' || s === 'buy') return 'buy';
     if (s === 'short' || s === 'sell') return 'sell';
-    console.warn(`⚠️ [MULTI-EX] Unknown side "${side}", defaulting to "buy"`);
     return 'buy';
   }
 
-  /**
-   * v10.9: Converts CCXT normalized symbol to raw Bybit V5 symbol format.
-   * e.g. 'SOL/USDT:USDT' → 'SOLUSDT', 'BTC/USDT' → 'BTCUSDT'
-   * Required for privatePostV5PositionTradingStop which uses raw Bybit symbols.
-   * @param {string} normalizedSymbol - CCXT-style symbol
-   * @returns {string} Raw Bybit symbol (e.g., 'SOLUSDT')
-   */
-  _toRawBybitSymbol(normalizedSymbol) {
-    return normalizedSymbol.replace('/', '').split(':')[0];
+  // ━━ GHOST SNIPER ELITE v1.0 — MAKER PRIMITIVES [LEY 5][LEY 6] ━━
+
+  _calcImbalance(orderbook) {
+    try {
+      const bids = orderbook.bids || [];
+      const asks = orderbook.asks || [];
+      let bidVol = 0, askVol = 0;
+      const depth = Math.min(10, bids.length, asks.length);
+      for (let i = 0; i < depth; i++) {
+        bidVol += parseFloat(bids[i][1] || 0);
+        askVol += parseFloat(asks[i][1] || 0);
+      }
+      const total = bidVol + askVol;
+      return total > 0 ? (bidVol - askVol) / total : 0;
+    } catch (_) { return 0; }
   }
 
-  /**
-   * Ejecuta orden en BYBIT (MUSCLE)
-   * @param {string} symbol - Símbolo
-   * @param {string} side - 'buy' o 'sell'
-   * @param {number} amount - Cantidad
-   * @param {number} price - Precio (null para market)
-   * @param {string} orderType - 'MARKET', 'LIMIT', 'STOP_LOSS', 'TAKE_PROFIT'
-   * @param {number} stopLoss - Precio de stop loss (opcional)
-   * @param {number} takeProfit - Precio de take profit (opcional)
-   * @returns {Promise<Object>} Resultado de la orden
-   */
-  async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null, atrValue = 0, avgATR14 = 0) {
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// [LEY 4] BLACKLIST SHIELD v1.0 — Capa 3: rechazo final en ejecución
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    // [LEY 4] Blacklist Capa 3 (Execution Engine) — sincronizada con Analyst + RiskManager
+  calculateOptimalMakerPrice(side, bestBid, bestAsk, volatility, orderbookImbalance = 0, qValue = 0) {
+    const spread = bestAsk - bestBid;
+    if (spread <= 0) return side === 'buy' ? bestBid : bestAsk;
+
+    // [FASE Q] Si Q < -1.0, skip maker entirely
+    if (qValue < -1.0) return null;
+
+    let volFactor = Math.max(0.2, 1 - Math.min(volatility * 10, 0.8));
+    let baseOffset = spread * 0.10 * volFactor;
+
+    // [FASE Q] Ajustar offset según Q-Value
+    if (qValue > 0.5) {
+      baseOffset *= 0.7; // más agresivo — Q alta indica buena fill rate
+    } else if (qValue < -0.3) {
+      baseOffset *= 1.5; // más conservador — Q baja indica mala experiencia
+    }
+
+    let imbalanceSkew = 0;
+    if (Math.abs(orderbookImbalance) > 0.3) {
+      imbalanceSkew = spread * 0.10 * Math.min(Math.abs(orderbookImbalance), 0.8);
+    }
+
+    if (side === 'buy') {
+      let price = bestBid + baseOffset;
+      if (orderbookImbalance > 0.3) price += imbalanceSkew;
+      return Math.min(price, bestAsk - (spread * 0.01));
+    }
+    let price = bestAsk - baseOffset;
+    if (orderbookImbalance < -0.3) price -= imbalanceSkew;
+    return Math.max(price, bestBid + (spread * 0.01));
+  }
+
+  getDynamicTimeout(atrValue, avgATR14, currentPrice) {
+    if (atrValue <= 0 || currentPrice <= 0) return 5000;
+    const atrRatio = avgATR14 > 0 ? atrValue / avgATR14 : 1;
+    if (atrRatio > 2.0) return 3000;
+    if (atrRatio > 1.5) return 5000;
+    if (atrRatio < 0.5) return 8000;
+    return 6000;
+  }
+
+  // EXECUTE ORDER — HYPERLIQUID ÚNICO [LEY 1][L1-PURIST]
+  async executeOrder(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null, atrValue = 0, avgATR14 = 0, exchangeId = 'hyperliquid') {
+    // [LEY 1][L1-PURIST] Hard-Lock: Solo Hyperliquid para ejecución
+    if (exchangeId !== 'hyperliquid') {
+      throw new Error(`[L1-PURIST] EJECUCIÓN BLOQUEADA: exchangeId="${exchangeId}" no permitido. El CEO ha prohibido operar fuera de Hyperliquid.`);
+    }
     const BLACKLIST = [
       'ZECUSDT', 'PIXELUSDT', 'NEOUSDT', 'IOTAUSDT', 'CRVUSDT', 'AXSUSDT',
       'ZEC/USDT', 'PIXEL/USDT', 'NEO/USDT', 'IOTA/USDT', 'CRV/USDT', 'AXS/USDT',
@@ -315,596 +247,380 @@ class MultiExchangeEngine {
     ];
     const rawCheck = symbol.replace('/', '').replace(':USDT', '');
     if (BLACKLIST.includes(symbol) || BLACKLIST.includes(rawCheck)) {
-      console.log(`⚠️ [BLACKLIST] SÍMBOLO BANEADO DE BYBIT: ${symbol}. ABORTANDO ORDEN.`);
+      console.log(`⚠️ [BLACKLIST] ${symbol} BANEADO. ABORTANDO.`);
       return null;
     }
 
-    const normalizedSymbol = this._normalizeSymbol(symbol);
-
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    // MODO PAPER: Simulación
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    
-    if (!this.muscle || this.executorMode !== 'LIVE') {
-      let currentPrice = price;
-      
-      if (!currentPrice && this.redis) {
-        try {
-          const realPrice = await this.redis.get(`current_price:${symbol.replace('/', '')}`);
-          if (realPrice) currentPrice = parseFloat(realPrice);
-        } catch (e) { /* Ignore */ }
-      }
-      
-      currentPrice = currentPrice || 1.0;
-      
-      const mockOrder = {
-        id: `PAPER-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
-        symbol: normalizedSymbol,
-        side: side.toLowerCase(),
-        amount: parseFloat(amount),
-        price: currentPrice,
-        average: currentPrice,
-        cost: currentPrice * parseFloat(amount),
-        status: 'closed',
-        filled: parseFloat(amount),
-        remaining: 0,
-        type: orderType.toLowerCase(),
-        timestamp: Date.now(),
-        datetime: new Date().toISOString()
-      };
-      
-      console.log(`[${this.executorMode} EXECUTION] 📝 Orden ${orderType} ${side} ${amount} ${normalizedSymbol} @ $${currentPrice.toFixed(6)}`);
-      console.log(`[${this.executorMode} EXECUTION] 🧠 Datos: OKX (BRAIN) | Ejecución: Simulada`);
-      return mockOrder;
+    if (!this.hyperliquid) {
+      console.error(`[HYPERLIQUID] ❌ Hyperliquid no disponible`);
+      return null;
     }
 
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    // MODO LIVE: Ejecución real en BYBIT (MUSCLE)
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    const hlSymbol = this._normalizeSymbolForHyperliquid(symbol);
+    if (!this.hyperliquid.markets || !this.hyperliquid.markets[hlSymbol]) {
+      console.error(`[HYPERLIQUID] ❌ Símbolo no soportado en HL: ${hlSymbol}`);
+      return null;
+    }
 
     try {
-      // 🛡️ PRECISION GUARD v1.0 + LEVERAGE SETTER
-      if (!this.muscle.markets || Object.keys(this.muscle.markets).length === 0) {
-        console.log(`[MULTI-EX ENGINE] 📚 Cargando mercados de BYBIT para precisión...`);
-        await this.muscle.loadMarkets();
+      const result = await this._hyperliquidExecuteOrder(
+        hlSymbol, this._normalizeSide(side), amount, price, orderType, stopLoss, takeProfit, atrValue, avgATR14
+      );
+      if (result) {
+        result.exchange = 'hyperliquid';
+        this.redis?.incr('metrics:trades:hyperliquid').catch(() => {});
       }
+      return result;
+    } catch (error) {
+      console.error(`[HYPERLIQUID] ❌ Error ejecutando ${symbol}: ${error.message}`);
+      return null;
+    }
+  }
 
-      // [v10.15 OMEGA-ALPHA] Set leverage dynamically (required by Bybit before order)
-      // Uses Leverage Regime Engine: 10x low vol, 6x elevated, 3x extreme
+  async _hyperliquidExecuteOrder(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null, atrValue = 0, avgATR14 = 0) {
+    return this._withRetry(() => this.__hyperliquidExecuteOrderInner(symbol, side, amount, price, orderType, stopLoss, takeProfit, atrValue, avgATR14), 'HYPERLIQUID', 3);
+  }
+
+  async __hyperliquidExecuteOrderInner(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null, atrValue = 0, avgATR14 = 0) {
+    try {
       const maxLeverage = parseInt(process.env.MAX_LEVERAGE) || 10;
       let dynamicLeverage = maxLeverage;
+      
+      let marketPrice = price ? parseFloat(price) : null;
+      if (!marketPrice || marketPrice <= 0) {
+        try {
+          const ticker = await this.hyperliquid.fetchTicker(symbol);
+          marketPrice = ticker.last || ticker.close || ticker.ask;
+        } catch (_) {}
+      }
+
       if (atrValue > 0 && avgATR14 > 0) {
-        dynamicLeverage = calculateDynamicLeverage(atrValue, avgATR14);
-        console.log(`[MULTI-EX ENGINE] 📐 Dynamic Leverage: ${dynamicLeverage}x | ATR: ${atrValue.toFixed(6)} | Avg14: ${avgATR14.toFixed(6)} | Symbol: ${normalizedSymbol}`);
+        dynamicLeverage = calculateDynamicLeverage(atrValue, avgATR14, marketPrice);
       }
-      const leverage = Math.min(dynamicLeverage, maxLeverage);
-      try {
-        await this.muscle.setLeverage(leverage, normalizedSymbol);
-      } catch (leErr) {
-        // Silenciar error 110043 (leverage not modified) y símbolos no soportados
-        const is110043 = leErr?.body?.includes('110043') || leErr?.message?.includes('110043') || leErr?.message?.includes('not modified');
-        const isNotSupported = leErr?.message?.includes('not support') || leErr?.message?.includes('not_support');
-        if (!is110043 && !isNotSupported) {
-          console.warn(`⚠️ [LEVERAGE] Could not set ${leverage}x for ${normalizedSymbol}: ${leErr.message}`);
-        }
-        // Error 110043 es éxito silencioso: ya está en 2x
-      }
+      await this.hyperliquid.setLeverage(Math.min(dynamicLeverage, maxLeverage), symbol);
+    } catch (_) {}
 
-      // ━━ v10.4 FIX: Normalize side to CCXT-compatible 'buy'/'sell' ━━
-      // Converts 'LONG'→'buy', 'SHORT'→'sell' — prevents invalid side errors on Bybit
-      const orderSide = this._normalizeSide(side);
-      console.log(`[${this.executorMode} EXECUTION] 🔄 Side normalized: "${side}" → "${orderSide}" | Symbol: ${normalizedSymbol}`);
-      
-      // 🎯 Ajustar precisión de cantidad (Qty)
-      let orderAmount;
-      try {
-        // CCXT amountToPrecision devuelve un string formateado según el exchange
-        const precisionAmount = this.muscle.amountToPrecision(normalizedSymbol, amount);
-        orderAmount = parseFloat(precisionAmount);
-      } catch (e) {
-        console.warn(`⚠️ [PRECISION] Error calculando precisión para ${normalizedSymbol}: ${e.message}`);
-        orderAmount = parseFloat(amount);
-      }
-
-      console.log(`[${this.executorMode} EXECUTION] 🚀 Orden en BYBIT: ${side} ${orderAmount} ${normalizedSymbol}`);
-      
-      let order;
-
-      if (orderType === 'MARKET') {
-        order = await this.muscle.createMarketOrder(normalizedSymbol, orderSide, orderAmount);
-        
-      } else if (orderType === 'LIMIT' && price) {
-        // 🎯 Ajustar precisión de precio si es necesario
-        let orderPrice;
-        try {
-          orderPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, price));
-        } catch (e) {
-          orderPrice = parseFloat(price);
-        }
-        order = await this.muscle.createLimitOrder(normalizedSymbol, orderSide, orderAmount, orderPrice);
-        
-      } else if (orderType === 'STOP_LOSS') {
-        // [v10.15 HOTFIX: BYBIT V5 ATOMIC ORDER] — Elimina Error 110007 "ab not enough"
-        // CAUSA: El diseño 2-step (entrada MARKET → TradingStop API) consumía todo el
-        //   margen en la posición de entrada, y al intentar anclar SL/TP como paso separado
-        //   Bybit rechazaba "ab not enough for new order".
-        // SOLUCIÓN: Enviar entrada + SL + TP como UNA SOLA orden atómica via
-        //   createOrderWithTakeProfitAndStopLoss, que incrusta SL/TP en el payload
-        //   de creación. Bybit asigna margen total (posición + SL/TP) en 1 sola transacción.
-        // [LEY 4] SL/TP se envían atomically con la entrada — SIN paso separado.
-        // [LEY 6] No genera órdenes huérfanas ni ghost trades — todo o nada.
-        if (!stopLoss || parseFloat(stopLoss) <= 0) {
-          console.error(`[MULTI-EX] ❌ STOP_LOSS RECHAZADA: stopLoss=${stopLoss} es inválido`);
-          return null;
-        }
-
-        let stopPrice;
-        try {
-          stopPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, stopLoss));
-        } catch (e) {
-          stopPrice = parseFloat(stopLoss);
-        }
-
-        let tpPrice = null;
-        if (takeProfit && parseFloat(takeProfit) > 0) {
-          try {
-            tpPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, takeProfit));
-          } catch (e) {
-            tpPrice = parseFloat(takeProfit);
-          }
-        }
-
-        console.log(`[${this.executorMode} EXECUTION] 🚀 [v10.15 ATOMIC] Entrada MARKET + SL/TP atómico: ${orderSide} ${orderAmount} ${normalizedSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''}`);
-
-        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        // ATOMIC ORDER: createMarketOrder con SL/TP incrustados en params.
-        // CCXT traduce params.stopLoss/takeProfit a Bybit V5 /v5/order/create
-        // con stopLoss y takeProfit nativos → todo en una sola llamada HTTP.
-        // El exchange asigna todo el margen en una transacción, sin doble chequeo.
-        // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-        const atomicParams = {};
-        if (stopPrice && stopPrice > 0) {
-          atomicParams.stopLoss = stopPrice.toString();
-        }
-        if (tpPrice && tpPrice > 0) {
-          atomicParams.takeProfit = tpPrice.toString();
-        }
-
-        order = await this.muscle.createMarketOrder(normalizedSymbol, orderSide, orderAmount, undefined, atomicParams);
-        console.log(`[${this.executorMode} EXECUTION] ✅ [ATOMIC] ID: ${order.id} | SL/TP anclados nativamente a la posición | Bybit asignó margen en 1 sola transacción`);
-      } else {
-        throw new Error(`Tipo de orden no soportado: ${orderType}`);
-      }
-
-      console.log(`[${this.executorMode} EXECUTION] ✅ ID: ${order.id} | ${order.side} | ${order.amount} @ $${order.average || order.price}`);
-      console.log(`[${this.executorMode} EXECUTION] 🧠 Datos: OKX (BRAIN) | Ejecución: BYBIT (MUSCLE)`);
-      
-      return {
-        id: order.id,
-        symbol: order.symbol,
-        side: order.side,
-        amount: order.amount,
-        price: order.average || order.price,
-        average: order.average || order.price,
-        status: order.status,
-        timestamp: order.timestamp,
-        datetime: order.datetime
-      };
-    } catch (error) {
-      // ━━ TELEMETRÍA v10.3: Logs mejorados con Symbol, Qty, Error ━━
-      const errMsg = error.message || '';
-      const isBybitError = errMsg.toLowerCase().includes('bybit') || errMsg.toLowerCase().includes('170131');
-      const isInsufficientFunds = errMsg.toLowerCase().includes('insufficient balance') || errMsg.toLowerCase().includes('170131');
-      const isBadSymbol = errMsg.toLowerCase().includes('market symbol') || errMsg.toLowerCase().includes('does not have');
-      
-      // Log fatal con toda la información para auditoría (v10.4: include normalized values)
-      const dbgNormSym = this._normalizeSymbol(symbol);
-      const dbgNormSide = this._normalizeSide(side);
-      console.error(`[BYBIT ERROR - v10.4 TELEMETRY] Symbol: ${symbol} → ${dbgNormSym} | Side: ${side} → ${dbgNormSide} | Qty: ${amount} | Price: ${price || 'N/A'} | Type: ${orderType}`);
-      console.error(`[BYBIT ERROR - DETAILS] Message: ${errMsg.substring(0, 300)}`);
-      
-      if (isBybitError && (isBadSymbol || isInsufficientFunds)) {
-        console.log(`[BYBIT] ⚠️ Known error (insufficient funds or bad symbol) — returning null`);
-        return null;
-      }
-      if (errMsg.includes('170131') || errMsg.includes('Insufficient balance')) {
-        return null;
-      }
-      if (errMsg.includes('market symbol')) {
-        return null;
-      }
-      console.error(`[EXECUTION ERROR] Bybit:`, errMsg);
-      return null;
-    }
-  }
-
-  /**
-   * Places Stop-Loss and Take-Profit orders on an existing open position
-   * Used after limit orders fill to protect the position
-   * @param {string} symbol - Symbol (e.g., 'AAVE/USDT:USDT')
-   * @param {string} entrySide - 'buy' or 'sell' (the direction of the position)
-   * @param {number} amount - Quantity to protect
-   * @param {number} stopLoss - Stop-loss price
-   * @param {number} takeProfit - Take-profit price (optional)
-   * @returns {Promise<Object>} Result with SL and TP order IDs
-   */
-  // [LEY 4] placeProtectiveOrders — SL/TP atómico via Bybit V5 Trading Stop (Silver Bullet v10.9)
-  async placeProtectiveOrders(symbol, entrySide, amount, stopLoss, takeProfit = null) {
-    if (!this.muscle || this.executorMode !== 'LIVE') {
-      console.log(`[${this.executorMode} EXECUTION] 🛡️ [SIMULATED] Protective orders: SL @ ${stopLoss}` + (takeProfit ? ` | TP @ ${takeProfit}` : ''));
-      return { slOrderId: 'sim-sl', tpOrderId: 'sim-tp' };
-    }
-
-    const normalizedSymbol = this._normalizeSymbol(symbol);
-    const normalizedEntrySide = this._normalizeSide(entrySide);
-    console.log(`[${this.executorMode} EXECUTION] 🔄 [v10.9] Protective orders (Native Trading Stop): entrySide "${entrySide}" → "${normalizedEntrySide}"`);
-
+    let safeAmount;
     try {
-      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      // v10.9: Native Bybit V5 Trading Stop — replaces createOrder() SL/TP
-      // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-      let stopPrice;
-      try {
-        stopPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, stopLoss));
-      } catch (e) {
-        stopPrice = parseFloat(stopLoss);
-      }
+      safeAmount = parseFloat(this.hyperliquid.amountToPrecision(symbol, amount));
+    } catch (e) {
+      safeAmount = parseFloat(amount);
+    }
 
-      const rawSymbol = this._toRawBybitSymbol(normalizedSymbol);
-      
-      const tradingStopParams = {
-        category: 'linear',
-        symbol: rawSymbol,
-        stopLoss: stopPrice.toString(),
-        tpslMode: 'Full',
-        slOrderType: 'Market',
-        positionIdx: 0
-      };
+    const slValue = (stopLoss && parseFloat(stopLoss) > 0) ? parseFloat(stopLoss) : null;
+    const tpValue = (takeProfit && parseFloat(takeProfit) > 0) ? parseFloat(takeProfit) : null;
 
-      let tpPrice = null;
-      if (takeProfit && parseFloat(takeProfit) > 0) {
+    let order;
+    if (orderType === 'MARKET' || orderType === 'STOP_LOSS') {
+      let marketPrice = price ? parseFloat(price) : null;
+      if (!marketPrice || marketPrice <= 0) {
         try {
-          tpPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, takeProfit));
-        } catch (e) {
-          tpPrice = parseFloat(takeProfit);
+          const ticker = await this.hyperliquid.fetchTicker(symbol);
+          marketPrice = ticker.last || ticker.close || ticker.ask;
+        } catch (tickerErr) {
+          console.warn(`[HYPERLIQUID] ⚠️ Sin precio referencia: ${tickerErr.message}`);
         }
-        tradingStopParams.takeProfit = tpPrice.toString();
-        tradingStopParams.tpOrderType = 'Market';
       }
-
-      console.log(`[${this.executorMode} EXECUTION] 🛡️ [v10.9] Native Trading Stop → ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''}`);
-      
-      await this.muscle.privatePostV5PositionTradingStop(tradingStopParams);
-      
-      console.log(`[${this.executorMode} EXECUTION] 🛡️✅ [v10.9] SL/TP NATIVO anclado a posición ${rawSymbol} | SL: ${stopPrice}${tpPrice ? ` | TP: ${tpPrice}` : ''} | Mode: Full`);
-
-      return { slOrderId: `native-tpsl-${rawSymbol}`, tpOrderId: tpPrice ? `native-tpsl-${rawSymbol}` : null };
-    } catch (error) {
-      console.error(`[${this.executorMode} EXECUTION] ❌ [v10.9] Error en Native Trading Stop: ${error.message}`);
-      throw error;
+      order = await this.hyperliquid.createMarketOrder(symbol, side, safeAmount, marketPrice);
+    } else if (orderType === 'LIMIT' && price) {
+      let safePrice;
+      try {
+        safePrice = parseFloat(this.hyperliquid.priceToPrecision(symbol, price));
+      } catch (e) {
+        safePrice = parseFloat(price);
+      }
+      order = await this.hyperliquid.createLimitOrder(symbol, side, safeAmount, safePrice);
+    } else if (orderType === 'LIMIT_MAKER' && price) {
+      // GHOST SNIPER — Post-Only limit with user-specified price (no dynamic calc)
+      let safeMakerPrice;
+      try {
+        safeMakerPrice = parseFloat(this.hyperliquid.priceToPrecision(symbol, price));
+      } catch (e) {
+        safeMakerPrice = parseFloat(price);
+      }
+      try {
+        order = await this.hyperliquid.createOrder(symbol, 'limit', side, safeAmount, safeMakerPrice, { postOnly: true });
+        console.log(`[GHOST-SNIPER] ✅ MAKER FILLED | ${symbol} | ${side} | ${safeAmount} @ $${safeMakerPrice}`);
+      } catch (err) {
+        const isPostOnlyReject = err?.message?.match(/post.?only|would.?cross|immediately.?match|Alo/i);
+        if (isPostOnlyReject) {
+          console.log(`[GHOST-SNIPER] ↻ POST-ONLY REJECTED | ${symbol} | price: $${safeMakerPrice} | recalculating...`);
+          return {
+            status: 'POST_ONLY_REJECTED',
+            price: safeMakerPrice, symbol, side, amount: safeAmount,
+            _makerDebug: { makerPrice: safeMakerPrice }
+          };
+        }
+        throw err;
+      }
+    } else if (orderType === 'LIMIT_MAKER_DYNAMIC') {
+      // ━━ GHOST SNIPER ELITE v1.0 — DYNAMIC MAKER ORDER [LEY 5] ━━
+      // [FASE Q] Leer Q-Value para ajuste dinámico de offset
+      let ghostQ = 0;
+      try {
+        const baseSymbol = symbol.replace(/[/:].*$/, '');
+        const qRaw = await this.redis.hget('selflearning:q_table', `ghost:${baseSymbol}`);
+        ghostQ = qRaw ? parseFloat(qRaw) : 0;
+      } catch (_) {}
+      let makerPrice;
+      try {
+        const ob = await this.fetchOrderBook(symbol, 10);
+        const bestBid = ob.bids?.[0]?.[0] || 0;
+        const bestAsk = ob.asks?.[0]?.[0] || 0;
+        const volatility = (atrValue > 0 && marketPrice > 0) ? atrValue / marketPrice : 0.01;
+        const imbalance = this._calcImbalance(ob);
+        makerPrice = this.calculateOptimalMakerPrice(side, bestBid, bestAsk, volatility, imbalance, ghostQ);
+      } catch (_) {
+        makerPrice = price || marketPrice;
+      }
+      // [FASE Q] Q < -1.0 → saltar Maker directo a fallback
+      if (makerPrice === null) {
+        return {
+          status: 'Q_SKIP_MAKER',
+          price: 0, symbol, side, amount: safeAmount,
+          _qValue: ghostQ,
+          _makerDebug: { qValue: ghostQ, reason: 'Q_TABLE_SKIP' }
+        };
+      }
+      let safeMakerPrice;
+      try {
+        safeMakerPrice = parseFloat(this.hyperliquid.priceToPrecision(symbol, makerPrice));
+      } catch (e) {
+        safeMakerPrice = parseFloat(makerPrice);
+      }
+      try {
+        order = await this.hyperliquid.createOrder(symbol, 'limit', side, safeAmount, safeMakerPrice, { postOnly: true });
+        console.log(`[GHOST-SNIPER] ✅ MAKER FILLED | ${symbol} | ${side} | ${safeAmount} @ $${safeMakerPrice}`);
+      } catch (err) {
+        const isPostOnlyReject = err?.message?.match(/post.?only|would.?cross|immediately.?match|Alo/i);
+        if (isPostOnlyReject) {
+          console.log(`[GHOST-SNIPER] ↻ POST-ONLY REJECTED | ${symbol} | price: $${safeMakerPrice} | recalculating...`);
+          return {
+            status: 'POST_ONLY_REJECTED',
+            price: safeMakerPrice,
+            symbol,
+            side,
+            amount: safeAmount,
+            _makerDebug: { makerPrice: safeMakerPrice, volatility, bestBid: makerPrice }
+          };
+        }
+        throw err;
+      }
+    } else {
+      throw new Error(`Tipo de orden no soportado: ${orderType}`);
     }
-  }
 
-  /**
-   * Cancela una orden en BYBIT (MUSCLE)
-   * @param {string} symbol - Símbolo
-   * @param {string} orderId - ID de la orden
-   * @returns {Promise<Object>} Resultado de cancelación
-   */
-  async cancelOrder(symbol, orderId) {
-    if (!this.muscle || this.executorMode !== 'LIVE') {
-      console.log(`[${this.executorMode}] Simulated cancel for order ${orderId}`);
-      return { id: orderId, status: 'canceled' };
-    }
+    console.log(`[HYPERLIQUID] ✅ ID: ${order.id} | ${order.side} | ${order.amount} @ $${order.average || order.price}`);
 
+    // Post-fill SL/TP
+    const closeSide = side === 'buy' ? 'sell' : 'buy';
+    const filledAmount = parseFloat(order.amount || safeAmount);
+    let safeFillAmount;
     try {
-      const result = await this.muscle.cancelOrder(orderId, symbol);
-      return result;
-    } catch (err) {
-      console.error(`[${this.executorMode} EXECUTION] ❌ Error cancelando orden: ${err.message}`);
-      throw err;
+      safeFillAmount = parseFloat(this.hyperliquid.amountToPrecision(symbol, filledAmount));
+    } catch (e) {
+      safeFillAmount = filledAmount;
+    }
+
+    if (slValue && slValue > 0) {
+      try {
+        let safeSlPrice;
+        try {
+          safeSlPrice = parseFloat(this.hyperliquid.priceToPrecision(symbol, slValue));
+        } catch (e) {
+          safeSlPrice = slValue;
+        }
+        await this.hyperliquid.createOrder(symbol, 'stop', closeSide, safeFillAmount, safeSlPrice, {
+          stopPrice: safeSlPrice, reduceOnly: true, triggerType: 'mark',
+        });
+        console.log(`[HYPERLIQUID] 🛡️ SL: $${safeSlPrice}`);
+      } catch (slErr) {
+        console.error(`[HYPERLIQUID] ⚠️ Error SL: ${slErr.message}`);
+      }
+    }
+
+    if (tpValue && tpValue > 0) {
+      try {
+        let safeTpPrice;
+        try {
+          safeTpPrice = parseFloat(this.hyperliquid.priceToPrecision(symbol, tpValue));
+        } catch (e) {
+          safeTpPrice = tpValue;
+        }
+        await this.hyperliquid.createOrder(symbol, 'limit', closeSide, safeFillAmount, safeTpPrice, {
+          postOnly: true, reduceOnly: true,
+        });
+        console.log(`[GHOST-SNIPER] 🎯 TP MAKER: $${safeTpPrice}`);
+      } catch (tpErr) {
+        console.error(`[HYPERLIQUID] ⚠️ Error TP: ${tpErr.message}`);
+      }
+    }
+
+    return {
+      id: order.id, symbol: order.symbol, side: order.side,
+      amount: order.amount, price: order.average || order.price,
+      average: order.average || order.price, status: order.status,
+      timestamp: order.timestamp, datetime: order.datetime
+    };
+  }
+
+  async _withRetry(fn, label, maxRetries = 3) {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        const isRetryable = err?.statusCode >= 500 ||
+                            err?.message?.includes('timeout') ||
+                            err?.message?.includes('ECONNRESET') ||
+                            err?.message?.includes('rate limit') ||
+                            err?.message?.includes('502') ||
+                            err?.message?.includes('503') ||
+                            err?.message?.includes('Gateway') ||
+                            err?.message?.includes('Service Unavailable');
+        if (attempt === maxRetries || !isRetryable) throw err;
+        const delay = Math.min(1000 * Math.pow(2, attempt - 1), 10000);
+        console.log(`[RETRY] ${label} attempt ${attempt}/${maxRetries} — ${err.message.substring(0, 80)} — ${delay}ms`);
+        await new Promise(r => setTimeout(r, delay));
+      }
     }
   }
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // UTILITY METHODS
-  // ═══════════════════════════════════════════════════════════════════════════
+  isReady() {
+    return this.initialized && this.hyperliquid !== null;
+  }
 
-  /**
-   * Verifica conexión con ambos exchanges
-   */
   async checkConnection() {
-    const status = { brain: false, muscle: false };
-
+    const status = { brain: false, hyperliquid: false };
     if (this.brain) {
-      try {
-        await this.brain.fetchTime();
-        status.brain = true;
-      } catch (e) { /* Ignore */ }
+      try { await this.brain.fetchTime(); status.brain = true; } catch (_) {}
     }
-
-    if (this.muscle && this.executorMode === 'LIVE') {
-      try {
-        await this.muscle.fetchTime();
-        status.muscle = true;
-      } catch (e) { /* Ignore */ }
+    if (this.hyperliquid) {
+      try { await this.hyperliquid.fetchTime(); status.hyperliquid = true; } catch (_) {}
     }
-
     return status;
   }
 
-  /**
-   * Verifica si el motor está listo para operar
-   */
-  isReady() {
-    if (this.executorMode === 'LIVE') {
-      return this.initialized && this.muscle !== null;
-    }
-    return this.initialized;
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // RECONCILIATION API: Query & Manage Bybit Positions
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  /**
-   * Fetches all open positions from Bybit (LIVE mode only).
-   * Returns an array of { symbol, side, size, entryPrice, unrealisedPnl }.
-   * PAPER mode returns empty array (no exchange to query).
-   */
-  async fetchOpenPositions() {
-    if (!this.muscle || this.executorMode !== 'LIVE') {
-      return [];
-    }
-
+  // POSITION MANAGEMENT
+  async fetchOpenPositions(exchange = 'hyperliquid') {
+    if (!this.hyperliquid) return [];
     try {
-      if (!this.muscle.markets || Object.keys(this.muscle.markets).length === 0) {
-        await this.muscle.loadMarkets();
-      }
-
-      const response = await this.muscle.privateGetV5PositionList({
-        category: 'linear',
-        settleCoin: 'USDT'
-      });
-
-      const positions = response?.result?.list || [];
-      const openPositions = [];
-
-      for (const pos of positions) {
-        const size = parseFloat(pos.size || 0);
-        if (size > 0) {
-          openPositions.push({
-            symbol: pos.symbol,
-            normalizedSymbol: `${pos.symbol.replace('USDT', '')}/USDT:USDT`,
-            side: pos.side === 'Buy' ? 'buy' : 'sell',
-            size,
-            entryPrice: parseFloat(pos.avgPrice || 0),
-            unrealisedPnl: parseFloat(pos.unrealisedPnl || 0),
-            stopLoss: parseFloat(pos.stopLoss || 0),
-            takeProfit: parseFloat(pos.takeProfit || 0),
-          });
-        }
-      }
-
-      console.log(`[MULTI-EX ENGINE] 📊 Bybit open positions: ${openPositions.length}`);
-      return openPositions;
+      const positions = await this.hyperliquid.fetchPositions();
+      return positions
+        .filter(p => parseFloat(p.size || p.contracts || 0) > 0)
+        .map(pos => ({
+          symbol: pos.symbol,
+          normalizedSymbol: pos.symbol,
+          side: pos.side || (pos.direction || '').toLowerCase(),
+          size: parseFloat(pos.size || pos.contracts || 0),
+          entryPrice: parseFloat(pos.entryPrice || 0),
+          unrealisedPnl: parseFloat(pos.unrealisedPnl || pos.unrealizedPnl || 0),
+          stopLoss: parseFloat(pos.stopLoss || 0),
+          takeProfit: parseFloat(pos.takeProfit || 0),
+          exchange: 'hyperliquid',
+        }));
     } catch (err) {
-      console.error(`[MULTI-EX ENGINE] ❌ Error fetching Bybit positions: ${err.message}`);
+      console.error(`[HYPERLIQUID] ❌ fetchOpenPositions: ${err.message}`);
       return [];
     }
   }
 
-  /**
-   * Updates the Trading Stop (SL/TP) on an existing Bybit position.
-   * Called when the bot's trailing SL moves — syncs the new SL to Bybit servers.
-   * @param {string} symbol - CCXT normalized symbol (e.g., 'BTC/USDT:USDT')
-   * @param {string} side - 'buy' or 'sell'
-   * @param {number} stopLoss - New stop-loss price
-   * @param {number|null} takeProfit - New take-profit price (optional)
-   */
-  // [LEY 4] updateTradingStop — sync trailing SL a Bybit native Trading Stop
-  // [v10.15.2 HOTFIX] — Elimina Error 10001 "StopLoss should lower than base_price"
-  // Validates against BOTH currentPrice AND entryPrice (base_price).
-  // Bybit compares SL against base_price (entry), not just current price.
-  async updateTradingStop(symbol, side, stopLoss, takeProfit = null, entryPrice = null) {
-    if (!this.muscle || this.executorMode !== 'LIVE') {
-      console.log(`[${this.executorMode}] 📐 [TRAILING STOP] Simulated update: SL @ ${stopLoss}${takeProfit ? ` | TP @ ${takeProfit}` : ''} | ${symbol}`);
-      return true;
-    }
-
-    const normalizedSymbol = this._normalizeSymbol(symbol);
-    const rawSymbol = this._toRawBybitSymbol(normalizedSymbol);
+  async updateTradingStop(symbol, side, stopLoss, takeProfit = null, entryPrice = null, exchange = 'hyperliquid') {
+    if (!this.hyperliquid) return false;
     const normalizedSide = this._normalizeSide(side);
+    const closeSide = normalizedSide === 'buy' ? 'sell' : 'buy';
 
     try {
-      let slPrice;
-      try {
-        slPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, stopLoss));
-      } catch (e) {
-        slPrice = parseFloat(stopLoss);
-      }
-
-      // [v10.15.2] Validate SL against BOTH current price AND entry price (base_price)
-      // Bybit Error 10001: "StopLoss should lower than base_price" for BUY positions
-      // Profit Lock can push SL above entry price (BE + 0.8%), which Bybit rejects.
       const currentPrice = await this.getRealPrice(symbol);
       const basePrice = entryPrice ? parseFloat(entryPrice) : null;
-      
+      const slPrice = parseFloat(stopLoss);
+
       if (normalizedSide === 'buy') {
-        // BUY/LONG: SL must be < currentPrice AND < basePrice (entry)
-        if (currentPrice && currentPrice > 0 && slPrice >= currentPrice) {
-          console.log(`[MULTI-EX ENGINE] ⚠️ [TRAILING STOP] SKIP: SL $${slPrice} >= current price $${currentPrice} — invalid for BUY ${rawSymbol}.`);
-          return false;
-        }
-        if (basePrice && basePrice > 0 && slPrice >= basePrice) {
-          console.log(`[MULTI-EX ENGINE] ⚠️ [PROFIT-LOCK] SKIP: SL $${slPrice} >= base_price $${basePrice} — Bybit Error 10001 for BUY ${rawSymbol}. Keeping current SL.`);
-          return false;
-        }
+        if (currentPrice && currentPrice > 0 && slPrice >= currentPrice) return false;
+        if (basePrice && basePrice > 0 && slPrice >= basePrice) return false;
       } else {
-        // SELL/SHORT: SL must be > currentPrice AND > basePrice (entry)
-        if (currentPrice && currentPrice > 0 && slPrice <= currentPrice) {
-          console.log(`[MULTI-EX ENGINE] ⚠️ [TRAILING STOP] SKIP: SL $${slPrice} <= current price $${currentPrice} — invalid for SELL ${rawSymbol}.`);
-          return false;
-        }
-        if (basePrice && basePrice > 0 && slPrice <= basePrice) {
-          console.log(`[MULTI-EX ENGINE] ⚠️ [PROFIT-LOCK] SKIP: SL $${slPrice} <= base_price $${basePrice} — Bybit Error 10001 for SELL ${rawSymbol}. Keeping current SL.`);
-          return false;
+        if (currentPrice && currentPrice > 0 && slPrice <= currentPrice) return false;
+        if (basePrice && basePrice > 0 && slPrice <= basePrice) return false;
+      }
+
+      let posAmount;
+      try {
+        const positions = await this.hyperliquid.fetchPositions([symbol]);
+        const pos = positions.find(p => parseFloat(p.contracts || p.contractSize || 0) > 0);
+        posAmount = pos ? parseFloat(pos.contracts || pos.contractSize || 0) : null;
+      } catch (_) {}
+      if (!posAmount || posAmount <= 0) {
+        console.warn(`[HL-TRAIL] ⚠️ Sin posición para ${symbol}`);
+        return false;
+      }
+
+      const openOrders = await this.hyperliquid.fetchOpenOrders(symbol);
+      for (const o of openOrders) {
+        if (o.type === 'stop' || o.stopPrice) {
+          try { await this.hyperliquid.cancelOrder(o.id, symbol); } catch (_) {}
         }
       }
 
-      const params = {
-        category: 'linear',
-        symbol: rawSymbol,
-        stopLoss: slPrice.toString(),
-        tpslMode: 'Full',
-        slOrderType: 'Market',
-        positionIdx: 0
-      };
+      let safeSlPrice;
+      try { safeSlPrice = parseFloat(this.hyperliquid.priceToPrecision(symbol, slPrice)); } catch (e) { safeSlPrice = slPrice; }
+      let safeAmount;
+      try { safeAmount = parseFloat(this.hyperliquid.amountToPrecision(symbol, posAmount)); } catch (e) { safeAmount = posAmount; }
 
-      if (takeProfit && parseFloat(takeProfit) > 0) {
-        let tpPrice;
-        try {
-          tpPrice = parseFloat(this.muscle.priceToPrecision(normalizedSymbol, takeProfit));
-        } catch (e) {
-          tpPrice = parseFloat(takeProfit);
-        }
-        params.takeProfit = tpPrice.toString();
-        params.tpOrderType = 'Market';
-      }
-
-      await this.muscle.privatePostV5PositionTradingStop(params);
-
-      console.log(`[MULTI-EX ENGINE] 📐 [TRAILING STOP] Movido a $${slPrice}${takeProfit ? ` | TP: $${takeProfit}` : ''} en Bybit para ${rawSymbol}`);
+      await this.hyperliquid.createOrder(symbol, 'stop', closeSide, safeAmount, safeSlPrice, {
+        stopPrice: safeSlPrice, reduceOnly: true, triggerType: 'mark',
+      });
+      console.log(`[HL-TRAIL] ✅ SL movido a $${safeSlPrice} para ${symbol}`);
       return true;
-    } catch (err) {
-      const errMsg = typeof err.message === 'string' ? err.message : String(err.message || '');
-      // [v13.5.1 FIX] Ghost trade: Bybit returns 10001 "can not set tp/sl/ts for zero position"
-      // when the position was already closed but Redis still has stale data.
-      // Purge it from Redis immediately to stop the error loop.
-      if (errMsg.includes('10001') || errMsg.includes('zero position')) {
-        console.warn(`[MULTI-EX ENGINE] 🧹 [GHOST-FIX] ${rawSymbol} — Bybit 10001 zero position. Purging from Redis.`);
-        try {
-          const redis = this._ghostRedis || (this._ghostRedis = new (require('ioredis'))({ host: '127.0.0.1', port: 6379, maxRetriesPerRequest: 1 }));
-          const prefix = this.executorMode === 'LIVE' ? 'executor:live' : 'executor:paper';
-          const openTradesKey = `${prefix}:open_trades`;
-          const members = await redis.smembers(openTradesKey);
-          for (const m of members) {
-            try { const t = JSON.parse(m); if (t.symbol === normalizedSymbol) await redis.srem(openTradesKey, m); } catch(_) {}
-          }
-          await redis.del(`${prefix}:order:${normalizedSymbol}`);
-        } catch (redisErr) {
-          // [LEY 6] Silently skip Redis errors — never crash for ghost cleanup
-        }
-      }
-      console.error(`[MULTI-EX ENGINE] ❌ [TRAILING STOP] Error actualizando Trading Stop para ${rawSymbol}: ${errMsg}`);
+    } catch (e) {
+      console.error(`[HL-TRAIL] ❌ Error: ${e.message}`);
       return false;
     }
   }
 
-  /**
-   * Closes a position on Bybit with a market reduce-only order.
-   * Called when the bot's exit logic triggers (TP/SL/trailing/timeout).
-   * @param {string} symbol - Symbol (e.g., 'BTC/USDT:USDT' or 'BTCUSDT')
-   * @param {string} side - Original position side ('buy'/'sell' or 'LONG'/'SHORT')
-   * @param {number} amount - Position size to close
-   */
-  async closePosition(symbol, side, amount) {
-    if (!this.muscle || this.executorMode !== 'LIVE') {
-      console.log(`[${this.executorMode}] 📝 [SIMULATED CLOSE] ${side === 'buy' ? 'sell' : 'buy'} ${amount} ${symbol}`);
-      return { status: 'simulated_close' };
-    }
-
-    const normalizedSymbol = this._normalizeSymbol(symbol);
-    const normalizedSide = this._normalizeSide(side);
-    const closeSide = normalizedSide === 'buy' ? 'sell' : 'buy';
-
-    let orderAmount;
-    try {
-      if (!this.muscle.markets || Object.keys(this.muscle.markets).length === 0) {
-        await this.muscle.loadMarkets();
-      }
-      orderAmount = parseFloat(this.muscle.amountToPrecision(normalizedSymbol, amount));
-    } catch (e) {
-      orderAmount = parseFloat(amount);
-    }
-
-    try {
-      const order = await this.muscle.createMarketOrder(normalizedSymbol, closeSide, orderAmount, undefined, {
-        reduceOnly: true
-      });
-
-      console.log(`[MULTI-EX ENGINE] ✅ [CLOSE POSITION] ${closeSide} ${orderAmount} ${normalizedSymbol} | Order: ${order.id}`);
-      return order;
-    } catch (err) {
-      console.error(`[MULTI-EX ENGINE] ❌ [CLOSE POSITION] Error cerrando ${normalizedSymbol}: ${err.message}`);
-
+  async closePosition(symbol, side, amount, exchange = 'hyperliquid') {
+    if (!this.hyperliquid) return { status: 'no_hyperliquid' };
+    const closeSide = this._normalizeSide(side) === 'buy' ? 'sell' : 'buy';
+    const hlSymbol = this._normalizeSymbolForHyperliquid(symbol);
+    let safeAmount, marketPrice;
+    try { safeAmount = parseFloat(this.hyperliquid.amountToPrecision(hlSymbol, amount)); } catch (e) { safeAmount = parseFloat(amount); }
+    try { marketPrice = await this.getRealPrice(symbol); } catch (_) {}
+    if (!marketPrice) {
       try {
-        const rawSymbol = this._toRawBybitSymbol(normalizedSymbol);
-        const positions = await this.muscle.privateGetV5PositionList({
-          category: 'linear',
-          symbol: rawSymbol
-        });
-        const hasPosition = positions?.result?.list?.some(p =>
-          parseFloat(p.size) > 0 && p.symbol === rawSymbol
-        );
-        if (!hasPosition) {
-          console.log(`[MULTI-EX ENGINE] ℹ️ [CLOSE POSITION] ${rawSymbol} ya cerrado en Bybit — limpiando Redis`);
-          return { status: 'already_closed' };
-        }
+        const pos = (await this.hyperliquid.fetchPositions([hlSymbol])).find(p => parseFloat(p.contracts || 0) > 0);
+        marketPrice = pos ? parseFloat(pos.markPrice || pos.lastPrice) : null;
       } catch (_) {}
-
-      return null;
     }
-  }
-
-  /**
-   * Fetches the current Trading Stop (SL/TP) from Bybit for a given position.
-   * Used by reconciliation to verify the native SL/TP matches what the bot expects.
-   * @param {string} symbol - Raw Bybit symbol (e.g., 'BTCUSDT')
-   */
-  async fetchPositionTradingStop(symbol) {
-    if (!this.muscle || this.executorMode !== 'LIVE') return null;
-
     try {
-      const response = await this.muscle.privateGetV5PositionList({
-        category: 'linear',
-        symbol
-      });
-
-      const pos = response?.result?.list?.[0];
-      if (!pos || parseFloat(pos.size) <= 0) return null;
-
-      return {
-        symbol: pos.symbol,
-        side: pos.side,
-        size: parseFloat(pos.size),
-        stopLoss: parseFloat(pos.stopLoss || 0),
-        takeProfit: parseFloat(pos.takeProfit || 0),
-        entryPrice: parseFloat(pos.avgPrice || 0),
-      };
-    } catch (err) {
-      console.error(`[MULTI-EX ENGINE] ❌ Error fetching Trading Stop for ${symbol}: ${err.message}`);
+      const order = await this.hyperliquid.createMarketOrder(hlSymbol, closeSide, safeAmount, marketPrice, { reduceOnly: true });
+      console.log(`[HL-CLOSE] ✅ ${closeSide} ${safeAmount} ${hlSymbol} @ ${marketPrice || 'MARKET'}`);
+      return order;
+    } catch (e) {
+      console.error(`[HL-CLOSE] ❌ Error: ${e.message}`);
       return null;
     }
   }
 
-  /**
-   * Obtiene precio actual (desde Redis o BRAIN)
-   */
   async getRealPrice(symbol) {
     if (!this.redis) return null;
     try {
       const normalized = symbol.replace('/', '').replace('USDT', 'USDT');
       const price = await this.redis.get(`current_price:${normalized}`);
       return price ? parseFloat(price) : null;
-    } catch (e) {
+    } catch (_) { return null; }
+  }
+
+  // ━━ v15.10 OPERATION UMBILICAL CORD ━━
+  async getHyperliquidBalance() {
+    if (!this.hyperliquid) return null;
+    try {
+      const balance = await this.hyperliquid.fetchBalance();
+      // En Hyperliquid CCXT, el total se reporta usualmente en USDC o USDT
+      const total = balance?.total?.USDC || balance?.total?.USDT || 0;
+      return parseFloat(total);
+    } catch (err) {
+      console.error(`[HYPERLIQUID] ❌ getHyperliquidBalance: ${err.message}`);
       return null;
     }
   }
 }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// EXPORTAR INSTANCIA ÚNICA
-// ═══════════════════════════════════════════════════════════════════════════
 
 export default new MultiExchangeEngine();

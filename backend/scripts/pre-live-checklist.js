@@ -9,6 +9,7 @@ import chalk from 'chalk';
 
 const REDIS_HOST = process.env.REDIS_HOST || 'localhost';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379', 10);
+const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
 
 const redis = new Redis({ host: REDIS_HOST, port: REDIS_PORT, lazyConnect: true });
 
@@ -42,9 +43,7 @@ async function main() {
   check('Precios de mercado', prices.length > 0, `${prices.length} símbolos`);
   
   // 4. Verificar límites
-  const paperOpen = await redis.scard('executor:paper:open_trades');
-  const liveOpen = await redis.scard('executor:live:open_trades');
-  check('Límite PAPER (50)', paperOpen <= 50, `${paperOpen}/50`);
+  const liveOpen = await redis.scard(`executor:${MODE_PREFIX}:open_trades`);
   check('Límite LIVE (15)', liveOpen <= 15, `${liveOpen}/15`);
   
   // 5. Verificar métricas
@@ -58,7 +57,7 @@ async function main() {
   }
   
   // 6. Verificar fricción
-  const recentOrder = await redis.keys('executor:paper:order:*');
+  const recentOrder = await redis.keys(`executor:${MODE_PREFIX}:order:*`);
   let tieneFriccion = false;
   if (recentOrder.length > 0) {
     const order = JSON.parse(await redis.get(recentOrder[0]));

@@ -140,7 +140,6 @@ async function main() {
     const { filename, count } = await generateCSV(orders);
     
     const liveCount = orders.filter(o => o.executionMode === 'LIVE').length;
-    const paperCount = orders.filter(o => o.executionMode === 'PAPER').length;
     
     console.log(`✅ Exportación completada: ${filename} (${count} trades)`);
     
@@ -149,8 +148,7 @@ async function main() {
 🦅 <b>EtherAI - Reporte Semanal</b>
 
 📊 <b>Total Trades:</b> ${count}
-   • LIVE: ${liveCount}
-   • PAPER: ${paperCount}
+    • LIVE: ${liveCount}
 
 📁 <b>Archivo:</b> ${filename}
     `.trim();

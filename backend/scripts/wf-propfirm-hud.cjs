@@ -26,7 +26,7 @@ const CONFIG = {
     MAX_DRAWDOWN_LIMIT: parseFloat(process.env.PROP_MAX_DRAWDOWN_LIMIT || 10.0),
     PROFIT_TARGET: parseFloat(process.env.PROP_PROFIT_TARGET || 8.0),
     REFRESH_RATE: 3000, // 3 seconds
-    EXECUTOR_MODE: process.env.EXECUTOR_MODE || 'PAPER'
+    EXECUTOR_MODE: process.env.EXECUTOR_MODE || 'LIVE'
 };
 
 // [LEY 1] Mode detection — uses CONFIG.EXECUTOR_MODE for PropFirm dual-mode display

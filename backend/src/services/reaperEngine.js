@@ -1,6 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '../config/supabase.js';
 import multiExchangeEngine from '../engine/multiExchangeEngine.js';
+import { getSharedClient } from '../utils/redisClient.js';
+const _reaperRedis = getSharedClient();  // [LEY 10] Reaper metrics
 
 const TAKE_PROFIT_PCT = parseFloat(process.env.TAKE_PROFIT_PCT);
 if (isNaN(TAKE_PROFIT_PCT)) throw new Error('ReaperEngine: Missing TAKE_PROFIT_PCT');
@@ -122,14 +124,27 @@ async function runReaper(currentPrices, forceRun = false) {
                 if (shouldClose && closeReason) {
                     console.log(`[REAPER] 🔻 CERRANDO ${trade.symbol} | Razón: ${closeReason} | PnL: ${(pnlPct * 100).toFixed(2)}% | Entry: $${entryPrice} | Exit: $${livePrice}`);
                     
+                    // [LEY 10] Track reaper close metrics
+                    if (closeReason === 'TAKE_PROFIT') {
+                        _reaperRedis.incr('metrics:reaper_tp_maker_closes').catch(() => {});
+                        const takerFee = Math.abs(trade.amount || trade.size || 1) * livePrice * 0.00035;
+                        _reaperRedis.incrbyfloat('metrics:ghost_saved_fees_usd', takerFee).catch(() => {});
+                    } else if (closeReason === 'STOP_LOSS') {
+                        _reaperRedis.incr('metrics:reaper_sl_market_closes').catch(() => {});
+                    } else if (closeReason === 'TIMEOUT') {
+                        _reaperRedis.incr('metrics:reaper_timeout_market_closes').catch(() => {});
+                    }
+
                     try {
                         const closeSide = (trade.side === 'LONG' || trade.side === 'buy') ? 'SELL' : 'BUY';
+                        // [GHOST-SNIPER] TP closes as Maker (zero-fee), SL/timeout as MARKET (urgency)
+                        const orderType = closeReason === 'TAKE_PROFIT' ? 'LIMIT_MAKER_DYNAMIC' : 'MARKET';
                         const orderResult = await multiExchangeEngine.executeOrder(
                             trade.symbol,
                             closeSide,
                             trade.amount || trade.size || 1,
                             livePrice,
-                            'MARKET'
+                            orderType
                         );
                         
                         const finalExitPrice = orderResult.price || livePrice;
@@ -152,6 +167,7 @@ async function runReaper(currentPrices, forceRun = false) {
                         console.log(`[REAPER] ✅ Trade cerrado y registrado: ${trade.id}`);
                         
                     } catch (closeError) {
+                        _reaperRedis.incr('metrics:reaper_error_closes').catch(() => {});
                         console.error(`[REAPER] ❌ Error al cerrar posición para ${trade.symbol}:`, closeError.message);
                         console.log(`[REAPER] ℹ️ Registrando cierre en DB sin orden de exchange...`);
                         

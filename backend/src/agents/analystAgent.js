@@ -301,12 +301,12 @@ class AnalystAgent {
       // ━━ CAPA 1: Sector overlap (original) ━━
       const currentSector = await this.redis.get(`sector:${symbol}`) || SECTOR_DEFAULT;
       
-      const liveTrades = await this.redis.smembers('executor:live:open_trades');
+      const liveTrades = await this.redis.smembers(`executor:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}:open_trades`);
       const allOpenTrades = liveTrades;
 
       // [LEY 1] Anti-duplicado: verificar solo en el modo LIVE
        // NUNCA sumar o mezclar modos — esto causa Data Bleed
-       const signalMode = 'LIVE';
+       const signalMode = process.env.EXECUTOR_MODE || 'LIVE';
        const tradesToCheck = liveTrades;
        
        // ━━ Resolver sectores de trades abiertos desde Redis (pipeline para rendimiento) ━━
@@ -658,6 +658,30 @@ class AnalystAgent {
       await this.redis.incr('metrics:macro_trend_blocked');
       log(`🚫 RECHAZADO [MACRO-TREND]: ${symbol} — ${macroGate.reason} (BTC: ${macroGate.btcRegime})`);
       return rejected;
+    }
+
+    // [LEY 8] HUMAN FEEDBACK Q-TABLE GATE
+    const qTableKey = `livefire:${symbol}:${signalDirection}`;
+    let qValue = 0;
+    try {
+      const qRaw = await this.redis.hget('selflearning:q_table', qTableKey);
+      qValue = qRaw ? parseFloat(qRaw) : 0;
+    } catch (_) { /* non-blocking — default to neutral */ }
+    if (qValue < -1.0) {
+      const rejected = {
+        symbol, confirmed: false, rejectionReason: 'Q_TABLE_BLOCKED', confidenceScore: 0,
+        qValue, timestamp: Date.now(), processingTimeMs: Date.now() - startTime
+      };
+      await this.publish(CHANNELS.OUTPUT, rejected);
+      await this.logAnalysis(rejected);
+      await this.redis.incr('metrics:q_table_blocked');
+      log(`🚫 RECHAZADO [Q-TABLE]: ${symbol} ${signalDirection} — Q=${qValue.toFixed(4)} (aprendizaje de cierres previos)`);
+      return rejected;
+    }
+    if (qValue < 0) {
+      log(`⚠️ [Q-TABLE] ${symbol} ${signalDirection} — Q=${qValue.toFixed(4)} (castigo leve, permitido con penalización)`);
+    } else if (qValue > 0) {
+      log(`✅ [Q-TABLE] ${symbol} ${signalDirection} — Q=${qValue.toFixed(4)} (experiencia positiva previa)`);
     }
 
     // Choppiness Detection Barrier
@@ -1170,15 +1194,20 @@ class AnalystAgent {
 
   setupHeartbeat() {
     setInterval(async () => {
-      if (this.publisher?.status === 'ready') {
-        await this.publish('SYSTEM_HEARTBEAT', {
-          agent: 'analyst',
-          state: this.currentRegime,
-          timestamp: Date.now(),
-          status: 'Analizando señales'
-        });
-      }
-    }, 10000);
+      try {
+        if (this.redis?.status === 'ready') {
+          await this.redis.set('analyst:heartbeat', String(Date.now()), 'EX', 120);
+        }
+        if (this.publisher?.status === 'ready') {
+          await this.publish('SYSTEM_HEARTBEAT', {
+            agent: 'analyst',
+            state: this.currentRegime,
+            timestamp: Date.now(),
+            status: 'Analizando señales'
+          });
+        }
+      } catch (_) { /* non-blocking */ }
+    }, 15000);
   }
 
   async start() {

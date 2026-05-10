@@ -13,6 +13,9 @@ console.log('ADMIN_SECRET_KEY:', process.env.ADMIN_SECRET_KEY ? 'DEFINED (hidden
 console.log('JWT_SECRET:', process.env.JWT_SECRET ? 'DEFINED (hidden)' : 'UNDEFINED');
 console.log('----------------------------');
 
+const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'LIVE';
+const MODE_PREFIX = EXECUTOR_MODE.toLowerCase();
+
 import express from 'express';
 import cors from 'cors';
 import ccxt from 'ccxt';
@@ -69,7 +72,7 @@ global.wsConnected = false;
 // OMEGA SHIELD V229.0 - IRON SHIELD INTEGRATION
 // ==========================================
 import Redis from 'ioredis';
-import exchangeEngine from './src/engine/exchangeEngine.js';
+import multiExchangeEngine from './src/engine/multiExchangeEngine.js';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
@@ -770,7 +773,7 @@ import autoPilot from './src/utils/autoPilot.js';
 import { SWARM_CONFIG } from './src/config/swarmConfig.js';
 import { authMiddleware, tradingAuthMiddleware, adminOnlyMiddleware } from './src/middleware/auth.js';
 import { tradingLimiter, strictTradingLimiter, shadowTradeLimiter, generalLimiter, authLimiter, createCustomLimiter } from './src/middleware/rateLimit.js';
-import { validateShadowClose, validatePaperExecute, validateForceMarket, validateStrategyApply, validatePriceAlert, validateOptimizeRequest, validateBacktestRequest, validateBatchExecute } from './src/utils/schemas.js';
+import { validateShadowClose, validateForceMarket, validateStrategyApply, validatePriceAlert, validateOptimizeRequest, validateBacktestRequest, validateBatchExecute } from './src/utils/schemas.js';
 
 import sentimentEngine from './sentimentEngine.js';
 import mlPredictor from './mlPredictor.js';
@@ -1427,10 +1430,7 @@ io.on('connection', (socket) => {
 async function updateLiveState() {
     if (!swarmRedis) return;
     try {
-        const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
-        if (EXECUTOR_MODE !== 'LIVE') return;
-
-        const liveTrades = await swarmRedis.smembers('executor:live:open_trades').catch(() => []) || [];
+        const liveTrades = await swarmRedis.smembers(`executor:${MODE_PREFIX}:open_trades`).catch(() => []) || [];
         const positions = [];
         let totalUnrealized = 0;
 
@@ -1440,7 +1440,7 @@ async function updateLiveState() {
                 const tradeId = stub.tradeId || stub.id;
                 if (!tradeId) continue;
                 
-                const orderRaw = await swarmRedis.get(`executor:live:order:${tradeId}`).catch(() => null);
+                const orderRaw = await swarmRedis.get(`executor:${MODE_PREFIX}:order:${tradeId}`).catch(() => null);
                 if (orderRaw) {
                     const order = JSON.parse(orderRaw);
                     const symbol = order.symbol;
@@ -1467,7 +1467,7 @@ async function updateLiveState() {
         const equity = parseFloat(equityRaw) || (balance + totalUnrealized);
 
         // Journal sync for metrics
-        const journalRaw = await swarmRedis.lrange('journal:live:resolved_trades', 0, 50).catch(() => []);
+        const journalRaw = await swarmRedis.lrange(`journal:${MODE_PREFIX}:resolved_trades`, 0, 50).catch(() => []);
         let wins = 0;
         let total = 0;
         let totalRealized = 0;
@@ -1548,31 +1548,26 @@ setInterval(() => {
         }
     }
     
-    const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
+    const live = global.liveState || { positions: [], balance: 438, equity: 438, realizedPnl: 0, winRate: 0 };
     
-    // ━━ ETHERAI v10.0: LIVE-FIRE DATA SWITCHER ━━
-    if (EXECUTOR_MODE === 'LIVE') {
-        const live = global.liveState || { positions: [], balance: 438, equity: 438, realizedPnl: 0, winRate: 0 };
-        
-        io.emit('omni_state_update', {
-            positions: live.positions,
-            realizedPnl: live.realizedPnl,
-            balance: live.balance,
-            equity: live.equity,
-            winRate: live.winRate,
-            mode: 'LIVE',
-            timestamp: Date.now()
-        });
-        
-        // Compatibilidad con otros componentes que escuchan live_positions
-        io.emit('live_positions', live.positions.map(p => ({
-            ...p,
-            side: p.side === 'buy' || p.side === 'LONG' ? 'buy' : 'sell',
-            unrealizedPnl: p.unrealizedPnl
-        })));
-        
-        return; // Bypass shadowState logic
-    }
+    io.emit('omni_state_update', {
+        positions: live.positions,
+        realizedPnl: live.realizedPnl,
+        balance: live.balance,
+        equity: live.equity,
+        winRate: live.winRate,
+        mode: 'LIVE',
+        timestamp: Date.now()
+    });
+    
+    // Compatibilidad con otros componentes que escuchan live_positions
+    io.emit('live_positions', live.positions.map(p => ({
+        ...p,
+        side: p.side === 'buy' || p.side === 'LONG' ? 'buy' : 'sell',
+        unrealizedPnl: p.unrealizedPnl
+    })));
+    
+    return;
 
     const positionsArray = getPositionsArray();
     
@@ -1692,8 +1687,7 @@ setInterval(() => {
 async function buildCombatHudPayload() {
     if (!swarmRedis) return null;
     try {
-        const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
-        const prefix = EXECUTOR_MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+        const prefix = 'executor:live';
         
         // 1. ACTIVE POSITIONS (from wf-classic-hud.cjs logic)
         const trades = await swarmRedis.smembers(prefix + ':open_trades').catch(() => []) || [];
@@ -2183,7 +2177,7 @@ function ensureTodayTradesExist() {
 }
 
 // ==========================================
-// SHADOW EXCHANGE 2.0 - MOTOR DE PAPER TRADING
+// SHADOW EXCHANGE 2.0 - MOTOR DE TRADING
 // ==========================================
 const SHADOW_FILE = './data/shadow-state.json';
 
@@ -2343,21 +2337,7 @@ wal.initialize().then(() => {
     console.error('[WAL] ❌ Error inicializando WAL:', err.message);
 });
 
-const PAPER_CONFIG_SLIPPAGE_BASE = parseFloat(process.env.TRADE_SLIPPAGE);
-if (isNaN(PAPER_CONFIG_SLIPPAGE_BASE)) throw new Error('Missing TRADE_SLIPPAGE');
-const PAPER_CONFIG_FEE_TAKER = parseFloat(process.env.TRADE_FEE_TAKER);
-if (isNaN(PAPER_CONFIG_FEE_TAKER)) throw new Error('Missing TRADE_FEE_TAKER');
-const PAPER_CONFIG_FEE_MAKER = parseFloat(process.env.TRADE_FEE_MAKER);
-if (isNaN(PAPER_CONFIG_FEE_MAKER)) throw new Error('Missing TRADE_FEE_MAKER');
 
-// Advanced Paper Trading Config
-const PAPER_CONFIG = {
-    slippageBase: PAPER_CONFIG_SLIPPAGE_BASE,
-    slippageVolatilityMultiplier: 1.5,
-    marketImpactMultiplier: 0.0001,
-    feeTier: 'taker',
-    feeRates: { 'taker': PAPER_CONFIG_FEE_TAKER, 'vip': 0.0005, 'maker': PAPER_CONFIG_FEE_MAKER }
-};
 
 // ==========================================
 // SKYNET v3.2 - ESCUDO DE TITANIO (SHADOW MODE)
@@ -2483,26 +2463,6 @@ function createSkynetPosition(symbol, size, entryPrice) {
         partialClosed: false,
         entryTime: Date.now()
     };
-}
-
-function calculateAdvancedSlippage(symbol, size, isBuy) {
-    const price = shadowState.currentPrices[symbol] || 1000;
-    const notional = price * size;
-    
-    const baseSlippage = PAPER_CONFIG.slippageBase;
-    const volatility = shadowState.marketVolatility || 0.0005;
-    const marketImpact = notional * PAPER_CONFIG.marketImpactMultiplier;
-    
-    const totalSlippage = (baseSlippage + volatility + marketImpact) * PAPER_CONFIG.slippageVolatilityMultiplier;
-    
-    return isBuy ? 1 + totalSlippage : 1 - totalSlippage;
-}
-
-function calculateAdvancedFee(symbol, size, isMaker = false) {
-    const price = shadowState.currentPrices[symbol] || 1000;
-    const notional = price * size;
-    const feeTier = isMaker ? 'maker' : PAPER_CONFIG.feeTier;
-    return notional * PAPER_CONFIG.feeRates[feeTier];
 }
 
 // CORE UNBLOCK V245.0: New debounced save mechanism to prevent Mutex lock timeouts.
@@ -4609,7 +4569,7 @@ app.post('/api/live/kill-switch', async (req, res) => {
             }));
             
             // 3. Forzar EXECUTE_CLOSE para todas las operaciones vivas
-            const liveTrades = await swarmRedis.smembers('executor:live:open_trades').catch(() => []);
+            const liveTrades = await swarmRedis.smembers(`executor:${MODE_PREFIX}:open_trades`).catch(() => []);
             let closedCount = 0;
             for (const tradeJson of liveTrades) {
                 try {
@@ -4831,11 +4791,8 @@ app.get('/api/trades', async (req, res) => {
     let forensicTrades = [];
     try {
         if (swarmRedis) {
-            const [paperTrades, liveTrades] = await Promise.all([
-                swarmRedis.lrange('audit:trade_history:paper', 0, 49),
-                swarmRedis.lrange('audit:trade_history:live', 0, 49)
-            ]);
-            forensicTrades = [...paperTrades, ...liveTrades].map(t => {
+            const liveTrades = await swarmRedis.lrange('audit:trade_history:live', 0, 49).catch(() => []) || [];
+            forensicTrades = liveTrades.map(t => {
                 try { return JSON.parse(t); } catch (_) { return null; }
             }).filter(Boolean).map(t => ({
                 id: t.tradeId || 'unknown',
@@ -4885,11 +4842,6 @@ app.get('/api/trades', async (req, res) => {
             positionSizeUSD: (() => {
               const val = parseInt(process.env.POSITION_SIZE_USD);
               if (isNaN(val)) throw new Error('Missing POSITION_SIZE_USD');
-              return val;
-            })(),
-            paperMaxTrades: (() => {
-              const val = parseInt(process.env.PAPER_MAX_CONCURRENT_TRADES);
-              if (isNaN(val)) throw new Error('Missing PAPER_MAX_CONCURRENT_TRADES');
               return val;
             })(),
             liveMaxTrades: (() => {
@@ -6651,140 +6603,6 @@ app.get('/api/intelligence/intraday/:symbol', async (req, res) => {
 });
 
 // ==========================================
-// RESET PAPER TRADING BALANCE
-// ==========================================
-app.post('/api/paper/reset', (req, res) => {
-    shadowState.bank.balance = 400;
-    shadowState.bank.equity = 400;
-    shadowState.positions = [];
-    shadowState.tradesHistory = [];
-    shadowState.totalRealizedPnL = 0;
-    saveShadowState();
-    res.json({ success: true, message: 'Paper trading balance reset to $400', balance: 400 });
-});
-
-// ==========================================
-// ADVANCED PAPER TRADING (Realistic Slippage)
-// ==========================================
-app.post('/api/paper/execute', authMiddleware, strictTradingLimiter, validatePaperExecute(), async (req, res) => {
-    const { symbol, side, size, strategy } = req.body;
-    
-    try {
-        const cleanSymbol = symbol.replace('/', '');
-        const currentPrice = shadowState.currentPrices[cleanSymbol];
-        if (!currentPrice) {
-            return res.status(400).json({ error: 'Price not available' });
-        }
-        
-        const isBuy = side === 'buy';
-        const slippageMultiplier = calculateAdvancedSlippage(cleanSymbol, size, isBuy);
-        const execPrice = currentPrice * slippageMultiplier;
-        const notional = calculateNotional(execPrice, size);
-        const fee = calculateAdvancedFee(cleanSymbol, size);
-        
-        const maxRisk = safeMultiply(shadowState.bank.balance, 0.7);
-        const totalCost = safeAdd(notional, fee);
-        if (isBuy && totalCost > maxRisk) {
-            return res.status(400).json({ 
-                error: 'Risk limit exceeded',
-                details: { maxAllowed: maxRisk, requested: totalCost }
-            });
-        }
-        
-        if (isBuy && shadowState.bank.balance < totalCost) {
-            return res.status(400).json({ 
-                error: 'Insufficient funds',
-                details: { balance: shadowState.bank.balance, required: totalCost }
-            });
-        }
-        
-        let realizedPnl = 0;
-        const oppositeSide = isBuy ? 'sell' : 'buy';
-        const posIndex = shadowState.positions.findIndex(p => p.symbol === cleanSymbol && p.side === oppositeSide);
-        
-        if (posIndex !== -1) {
-            const pos = shadowState.positions[posIndex];
-            realizedPnl = calculatePnL(pos.entryPrice, execPrice, pos.size, safeAdd(pos.fee || 0, fee), isBuy ? 'sell' : 'buy');
-            shadowState.totalRealizedPnL = safeAdd(shadowState.totalRealizedPnL, realizedPnl);
-            shadowState.positions.splice(posIndex, 1);
-        } else {
-            const tpPrice = safeMultiply(execPrice, 1.005);
-            const slPrice = safeMultiply(execPrice, 0.997);
-            shadowState.positions.push({
-                id: `PAPER-${Date.now()}`,
-                symbol: cleanSymbol,
-                side: isBuy ? 'buy' : 'sell',
-                size,
-                entryPrice: execPrice,
-                unrealizedPnl: safeSubtract(0, fee),
-                fee,
-                tpPrice,
-                slPrice,
-                tpPercent: 0.5,
-                slPercent: 0.3,
-                strategy,
-                slippage: ((slippageMultiplier - 1) * 100).toFixed(3) + '%'
-            });
-        }
-        
-        if (isBuy) {
-            shadowState.bank.balance = safeSubtract(shadowState.bank.balance, totalCost);
-        } else {
-            shadowState.bank.balance = safeAdd(shadowState.bank.balance, safeSubtract(notional, fee));
-        }
-        
-        shadowState.tradesHistory.push({
-            id: `PAPER-${Date.now()}`,
-            symbol: cleanSymbol,
-            side,
-            size,
-            execPrice,
-            originalPrice: currentPrice,
-            slippage: ((slippageMultiplier - 1) * 100).toFixed(4) + '%',
-            fee,
-            realizedPnl,
-            time: Date.now(),
-            strategy,
-            isClosing: posIndex !== -1
-        });
-        
-        await saveShadowStateAsync();
-        
-        res.json({
-            success: true,
-            execution: {
-                symbol: cleanSymbol,
-                side,
-                size,
-                entryPrice: execPrice,
-                originalPrice: currentPrice,
-                slippagePercent: ((slippageMultiplier - 1) * 100).toFixed(4),
-                fee: fee.toFixed(4),
-                notional: notional.toFixed(2),
-                realizedPnl: realizedPnl.toFixed(4),
-                newBalance: shadowState.bank.balance.toFixed(2)
-            }
-        });
-    } catch (error) {
-        console.error('[PAPER TRADE ERROR]:', error.message);
-        res.status(500).json({ error: error.message });
-    }
-});
-
-app.get('/api/paper/config', (req, res) => {
-    res.json({
-        config: PAPER_CONFIG,
-        slippageSimulation: {
-            base: (PAPER_CONFIG.slippageBase * 100).toFixed(2) + '%',
-            volatilityRange: '0.0% - 0.15%',
-            marketImpact: 'Based on order size'
-        },
-        balance: shadowState.bank.balance,
-        openPositions: getPositionsArray().length
-    });
-});
-
-// ==========================================
 // HELPER: Standard Deviation
 // ==========================================
 Math.stddev = function(arr) {
@@ -6900,17 +6718,12 @@ app.get('/api/demo/leads', authMiddleware, adminOnlyMiddleware, (req, res) => {
 
 app.post('/api/execute-batch', async (req, res) => {
     const { tranches, asset = 'BTC/USDT' } = req.body;
-    const isLiveTrading = process.env.LIVE_TRADING === 'true';
+    const isLiveTrading = true;
 
     try {
         const results = [];
         
-        if (!isLiveTrading) {
-            console.log('[PAPER ENGINE] Modo simulación activo - Ejecutando trades virtuales');
-            await notify(`📋 *PAPER TRADING MODE*\nEjecutando ${tranches?.length || 0} tranches en modo simulación.`);
-        } else {
-            await notify(`🚀 *NUEVO BLUEPRINT RECIBIDO*\nIniciando despliegue de ${tranches.length} tramos.`);
-        }
+        await notify(`🚀 *NUEVO BLUEPRINT RECIBIDO*\nIniciando despliegue de ${tranches.length} tramos.`);
         
         const symbol = asset.replace('USDT', '/USDT') + ':USDT';
         let successCount = 0;
@@ -6919,72 +6732,22 @@ app.post('/api/execute-batch', async (req, res) => {
             if (tranche.amount > 0 && typeof tranche.target === 'number') {
                 const side = tranche.type === 'HEDGE' ? 'sell' : 'buy';
                 const amountInAsset = (tranche.amount / tranche.target).toFixed(4);
-                let currentPrice = tranche.target;
-                
-                try {
-                    const ticker = await global.binance.fetchTicker(symbol);
-                    currentPrice = ticker.last;
-                } catch (e) {
-                    console.warn('[PAPER] Precio de mercado no disponible, usando target');
-                }
 
-                if (isLiveTrading) {
-                    try {
-                        const order = await exchange.createLimitOrder(symbol, side, amountInAsset, tranche.target);
-                        await notify(`✅ *TRAMO: ${tranche.name}*\nID: \`${order.id}\`\n${side.toUpperCase()} ${amountInAsset} @ $${tranche.target}`);
-                        broadcast({ type: 'order_placed', tranche, orderId: order.id });
-                        successCount++;
-                        results.push({ tranche: tranche.name, orderId: order.id, status: 'success', mode: 'LIVE' });
-                    } catch (apiError) {
-                        console.error(`Error en tramo ${tranche.name}:`, apiError.message);
-                        await notify(`❌ *Fallo en ${tranche.name}*: ${apiError.message}`);
-                        results.push({ tranche: tranche.name, error: apiError.message, status: 'failed', mode: 'LIVE' });
-                    }
-                } else {
-                    try {
-                        const orderResult = await exchangeEngine.executeOrder(
-                            (tranche.symbol || asset.replace('/', '')),
-                            side === 'buy' ? 'BUY' : 'SELL',
-                            parseFloat(tranche.amount),
-                            currentPrice,
-                            'MARKET'
-                        );
-                        
-                        const paperTrade = {
-                            id: orderResult.id,
-                            symbol: tranche.symbol || asset.replace('/', ''),
-                            side: side === 'buy' ? 'LONG' : 'SHORT',
-                            size: parseFloat(amountInAsset),
-                            entry_price: orderResult.price || currentPrice,
-                            amount: parseFloat(tranche.amount),
-                            leverage: tranche.leverage || (() => { const v = parseInt(process.env.MAX_LEVERAGE); if (isNaN(v)) throw new Error('Missing MAX_LEVERAGE'); return v; })(),
-                            hot_score: tranche.confidence || 85,
-                            execution_mode: 'PAPER',
-                            entry_time: new Date().toISOString(),
-                            status: 'OPEN'
-                        };
-                        
-                        await supabaseAdmin.from('execution_success').insert([paperTrade]);
-                        
-                        console.log(`[PAPER] ✅ Trade simulado: ${paperTrade.symbol} ${paperTrade.side} @ $${orderResult.price || currentPrice}`);
-                        successCount++;
-                        results.push({ 
-                            tranche: tranche.name, 
-                            orderId: paperTrade.id, 
-                            status: 'success', 
-                            mode: 'PAPER',
-                            entryPrice: currentPrice
-                        });
-                    } catch (paperError) {
-                        console.error(`Error en paper trade ${tranche.name}:`, paperError.message);
-                        results.push({ tranche: tranche.name, error: paperError.message, status: 'failed', mode: 'PAPER' });
-                    }
+                try {
+                    const order = await exchange.createLimitOrder(symbol, side, amountInAsset, tranche.target);
+                    await notify(`✅ *TRAMO: ${tranche.name}*\nID: \`${order.id}\`\n${side.toUpperCase()} ${amountInAsset} @ $${tranche.target}`);
+                    broadcast({ type: 'order_placed', tranche, orderId: order.id });
+                    successCount++;
+                    results.push({ tranche: tranche.name, orderId: order.id, status: 'success', mode: 'LIVE' });
+                } catch (apiError) {
+                    console.error(`Error en tramo ${tranche.name}:`, apiError.message);
+                    await notify(`❌ *Fallo en ${tranche.name}*: ${apiError.message}`);
+                    results.push({ tranche: tranche.name, error: apiError.message, status: 'failed', mode: 'LIVE' });
                 }
             }
         }
 
-        const modeMsg = isLiveTrading ? 'LIVE FIRE' : 'PAPER SIMULATION';
-        res.json({ success: true, executed: successCount, results, mode: modeMsg });
+        res.json({ success: true, executed: successCount, results, mode: 'LIVE FIRE' });
 
     } catch (error) {
         console.error("Error general:", error);
@@ -7076,8 +6839,7 @@ app.post('/api/execute/arm-trap', async (req, res) => {
         sl_percent = (() => { const v = parseFloat(process.env.STOP_LOSS_PCT); if (isNaN(v)) throw new Error('Missing STOP_LOSS_PCT'); return v * 100; })()
     } = req.body;
     
-    const isLiveTrading = process.env.LIVE_TRADING === 'true';
-    const mode = isLiveTrading ? 'LIVE' : 'PAPER';
+    const mode = 'LIVE';
     
     if (!symbol || !action) {
         return res.status(400).json({ error: 'symbol and action are required' });
@@ -7112,25 +6874,14 @@ app.post('/api/execute/arm-trap', async (req, res) => {
         // ========== FASE 1: EJECUCIÓN INSTANTÁNEA A MERCADO ==========
         let executionResult;
         
-        if (isLiveTrading && process.env.BINANCE_API_KEY && process.env.BINANCE_API_KEY !== 'your_api_key_here') {
-            executionResult = await exchangeEngine.executeOrder(
-                fullSymbol,
-                side,
-                parseFloat(amount),
-                null, // Mercado = sin precio
-                'MARKET'
-            );
-            console.log(`[REAPER-LIVE] ✅ Orden LIVE ejecutada en Binance:`, executionResult.id);
-        } else {
-            executionResult = await exchangeEngine.executeOrder(
-                fullSymbol,
-                side,
-                parseFloat(amount),
-                null,
-                'MARKET'
-            );
-            console.log(`[REAPER-LIVE] ✅ Orden PAPER ejecutada:`, executionResult.id);
-        }
+        executionResult = await multiExchangeEngine.executeOrder(
+            fullSymbol,
+            side,
+            parseFloat(amount),
+            null,
+            'MARKET'
+        );
+        console.log(`[REAPER-LIVE] ✅ Orden ejecutada en Hyperliquid:`, executionResult?.id);
 
         const entryPrice = executionResult.average || executionResult.price;
         const tpPrice = side === 'BUY' ? entryPrice * (1 + tp_percent / 100) : entryPrice * (1 - tp_percent / 100);
@@ -7331,8 +7082,6 @@ app.delete('/api/armed-traps/:id', async (req, res) => {
 // ==========================================
 app.put('/api/armed-traps/:id/execute', async (req, res) => {
     const { id } = req.params;
-    const isLiveTrading = process.env.LIVE_TRADING === 'true';
-    
     try {
         const { data: trap, error: trapError } = await supabaseAdmin
             .from('armed_traps')
@@ -7345,35 +7094,16 @@ app.put('/api/armed-traps/:id/execute', async (req, res) => {
         const symbol = trap.symbol;
         const side = trap.action.toLowerCase() === 'long' ? 'buy' : 'sell';
         
-        if (isLiveTrading) {
-            const fullSymbol = symbol.replace('USDT', '/USDT') + ':USDT';
-            const order = await exchange.createMarketOrder(fullSymbol, side, 0.001);
-            
-            await supabaseAdmin
-                .from('armed_traps')
-                .update({ status: 'EXECUTED' })
-                .eq('id', id);
-            
-            await notify(`🚀 *TRAP EJECUTADA (LIVE)*\n${side.toUpperCase()} 0.001 ${symbol} @ MERCADO\nOrder ID: ${order.id}`);
-            res.json({ success: true, mode: 'LIVE', order });
-        } else {
-            const paperOrder = await exchangeEngine.executeOrder(
-                symbol,
-                side === 'buy' ? 'BUY' : 'SELL',
-                parseFloat(trap.entry_price) || 0,
-                0.001,
-                'ARM_TRAP_EXEC',
-                'OMNI_MATRIX'
-            );
-            
-            await supabaseAdmin
-                .from('armed_traps')
-                .update({ status: 'EXECUTED' })
-                .eq('id', id);
-            
-            await notify(`📋 *TRAP EJECUTADA (PAPER)*\n${side.toUpperCase()} 0.001 ${symbol} @ $${trap.entry_price}\nID: ${paperOrder.id}`);
-            res.json({ success: true, mode: 'PAPER', order: paperOrder });
-        }
+        const fullSymbol = symbol.replace('USDT', '/USDT') + ':USDT';
+        const order = await exchange.createMarketOrder(fullSymbol, side, 0.001);
+        
+        await supabaseAdmin
+            .from('armed_traps')
+            .update({ status: 'EXECUTED' })
+            .eq('id', id);
+        
+        await notify(`🚀 *TRAP EJECUTADA (LIVE)*\n${side.toUpperCase()} 0.001 ${symbol} @ MERCADO\nOrder ID: ${order.id}`);
+        res.json({ success: true, mode: 'LIVE', order });
     } catch (error) {
         console.error('Error executing trap:', error.message);
         await notify(`❌ *TRAP EJECUCIÓN FALLO*\n${error.message}`);
@@ -7839,11 +7569,54 @@ async function proxyPanopticon(panopticonPath, req, res) {
 
 const panopticonLimiter = createCustomLimiter(60 * 1000, 10000, 'panopticon');
 
+async function proxyPanopticonPost(panopticonPath, req, res) {
+    try {
+        const response = await fetch(PANOPTICON_URL + panopticonPath, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(req.body),
+            signal: AbortSignal.timeout(8000)
+        });
+        const data = await response.json();
+        res.status(response.status).json(data);
+    } catch (err) {
+        res.status(502).json({ error: 'Panopticon service unavailable', detail: err.message });
+    }
+}
+
 app.get('/api/panopticon/health', panopticonLimiter, async (req, res) => proxyPanopticon('/api/health', req, res));
 app.get('/api/panopticon/redis-state', panopticonLimiter, async (req, res) => proxyPanopticon('/api/redis-state', req, res));
 app.get('/api/panopticon/anomalies', panopticonLimiter, async (req, res) => proxyPanopticon('/api/anomalies', req, res));
 app.get('/api/panopticon/pipeline-metrics', panopticonLimiter, async (req, res) => proxyPanopticon('/api/pipeline-metrics', req, res));
 app.get('/api/panopticon/omega-status', panopticonLimiter, async (req, res) => proxyPanopticon('/api/omega-status', req, res));
+app.get('/api/panopticon/ghost-sniper', panopticonLimiter, async (req, res) => proxyPanopticon('/api/ghost-sniper', req, res));
+app.get('/api/panopticon/qtable', panopticonLimiter, async (req, res) => proxyPanopticon('/api/qtable', req, res));
+app.get('/api/panopticon/qtable/export', panopticonLimiter, async (req, res) => proxyPanopticon('/api/qtable/export', req, res));
+app.post('/api/panopticon/qtable/reset', express.json(), async (req, res) => proxyPanopticonPost('/api/qtable/reset', req, res));
+app.post('/api/panopticon/qtable/import', express.json(), async (req, res) => proxyPanopticonPost('/api/qtable/import', req, res));
+app.get('/api/livefire/status', async (req, res) => {
+  try {
+    const { default: Redis } = await import('ioredis');
+    const r = new Redis({ host: '127.0.0.1', port: 6379, lazyConnect: true, maxRetriesPerRequest: 1 });
+    await r.connect();
+    const [stats, counter, pending, history] = await Promise.all([
+      r.hgetall('livefire:stats'),
+      r.get('livefire:counter'),
+      r.lrange('livefire:pending_trades', 0, -1),
+      r.lrange('livefire:history', 0, 9),
+    ]);
+    await r.quit();
+    res.json({
+      stats: stats || {},
+      totalFires: parseInt(counter) || 0,
+      pendingTrades: (pending || []).map(t => { try { return JSON.parse(t); } catch(e) { return t; } }),
+      recentHistory: (history || []).map(t => { try { return JSON.parse(t); } catch(e) { return t; } }),
+      timestamp: Date.now(),
+    });
+  } catch (err) {
+    res.status(502).json({ error: 'LiveFire status unavailable', detail: err.message });
+  }
+});
 
 httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`
@@ -8021,7 +7794,7 @@ app.get('/api/reports/omni-audit', async (req, res) => {
             totalSlippage: parseFloat(data.total.toFixed(3))
         })).sort((a, b) => b.avgSlippage - a.avgSlippage);
 
-        const execMode = process.env.LIVE_TRADING === 'true' ? 'LIVE' : 'PAPER';
+        const execMode = 'LIVE';
         
         const currentEquity = shadowState.bank?.equity || shadowState.bank?.balance || 1000;
         const peakEquity = shadowState.peakEquity || currentEquity;
@@ -8209,9 +7982,6 @@ ${regimeDesc}`;
         }
         if (hour >= 14 && hour <= 16) {
             macroEvents.push({ title: 'Liquidación Opciones', time: '10:00 EST', impact: 'ALTO', bias: 'VOLATILIDAD', desc: 'Riesgo de barrido de liquidez bidireccional.' });
-        }
-        if (aiSource === 'GROQ') {
-            macroEvents.push({ title: '🧠 Groq Inference', time: new Date().toLocaleTimeString(), impact: 'INFO', bias: 'BULLISH', desc: 'Cortex LLM activado - Síntesis ultrarrápida.' });
         }
         
         res.json({
@@ -8908,34 +8678,7 @@ setInterval(async () => {
             if (btcPrice > 0 && Math.abs(btcChange) > 0.5) {
                 console.log(`[AUTO-OPERATOR] 📊 Análisis de mercado: BTC $${btcPrice.toLocaleString()} (${btcChange > 0 ? '+' : ''}${btcChange.toFixed(2)}%)`);
                 
-                // Simular que encontramos una oportunidad
-                const isBullish = btcChange > 0;
-                const currentPrice = btcPrice;
-                
-                const isLiveTrading = process.env.LIVE_TRADING === 'true';
-                
-                if (!isLiveTrading && Math.abs(btcChange) > 1.5) {
-                    const paperTrade = {
-                        id: `AUTO-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-                        symbol: 'BTC',
-                        side: isBullish ? 'LONG' : 'SHORT',
-                        size: 0.001,
-                        entryPrice: currentPrice,
-                        amount: 10,
-                        leverage: (() => { const v = parseInt(process.env.MAX_LEVERAGE); if (isNaN(v)) throw new Error('Missing MAX_LEVERAGE'); return v; })(),
-                        timestamp: Date.now(),
-                        trigger: 'AUTO-OPERATOR'
-                    };
-                    
-                    const { error } = await supabaseAdmin.from('execution_success').insert([paperTrade]);
-                    
-                    if (error) {
-                        console.error(`[AUTO-OPERATOR] ❌ Error guardando trade:`, error.message);
-                    } else {
-                        console.log(`[AUTO-OPERATOR] ✅ Trade automático: ${paperTrade.symbol} ${paperTrade.side} @ $${currentPrice} (${btcChange > 0 ? '+' : ''}${btcChange.toFixed(2)}%)`);
-                        opportunitiesFound++;
-                    }
-                }
+                // LIVE only - skipping paper simulation
             }
         }
         
@@ -9018,12 +8761,11 @@ igniteNeuralBridge();
 // ═══════════════════════════════════════════════════════════════════
 app.get('/api/v7/status', async (req, res) => {
     try {
-        const [killSwitch, defconConfig, systemVersion, paperOpen, liveOpen, atrRanked] = await Promise.all([
+        const [killSwitch, defconConfig, systemVersion, liveOpen, atrRanked] = await Promise.all([
             swarmRedis?.get('sentinel:kill_switch'),
             swarmRedis?.get('system:defcon_config'),
             swarmRedis?.get('system:version'),
-            swarmRedis?.scard('executor:paper:open_trades'),
-            swarmRedis?.scard('executor:live:open_trades'),
+            swarmRedis?.scard(`executor:${MODE_PREFIX}:open_trades`),
             swarmRedis?.zrevrange('atr:ranked', 0, 9, 'WITHSCORES')
         ]);
 
@@ -9040,7 +8782,6 @@ app.get('/api/v7/status', async (req, res) => {
                 since: killSwitchData?.timestamp || null
             },
             defcon: defconConfig ? JSON.parse(defconConfig) : { liquidationDelayMs: 150, flashCrashThreshold: -0.09, sectorMaxConcurrent: 2 },
-            paperTrades: { open: paperOpen || 0, max: 8, positionSizeUSD: 50 },
             liveTrades: { open: liveOpen || 0, max: 8, positionSizeUSD: 50 },
             atrTop10: atrRanked ? atrRanked.reduce((acc, val, i) => {
                 if (i % 2 === 0 && atrRanked[i + 1]) acc[val] = parseFloat(atrRanked[i + 1]);

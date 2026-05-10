@@ -106,7 +106,6 @@ module.exports = {
         NODE_ENV: 'production',
         REDIS_HOST: process.env.REDIS_HOST || '127.0.0.1',
         REDIS_PORT: process.env.REDIS_PORT || '6379',
-        GROK_API_KEY: process.env.GROK_API_KEY || process.env.GROQ_API_KEY || '',
         OPTIMIZATION_INTERVAL: process.env.OPTIMIZATION_INTERVAL || '28800000'
       },
       error_file: './logs/optimizer-error.log',

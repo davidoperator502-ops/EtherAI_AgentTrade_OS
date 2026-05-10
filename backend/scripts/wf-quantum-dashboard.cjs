@@ -54,7 +54,7 @@ async function getOpenTradesCount() {
 async function getCapitalData() {
     try {
         const cap = JSON.parse(await redis.get('capital:allocation') || '{}');
-        const modeData = EXECUTOR_MODE === 'LIVE' ? cap.live : cap.paper;
+        const modeData = cap.live;
         return { doctrine: cap.doctrine || 'N/A', open: modeData?.openTrades || 0, max: 8, exposure: cap.totalExposure || 0, capital: cap.totalCapital || 10000 };
     } catch { return { doctrine: 'N/A', open: 0, max: 8, exposure: 0, capital: 10000 }; }
 }
@@ -86,14 +86,14 @@ async function render() {
     try {
         console.clear(); process.stdout.write('\x1B[2J\x1B[H');
         const ts = new Date().toISOString().replace('T', ' ').split('.')[0];
-        const mode = await redis.get('mode:current') || 'PAPER';
+        const mode = await redis.get('mode:current') || 'LIVE';
         const sl = await fetchFloat('berserker:stairlock:core',100);
         const b = await redis.get('berserker:active')==='true' ? C.red('ON ') : C.gray('OFF');
         // const op = await fetchJSON(MODE_PREFIX + ':open_trades_list',[]); // Removed - use set instead
         const rs = await fetchJSON(MODE_PREFIX + ':resolved_trades',[]);
         
         console.log(F.dim + ' '.repeat(78) + F.reset);
-        console.log(C.bold(C.cyan('  ETHERAI QUANTUM v9.0 CLASSIC | ' + ts + ' | ' + (mode==='LIVE'?'●':'○') + ' ' + mode)));
+        console.log(C.bold(C.cyan('  ETHERAI QUANTUM v9.0 CLASSIC | ' + ts + ' | ● LIVE')));
         console.log(F.dim + BOX.h.repeat(80) + F.reset);
         
         // SNIPER

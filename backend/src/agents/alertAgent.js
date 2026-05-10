@@ -140,7 +140,8 @@ function getEmoji(state) {
 }
 
 async function sendTradeAlert(data) {
-  const { symbol, direction, entryPrice, exitPrice, pnl, reason, state } = data;
+  const { symbol, direction, entryPrice, exitPrice, pnl, reason, state, exchange } = data;
+  const exchDisplay = exchange ? (exchange.toUpperCase() === 'HYPERLIQUID' ? '🟣 HL' : '🔵 BYBIT') : '';
   const emoji = getEmoji(reason || state);
   const pnlStr = pnl >= 0 ? `+${pnl.toFixed(2)}` : pnl.toFixed(2);
   
@@ -150,6 +151,7 @@ async function sendTradeAlert(data) {
     `Entry: $${formatPrice(entryPrice)}\n` +
     `Exit: $${formatPrice(exitPrice)}\n` +
     `PnL: <b>${pnlStr}</b>\n` +
+    `Exchange: ${exchDisplay || 'N/A'}\n` +
     `Hora: ${new Date().toLocaleString()}`;
   
   const embed = {
@@ -161,6 +163,7 @@ async function sendTradeAlert(data) {
       { name: 'Exit', value: formatPrice(exitPrice), inline: true },
       { name: 'PnL', value: pnlStr, inline: true },
       { name: 'Razón', value: reason || 'N/A', inline: true },
+      { name: 'Exchange', value: exchDisplay || 'N/A', inline: true },
       { name: 'Hora', value: new Date().toLocaleString(), inline: true }
     ],
     timestamp: new Date().toISOString()
@@ -180,6 +183,7 @@ async function sendTradeAlert(data) {
         <tr><td style="padding: 8px; border: 1px solid #333;"><strong>Exit</strong></td><td style="padding: 8px; border: 1px solid #333;">$${formatPrice(exitPrice)}</td></tr>
         <tr><td style="padding: 8px; border: 1px solid #333;"><strong>PnL</strong></td><td style="padding: 8px; border: 1px solid #333; color: ${pnlColor}; font-weight: bold;">$${pnlStr}</td></tr>
         <tr><td style="padding: 8px; border: 1px solid #333;"><strong>Razón</strong></td><td style="padding: 8px; border: 1px solid #333;">${reason || 'N/A'}</td></tr>
+        <tr><td style="padding: 8px; border: 1px solid #333;"><strong>Exchange</strong></td><td style="padding: 8px; border: 1px solid #333;">${exchDisplay || 'N/A'}</td></tr>
       </table>
       <p style="color: #666; margin-top: 20px;">EtherAI AgentTrade OS V9.0 - Frankfurt Server</p>
     </div>

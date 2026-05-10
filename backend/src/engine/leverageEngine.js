@@ -1,46 +1,58 @@
 /**
- * ETHERAI LEVERAGE REGIME ENGINE v1.0 — [v10.15 OMEGA-ALPHA]
- * =============================================================
- * Dynamic leverage calculation based on ATR volatility regimes.
- * Replaces static leverage with regime-adaptive multiplier.
+ * ETHERAI LEVERAGE REGIME ENGINE v3.0 — [v16.2.1 UNIFIED DOCTRINE]
+ * ===============================================================
+ * Unified source of truth for leverage calculation.
+ * Combines:
+ * 1. Volatility Regime (ATR-based)
+ * 2. Position Size Scaling (Omega Doctrine)
+ * 3. Absolute Volatility Protection (Memecoin Shield)
  * 
- * [LEY 6] Mitigación Data Bleed:
- * - Pure math — no mode-dependent Redis keys read or written
- * - No Redis sets modified — no Ghost Trade risk
- * - Single pure function export, no side effects
+ * [LEY 6] Mitigación Data Bleed: Pure math, no Redis.
  * 
- * @author EtherAI Lead AI Architect
- * @date 2026-05-02
+ * @author Chief Quant Architect
+ * @date 2026-05-08
  */
 
 /**
- * Calculates dynamic leverage based on current volatility vs 14-period average ATR.
+ * Calculates unified dynamic leverage.
  * 
- * Regime thresholds:
- *   - Low/Medium vol (currentATR <= 1.8 * avgATR14) → 10x
- *   - Elevated vol  (currentATR > 1.8 * avgATR14)  → 6x
- *   - Extreme vol   (currentATR > 2.5 * avgATR14)  → 3x
- * 
- * @param {number} currentATR - Current ATR value for the symbol
- * @param {number} avgATR14 - 14-period average ATR (baseline)
- * @returns {number} Dynamic leverage multiplier (3, 6, or 10)
+ * @param {Object} params
+ * @param {number} params.currentATR - Current ATR
+ * @param {number} params.avgATR14 - Baseline ATR
+ * @param {number} params.currentPrice - Market price
+ * @param {number} params.positionSizeUSD - Intended position size
+ * @param {number} params.effectiveCapital - Available capital
+ * @returns {number} Dynamic leverage multiplier (2, 3, 4, 6, 8, or 10)
  */
-function calculateDynamicLeverage(currentATR, avgATR14) {
-  if (!currentATR || currentATR <= 0 || !avgATR14 || avgATR14 <= 0) {
-    return 10; // No ATR data → default to max leverage (conservative)
+function calculateUnifiedLeverage({ currentATR, avgATR14, currentPrice, positionSizeUSD, effectiveCapital }) {
+  const maxCap = parseInt(process.env.MAX_LEVERAGE) || 10;
+  
+  // 1. BASE: Size-based scaling (Omega Doctrine v13.0)
+  // formula: floor(positionSize / capital * 2) + 3
+  let leverage = maxCap;
+  if (positionSizeUSD && effectiveCapital > 0) {
+     leverage = Math.max(3, Math.min(maxCap, Math.floor(positionSizeUSD / effectiveCapital * 2) + 3));
   }
 
-  const atrRatio = currentATR / avgATR14;
+  // 2. VOLATILITY PROTECTION (Neuro-Leverage v16.2)
+  if (currentATR > 0 && avgATR14 > 0) {
+    const atrRatio = currentATR / avgATR14;
+    const absVol = currentPrice > 0 ? (currentATR / currentPrice) * 100 : 0;
 
-  if (atrRatio > 2.5) {
-    return 3; // Extreme volatility — reduce to minimum
+    // Hyper Volatility (Memecoin crash protection)
+    if (absVol > 8.0) leverage = Math.min(leverage, 2);
+    // Extreme Volatility
+    else if (atrRatio > 2.5 || absVol > 5.0) leverage = Math.min(leverage, 3);
+    // Elevated Volatility
+    else if (atrRatio > 1.8 || absVol > 2.5) leverage = Math.min(leverage, 6);
   }
 
-  if (atrRatio > 1.8) {
-    return 6; // Elevated volatility — moderate reduction
-  }
-
-  return 10; // Low/medium volatility — full leverage
+  return Math.floor(leverage);
 }
 
-export { calculateDynamicLeverage };
+// Keep legacy for backward compatibility
+function calculateDynamicLeverage(currentATR, avgATR14, currentPrice = 0) {
+  return calculateUnifiedLeverage({ currentATR, avgATR14, currentPrice });
+}
+
+export { calculateUnifiedLeverage, calculateDynamicLeverage };

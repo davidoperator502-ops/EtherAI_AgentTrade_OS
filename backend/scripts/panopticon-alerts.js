@@ -87,6 +87,45 @@ async function checkPanopticonAlive() {
   } catch {}
 }
 
+// [FASE Q] PASO 14: Monitor Q-Table anomalies
+async function checkQTable() {
+  try {
+    const qTableRaw = await redis.hgetall('selflearning:q_table');
+    if (!qTableRaw) return;
+    const ghostEntries = Object.entries(qTableRaw)
+      .filter(([k]) => k.startsWith('ghost:'))
+      .map(([k, v]) => ({ symbol: k.replace('ghost:', ''), qValue: parseFloat(v) || 0 }));
+    if (ghostEntries.length < 3) return;
+
+    const skipSymbols = ghostEntries.filter(e => e.qValue < -1.0);
+    if (skipSymbols.length > 0) {
+      const key = throttleKey('QTABLE', 'skip');
+      if (canSend(key)) {
+        const list = skipSymbols.map(e => `${e.symbol} (${e.qValue.toFixed(2)})`).join(', ');
+        await sendTelegram(`🔴 <b>Q-TABLE SKIP MAKER</b>\n\n${skipSymbols.length} símbolos con Q < -1.0 (saltando Maker):\n${list}\n\n<i>${new Date().toISOString()}</i>`);
+        markSent(key);
+      }
+    }
+
+    if (skipSymbols.length > ghostEntries.length * 0.3) {
+      const key = throttleKey('QTABLE', 'critical_mass');
+      if (canSend(key)) {
+        await sendTelegram(`🚨 <b>Q-TABLE CRITICAL MASS</b>\n\n${skipSymbols.length}/${ghostEntries.length} (${(skipSymbols.length / ghostEntries.length * 100).toFixed(0)}%) símbolos en skip. Sistema puede estar perdiendo oportunidades.\n<i>${new Date().toISOString()}</i>`);
+        markSent(key);
+      }
+    }
+
+    const ghostSkipMaker = parseInt(await redis.get('metrics:ghost_q_skip_maker').catch(() => '0')) || 0;
+    if (ghostSkipMaker > 100) {
+      const key = throttleKey('QTABLE', 'high_skip');
+      if (canSend(key)) {
+        await sendTelegram(`⚠️ <b>Q-TABLE HIGH SKIP RATE</b>\n\n${ghostSkipMaker} skip-maker events registrados. Revisar condiciones de mercado.\n<i>${new Date().toISOString()}</i>`);
+        markSent(key);
+      }
+    }
+  } catch {}
+}
+
 async function start() {
   await redis.connect();
   await subscriber.connect();
@@ -121,10 +160,12 @@ async function start() {
   setInterval(async () => {
     await checkDeadman();
     await checkPanopticonAlive();
+    await checkQTable();
   }, 30000);
 
   await checkDeadman();
-  console.log('[PANOPTICON-ALERTS] Monitoring started (30s deadman check, 60s alert throttle)');
+  await checkQTable();
+  console.log('[PANOPTICON-ALERTS] Monitoring started (30s deadman check, 60s alert throttle, Q-Table anomaly detection)');
 }
 
 start().catch(e => {

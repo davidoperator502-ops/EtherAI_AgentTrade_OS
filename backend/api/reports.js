@@ -1,7 +1,6 @@
 // backend/api/reports.js - CORTEX BRIEFING V246.3
 // Enhanced: Dedicated Key, Predictive Prompt, Supabase Dedup, Cache, Cron, Scout
 import { Router } from 'express';
-import Groq from 'groq-sdk';
 import yahooFinance from 'yahoo-finance2';
 import cron from 'node-cron';
 import axios from 'axios';

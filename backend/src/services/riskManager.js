@@ -1,22 +1,13 @@
-import Redis from 'ioredis';
 import ccxt from 'ccxt';
 import { fileURLToPath } from 'url';
 import { getSmartFeeRate } from '../utils/smartFees.js';
 import { checkFeeViability, FEE_INTELLIGENCE_CONFIG_DEFAULTS } from '../utils/feeIntelligence.js';
-// [v13.5.4] GROQ ORACLE DISABLED: Removed for agility and simplicity
+import { getSharedClient, getSharedSubscriber } from '../utils/redisClient.js';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
 
-const redis = new Redis({
-  host: REDIS_HOST,
-  port: REDIS_PORT,
-  maxRetriesPerRequest: 3,
-  retryStrategy: (times) => Math.min(times * 200, 5000),
-  lazyConnect: true,
-  enableReadyCheck: true,
-  connectTimeout: 15000
-});
+const redis = getSharedClient();
 
 redis.on('error', (err) => {
   // Fencing: solo logear, NUNCA crashear el proceso por errores de Redis
@@ -108,65 +99,6 @@ const MAX_LEVERAGE = parseFloat(process.env.MAX_LEVERAGE);
 if (isNaN(MAX_LEVERAGE)) throw new Error('RiskManager: Missing MAX_LEVERAGE');
 
 // ═══════════════════════════════════════════════════════════════════════════════════
-// 🦅 PROP FIRM SHIELD v1.0 — Protección Institucional (MT5)
-// ═══════════════════════════════════════════════════════════════════════════════════
-const PROP_FIRM_CONFIG = {
-  ENABLED: process.env.PROP_FIRM_MODE === 'true',
-  DAILY_DRAWDOWN_LIMIT: parseFloat(process.env.PROP_DAILY_DRAWDOWN_LIMIT || '5.0'), // 5%
-  MAX_DRAWDOWN_LIMIT: parseFloat(process.env.PROP_MAX_DRAWDOWN_LIMIT || '10.0'),   // 10%
-  INITIAL_BALANCE: parseFloat(process.env.PROP_INITIAL_BALANCE || '100000'),      // $100k por defecto
-};
-
-let propDailyStartBalance = 0;
-let propFirmBreached = false;
-
-async function checkPropFirmCompliance(currentEquity, redisClient) {
-  if (!PROP_FIRM_CONFIG.ENABLED || propFirmBreached) return true;
-
-  try {
-    // 1. Cargar balance inicial del día desde Redis
-    const today = new Date().toISOString().split('T')[0];
-    const savedDate = await redisClient.get('prop:daily_date');
-    
-    if (savedDate !== today) {
-      // Nuevo día: El balance de inicio es la equidad actual (regla estándar de Prop Firm)
-      propDailyStartBalance = currentEquity;
-      await redisClient.set('prop:daily_date', today);
-      await redisClient.set('prop:daily_start_balance', propDailyStartBalance.toFixed(2));
-      console.log(`[PROP-SHIELD] 🌅 Nuevo día detectado. Balance Inicial: $${propDailyStartBalance.toFixed(2)}`);
-    } else {
-      const savedBalance = await redisClient.get('prop:daily_start_balance');
-      propDailyStartBalance = parseFloat(savedBalance) || PROP_FIRM_CONFIG.INITIAL_BALANCE;
-    }
-
-    // 2. Calcular Drawdown Diario
-    const dailyDrawdown = ((propDailyStartBalance - currentEquity) / propDailyStartBalance) * 100;
-    
-    // 3. Calcular Drawdown Total (desde el balance inicial absoluto)
-    const totalDrawdown = ((PROP_FIRM_CONFIG.INITIAL_BALANCE - currentEquity) / PROP_FIRM_CONFIG.INITIAL_BALANCE) * 100;
-
-    // 4. Verificación de Brechas
-    if (dailyDrawdown >= PROP_FIRM_CONFIG.DAILY_DRAWDOWN_LIMIT) {
-      console.error(`[PROP-SHIELD] 🚨 BRECHA DE DRAWDOWN DIARIO: ${dailyDrawdown.toFixed(2)}% >= ${PROP_FIRM_CONFIG.DAILY_DRAWDOWN_LIMIT}%`);
-      propFirmBreached = true;
-    } else if (totalDrawdown >= PROP_FIRM_CONFIG.MAX_DRAWDOWN_LIMIT) {
-      console.error(`[PROP-SHIELD] 🚨 BRECHA DE DRAWDOWN TOTAL: ${totalDrawdown.toFixed(2)}% >= ${PROP_FIRM_CONFIG.MAX_DRAWDOWN_LIMIT}%`);
-      propFirmBreached = true;
-    }
-
-    if (propFirmBreached) {
-      console.error(`[PROP-SHIELD] ⚡ CORTOCIRCUITO ACTIVADO: Deshabilitando Trading en Vivo.`);
-      await redisClient.set('LIVE_TRADING_ENABLED', 'false');
-      // Alerta por Telegram/Mail debería dispararse aquí
-      return false;
-    }
-
-    return true;
-  } catch (e) {
-    console.error(`[PROP-SHIELD] Error en cumplimiento:`, e.message);
-    return true; // Fallback seguro
-  }
-}
 
 // ═══════════════════════════════════════════════════════════════════════════════════
 // 🛡️ DOCTRINA DE TITANIO V3.0 — Interés Compuesto Dinámico
@@ -176,17 +108,16 @@ const EXECUTOR_MODE_TITANIUM = process.env.EXECUTOR_MODE;
 if (!EXECUTOR_MODE_TITANIUM) throw new Error('RiskManager: Missing EXECUTOR_MODE');
 const IS_LIVE_TITANIUM = EXECUTOR_MODE_TITANIUM === 'LIVE';
 
-// Redis Keys dinámicas según modo (Aislamiento Total PAPER vs LIVE)
 const KEYS = {
-  BALANCE: IS_LIVE_TITANIUM ? 'titanium:balance' : 'titanium:paper_balance',
-  HWM: IS_LIVE_TITANIUM ? 'titanium:hwm' : 'titanium:paper_hwm',
-  LOCKED_AMOUNT: IS_LIVE_TITANIUM ? 'titanium:lockedAmount' : 'titanium:paper_lockedAmount',
-  LOCK_ACTIVE: IS_LIVE_TITANIUM ? 'titanium:lockActive' : 'titanium:paper_lockActive'
+  BALANCE: 'titanium:balance',
+  HWM: 'titanium:hwm',
+  LOCKED_AMOUNT: 'titanium:lockedAmount',
+  LOCK_ACTIVE: 'titanium:lockActive'
 };
 
 // 📊 CONFIGURACIÓN BASE
 const TITANIUM_CONFIG = {
-  // Capital Semilla: SIMETRÍA TOTAL v10.0 — mismo capital para PAPER y LIVE
+  // Capital Semilla
   INITIAL_CAPITAL: (() => {
     const val = parseFloat(process.env.VAULT_CAPITAL);
     if (isNaN(val)) throw new Error('RiskManager: Missing VAULT_CAPITAL');
@@ -321,16 +252,16 @@ function checkCapitalLock(balance) {
 
 // ━━ TITANIUM POSITION SIZING: Fricción Total ━━
 function calculateTitaniumPositionSize(config) {
-  const { capital, entryPrice, stopLoss, symbol } = config;
+  const { capital, entryPrice, stopLoss, symbol, exchange = 'hyperliquid' } = config;
 
   // 1. Usar capital de Prop Firm si está habilitado
-  const effectiveCapital = PROP_FIRM_CONFIG.ENABLED ? PROP_FIRM_CONFIG.INITIAL_BALANCE : capital;
+  const effectiveCapital = capital;
 
   // 2. Calcular distancia al SL
   const slDistance = Math.abs(entryPrice - stopLoss) / entryPrice;
 
-  // 3. Calcular fricción total (fees + slippage)
-  const smartFeeRate = getSmartFeeRate(symbol, false); // assume taker
+  // 3. Calcular fricción total (fees + slippage) — usa la tasa del exchange correcto
+  const smartFeeRate = getSmartFeeRate(symbol, false, exchange);
   const totalFriction = (smartFeeRate * 2) + TITANIUM_CONFIG.FIXED_SLIPPAGE;
 
   // 4. Calcular riesgo adaptativo basado en HWM
@@ -354,10 +285,7 @@ function calculateTitaniumPositionSize(config) {
     console.log(`[TITANIUM-MARGIN] ⚠️ Recortado a balance: $${positionSizeUSD.toFixed(2)} (margen: $${(positionSizeUSD/maxLeverage).toFixed(2)})`);
   }
 
-  // 5c. [v10.15 HOTFIX: MARGIN BUFFER] Reserva 2% de margen libre para comisiones
-  // Bybit Taker fees (0.055% × 2 = 0.11% round-trip) + slippage consumen parte del margen.
-  // Si la posición consume el 100% del margen, Bybit rechaza "ab not enough".
-  // Buffer del 2% evita rechazos y deja espacio para fees de apertura/cierre.
+  // [L1-PURIST] MARGIN BUFFER: Reserva 2% para comisiones Hyperliquid (0.035% taker × 2)
   const MARGIN_BUFFER = 0.98;
   positionSizeUSD = positionSizeUSD * MARGIN_BUFFER;
 
@@ -416,46 +344,19 @@ async function syncTitaniumState(redisClient) {
       highWaterMark = parseFloat(savedHWM);
     }
     
-    // CARGAR BALANCE REAL DESDE BYBIT (LIVE) O REDIS
+    // [L1-PURIST] Balance desde Redis (Hyperliquid). Bybit eliminado.
     const isLive = process.env.EXECUTOR_MODE === 'LIVE';
     let realBalance = null;
     
-    if (isLive && process.env.BYBIT_API_KEY && process.env.BYBIT_API_SECRET) {
-      try {
-        const ccxt = (await import('ccxt')).default;
-        const exchange = new ccxt.bybit({
-          apiKey: process.env.BYBIT_API_KEY,
-          secret: process.env.BYBIT_API_SECRET,
-          enableRateLimit: true,
-          options: { defaultType: 'linear', recvWindow: 10000 }
-        });
-        const balance = await exchange.fetchBalance();
-        // Bybit linear: la respuesta viene en balance.info.result.list[0]
-        const accountInfo = balance.info?.result?.list?.[0];
-        if (accountInfo) {
-          // totalEquity es el balance total en USDT para derivados
-          const equity = parseFloat(accountInfo.totalEquity || accountInfo.totalWalletBalance || 0);
-          if (equity > 0) {
-            realBalance = equity;
-          }
-        }
-        // Fallback a balance.USDT
-        if (!realBalance && balance.USDT) {
-          realBalance = parseFloat(balance.USDT.total || balance.USDT.free || 0);
-        }
-        
-        if (realBalance && realBalance > 0) {
-          currentBalance = realBalance;
-          await redisClient.set(KEYS.BALANCE, currentBalance.toFixed(2));
-          console.log(`[TITANIUM] ✅ Balance real Bybit: $${currentBalance.toFixed(2)}`);
-        }
-      } catch (e) {
-        console.error(`[TITANIUM] ⚠️ No se pudo leer balance de Bybit: ${e.message}`);
-      }
+    // Cargar desde Redis — el executor actualiza titanium:balance desde HL
+    const savedBalance = await redisClient.get(KEYS.BALANCE);
+    if (savedBalance && parseFloat(savedBalance) > 0) {
+      realBalance = parseFloat(savedBalance);
+      currentBalance = realBalance;
+      console.log(`[TITANIUM] ✅ Balance desde Redis (L1): $${currentBalance.toFixed(2)}`);
     }
     
-    // Fallback: Redis o VAULT_CAPITAL
-    // Forzamos carga desde Redis si no se obtuvo de Bybit
+    // Fallback: VAULT_CAPITAL si Redis no tiene balance
     if (!realBalance) {
       const savedBalance = await redisClient.get(KEYS.BALANCE);
       if (savedBalance && parseFloat(savedBalance) > 0) {
@@ -572,7 +473,7 @@ export {
 // ═══════════════════════════════════════════════════════════════════════════
 const EXECUTOR_MODE = process.env.EXECUTOR_MODE;
 if (!EXECUTOR_MODE) throw new Error('RiskManager: Missing EXECUTOR_MODE');
-const IS_SIMULATED = EXECUTOR_MODE === 'PAPER' || EXECUTOR_MODE === 'LIVE_SIMULATED';
+const IS_SIMULATED = false;
 
 // Fee tiers — DOCTRINA MAESTRA: Bybit Futures real rates (grabado en piedra)
 const _FEE_TAKER = parseFloat(process.env.TRADE_FEE_TAKER);
@@ -855,8 +756,7 @@ const SWARM_CONFIG = {
 // ━━ [LEY 1] 1. SWARM: Verificar límite de posiciones — usa MODE_PREFIX para separar modos ━━
 async function checkSwarmMaxPositions(redisClient) {
   try {
-    const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
-    const prefix = (EXECUTOR_MODE === 'LIVE' || EXECUTOR_MODE === 'LIVE_SIMULATED') ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
+    const prefix = 'executor:live';
     const openTradesKey = `${prefix}:open_trades`;
     const openTrades = await redisClient.smembers(openTradesKey);
     const totalOpen = openTrades?.length || 0;
@@ -874,8 +774,8 @@ async function checkSwarmMaxPositions(redisClient) {
 // ━━ 1.5 SWARM: Verificar margen acumulado vs balance disponible (Bug Fix: Insufficient Balance 170131) ━━
 async function checkSwarmMarginExposure(redisClient, newTradeMarginUSD) {
   try {
-    const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
-    const prefix = (EXECUTOR_MODE === 'LIVE' || EXECUTOR_MODE === 'LIVE_SIMULATED') ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
+    const EXECUTOR_MODE = process.env.EXECUTOR_MODE;
+    const prefix = 'executor:live';
     const openTradesKey = `${prefix}:open_trades`;
     const orderKeyPrefix = `${prefix}:order:`;
 
@@ -897,7 +797,7 @@ async function checkSwarmMarginExposure(redisClient, newTradeMarginUSD) {
 
     cumulativeMargin += newTradeMarginUSD;
 
-    const balanceKey = EXECUTOR_MODE === 'LIVE' ? 'titanium:balance' : 'titanium:paper_balance';
+    const balanceKey = 'titanium:balance';
     const savedBalance = await redisClient.get(balanceKey);
     const availableBalance = parseFloat(savedBalance) || parseFloat(process.env.VAULT_CAPITAL) || 100;
 
@@ -927,8 +827,7 @@ async function checkSwarmMarginExposure(redisClient, newTradeMarginUSD) {
 // ━━ [LEY 1] 3. SWARM: Correlación direccional + SHORT BIAS ━━
 async function checkSwarmCorrelation(redisClient, signalDirection) {
   try {
-    const EXECUTOR_MODE = (process.env.EXECUTOR_MODE || 'PAPER').trim().toUpperCase();
-    const prefix = (EXECUTOR_MODE === 'LIVE' || EXECUTOR_MODE === 'LIVE_SIMULATED') ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
+    const prefix = 'executor:live';
     const openTrades = await redisClient.smembers(`${prefix}:open_trades`) || [];
     let longCount = 0, shortCount = 0;
     for (const t of openTrades) {
@@ -1324,13 +1223,10 @@ function calculateTimeDecayAlpha(regime, openedAt) {
 // ━━ OMEGA 3: ATR TRAILING SHIELD — Compute new SL with time-decay ━━
 // LONG:  NuevoSL = max(SL_actual, P_max − (ATR_actual × α_t))
 // SHORT: NuevoSL = min(SL_actual, P_min + (ATR_actual × α_t))
-// CRITICAL: NuevoSL must never permit loss > PROP_DAILY_DRAWDOWN_LIMIT if Prop Firm active.
 function calculateATRTrailingShield(config) {
   const {
     direction, currentSL, currentPrice, peakPrice, atr, regime, openedAt,
     symbol = 'UNKNOWN',
-    propFirmEnabled = false,
-    propDailyDrawdownLimit = 5.0,
     entryPrice = 0,
     positionSizeUSD = 0,
   } = config;
@@ -1352,27 +1248,6 @@ function calculateATRTrailingShield(config) {
     // SHORT: NuevoSL = min(SL_actual, P_min + (ATR × α_t))
     const candidateSL = peakPrice + (atr * alpha_t);
     newSL = (currentSL <= 0) ? candidateSL : Math.min(currentSL, candidateSL);
-  }
-
-  // ━━ PROP FIRM GUARD: SL must never exceed daily drawdown limit ━━
-  if (propFirmEnabled && entryPrice > 0 && positionSizeUSD > 0) {
-    const maxLossPercent = propDailyDrawdownLimit / 100;
-    const maxLossUSD = positionSizeUSD * maxLossPercent;
-    const maxSLDistance = maxLossUSD / (positionSizeUSD / entryPrice);
-
-    if (isLong) {
-      const propFloor = entryPrice - maxSLDistance;
-      if (newSL < propFloor) {
-        newSL = propFloor;
-        console.log(`[OMEGA-PROP] 🛡️ SL clamped to Prop Firm floor: ${propFloor.toFixed(6)} | MaxLoss: $${maxLossUSD.toFixed(2)}`);
-      }
-    } else {
-      const propCeiling = entryPrice + maxSLDistance;
-      if (newSL > propCeiling) {
-        newSL = propCeiling;
-        console.log(`[OMEGA-PROP] 🛡️ SL clamped to Prop Firm ceiling: ${propCeiling.toFixed(6)} | MaxLoss: $${maxLossUSD.toFixed(2)}`);
-      }
-    }
   }
 
   // Normalize to instrument tick size
@@ -1528,7 +1403,7 @@ async function saveTradeReceipt(position, exitPrice, reason) {
     const entryPrice = parseFloat(position.entryPrice) || 0;
     const positionSizeUSD = parseFloat(position.positionSizeUSD) || 100;
     
-    // ━━ CALCULAR PnL CON FRICCIÓN (solo PAPER) ━━
+    // ━━ CALCULAR PnL CON FRICCIÓN ━━
     // 1. Calcular PnL bruto sin comisiones
     const pnlAbsoluteRaw = position.direction === 'buy'
       ? exitPrice - entryPrice
@@ -2083,9 +1958,18 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
       log(`🧠 [NEURAL-FILTER v10.0] ${symbol} | Composite: ${compositeScore.toFixed(3)} | Oracle: ${oracleMultiplier.toFixed(2)} (${regime}) | WFA: ${wfaMultiplier.toFixed(2)} | Tox: ${toxMultiplier.toFixed(2)} | Sent: ${sentimentMultiplier.toFixed(2)} | Whale: ${whaleMultiplier.toFixed(2)}`);
       log(`🧠 [NEURAL-WEIGHTS] oracle:${weights.oracle} wfa:${weights.wfa} flow:${weights.orderflow} sent:${weights.sentiment} whale:${weights.whale} analyst:${weights.analyst}`);
       
-      // ═══ COMPOSITE VETO GATE v10.2: Doctrina Maestra (CONFIDENCE_THRESHOLD desde env, default 75%) ━━
-      const CONFIDENCE_THRESHOLD = parseInt(process.env.CONFIDENCE_THRESHOLD);
-       if (isNaN(CONFIDENCE_THRESHOLD)) throw new Error('RiskManager: Missing CONFIDENCE_THRESHOLD');
+      // ═══ COMPOSITE VETO GATE v10.2 + v13.5.4 DYNAMIC THRESHOLD ━━
+      // Doctrina Maestra: CONFIDENCE_THRESHOLD desde env + ajuste por régimen
+      // v13.5.4: LOW_VOL→35, TRENDING→50, VOLATILE→65
+      const CONFIDENCE_THRESHOLD = (() => {
+        const base = parseInt(process.env.CONFIDENCE_THRESHOLD);
+        if (isNaN(base)) throw new Error('RiskManager: Missing CONFIDENCE_THRESHOLD');
+        const r = (oracleData.regime || '').toUpperCase();
+        if (r.includes('LOW_VOL') || r.includes('RANGE')) return Math.min(base, 35);
+        if (r.includes('VOLATILE') || r.includes('CRASH')) return Math.max(base, 65);
+        if (r.includes('TRENDING') || r.includes('BULL') || r.includes('BEAR')) return Math.min(base, 50);
+        return base;
+      })();
       const ALLOWED_REGIMES = ['LOW_VOL_RANGE', 'TRENDING', 'TRENDING_UP', 'TRENDING_DOWN'];
       const MIN_CONFLUENCE_SIGNALS = 1;
 
@@ -2159,21 +2043,6 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
 
       log(`✅ [GATE PASS] ${symbol} | confidence: ${confidence_score.toFixed(0)}% | regime: ${regime} | confluence: ${signals_SMC} señales`);
 
-      // ═══ [LEY 5][LEY 6] v13.0 OMEGA: Sentido Araña — Groq Oracle JIT Veto ═══
-      try {
-        const oraclePrice = refined.price || signal.price || signal.entryPrice || 0;
-        const oracleDir = direction || (isLong ? 'buy' : 'sell');
-        const oracleResult = await groqAsk(symbol, oracleDir, oraclePrice, regime);
-        if (oracleResult.decision === 'VETO') {
-          log(`\u{1F6AB} [ORACLE-VETO] ${symbol} ${oracleDir} | Razón: ${oracleResult.reason} | Signal BLOQUEADA por Sentido Araña`);
-          await redis.incr('metrics:oracle_veto_count');
-          return;
-        }
-        log(`\u2705 [ORACLE-PASS] ${symbol} ${oracleDir} | Sentido Araña: limpio`);
-      } catch (oracleErr) {
-        log(`\u26a0\ufe0f [ORACLE] Error ${oracleErr.message} | Continuando sin veto`);
-      }
-
       // ═══ Hard regime conflict check (backward compatible) ═══
       if (isLong && regime.includes('CRASH')) {
         log(`🚫 [NEURAL-BLOCK] LONG in CRASH regime | ${symbol}`);
@@ -2244,27 +2113,15 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
       return;
     }
     
-    // [LEY 1] v10.13 FIX: Verificar margen para AMBOS modos (LIVE y PAPER)
     const estimatedMargin = refined.positionSizeUSD ? (parseFloat(refined.positionSizeUSD) / (parseFloat(refined.leverage) || parseFloat(process.env.MAX_LEVERAGE) || 1)) : (initialCapital * (0.03) / (parseFloat(process.env.MAX_LEVERAGE) || 1));
-    const originalMode = process.env.EXECUTOR_MODE || 'PAPER';
-    const modes = ['LIVE', 'PAPER'];
-    let anyModeAllowed = false;
-    const marginResults = [];
-    for (const mode of modes) {
-      process.env.EXECUTOR_MODE = mode;
-      const modeMarginCheck = await checkSwarmMarginExposure(redis, estimatedMargin);
-      marginResults.push({ mode, ...modeMarginCheck });
-      if (modeMarginCheck.allowed) anyModeAllowed = true;
-    }
-    process.env.EXECUTOR_MODE = originalMode;
+    const modeMarginCheck = await checkSwarmMarginExposure(redis, estimatedMargin);
     
-    if (!anyModeAllowed) {
-      const blockedBy = marginResults.filter(r => !r.allowed).map(r => `${r.mode}(${r.cumulativeMargin?.toFixed(2) || '?'}/${r.availableBalance?.toFixed(2) || '?'})`).join(', ');
-      log(`[MARGIN-BLOCK] Ambos modos rechazan | ${blockedBy} | Señal: ${signal.symbol}`);
+    if (!modeMarginCheck.allowed) {
+      log(`[MARGIN-BLOCK] Rechazado | Margen: ${modeMarginCheck.cumulativeMargin?.toFixed(2) || '?'}/${modeMarginCheck.availableBalance?.toFixed(2) || '?'} | Señal: ${signal.symbol}`);
       return;
     }
     
-    log(`[MARGIN-SHIELD] ✅ Señal permitida | LIVE: ${marginResults[0].allowed ? 'OK' : 'FULL'} | PAPER: ${marginResults[1].allowed ? 'OK' : 'FULL'} | ${signal.symbol}`);
+    log(`[MARGIN-SHIELD] ✅ Señal permitida | ${signal.symbol}`);
     
     // Si pasamos todos los filtros SWARM, aprobar
     await redis.publish('RISK_DECISION', JSON.stringify(refined));
@@ -2278,24 +2135,8 @@ async function processSignalDetected(message) {  // [v10.18 BULLETPROOF] Fix JSO
 let redisSubscriber;
 
 async function connectToRedis() {
-  // Subscriber: conexion simple con ioredis
-  redisSubscriber = new Redis({
-    host: REDIS_HOST,
-    port: REDIS_PORT,
-    maxRetriesPerRequest: 3,
-    retryStrategy: (times) => Math.min(times * 200, 5000),
-    lazyConnect: true,
-    enableReadyCheck: true,
-    connectTimeout: 15000
-  });
-
-  try {
-    await redisSubscriber.connect();
-    console.log('[RISK] Subscriber Redis conectado');
-  } catch (err) {
-    console.error('[RISK] Error conectando subscriber:', err.message);
-    // ioredis se reconecta automáticamente
-  }
+  redisSubscriber = getSharedSubscriber();
+  console.log('[RISK] Subscriber Redis conectado (shared pool)');
 
   await redisSubscriber.subscribe('ANALYSIS_COMPLETE', 'PRICE_UPDATE', 'POSITION_OPEN', 'DEFCON_TRIGGER');
   
@@ -2600,26 +2441,10 @@ async function main() {
   // DEFCON 1 check integrado cada ciclo
   setInterval(async () => {
     if (redis.status === 'ready') {
-      // 🦅 FASE 3: PROP FIRM COMPLIANCE CHECK
-      if (PROP_FIRM_CONFIG.ENABLED) {
-        try {
-          const equityStr = await redis.get('titanium:equity');
-          if (equityStr) {
-            const currentEquity = parseFloat(equityStr);
-            const isCompliant = await checkPropFirmCompliance(currentEquity, redis);
-            if (!isCompliant) {
-              log(`[PROP-SHIELD] 🚨 SISTEMA BLOQUEADO POR VIOLACIÓN DE REGLAS.`);
-            }
-          }
-        } catch (e) {
-          log(`⚠️ Error en Prop Firm Compliance Check: ${e.message}`);
-        }
-      }
-
       redis.publish('SYSTEM_HEARTBEAT', JSON.stringify({
         agent: 'riskManager',
         timestamp: Date.now(),
-        status: `Omni-Volatility v7.0 | PropFirm: ${PROP_FIRM_CONFIG.ENABLED ? 'ACTIVE' : 'OFF'} | DEFCON 1 Activo`
+        status: `DEFCON 1`
       }));
 
       for (const [symbol, position] of positionStates) {
@@ -2694,23 +2519,3 @@ if (isStandaloneProcess) {
 } else {
   console.log('[RISK] Imported as module — skipping main() subscription (no 3x amplification)');
 }
-
-// ═══════════════════════════════════════════════════════════════════
-// ESM EXPORTS for executorAgent.js
-// ═══════════════════════════════════════════════════════════════════
-export {
-  calculateTitaniumPositionSize,
-  syncTitaniumState,
-  updateTitaniumState,
-  updateStairLock,
-  loadStairLock,
-  currentBalance,
-  highWaterMark,
-  BERSERKER_CONFIG,
-  logBerserkerTelemetry,
-  OMEGA_EXIT_CONFIG,
-  calculateATRTrailingShield,
-  calculateSMCFrontRunTP,
-  checkOracleVeto,
-  checkSwarmMarginExposure,
-};

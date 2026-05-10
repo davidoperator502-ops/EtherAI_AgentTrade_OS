@@ -12,8 +12,8 @@ async function cleanTestSym() {
   });
 
   console.log('🚀 Iniciando limpieza de TESTSYM...');
-
-  const sets = ['executor:paper:open_trades', 'executor:live:open_trades'];
+  const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+  const sets = [`executor:${MODE_PREFIX}:open_trades`];
   
   for (const set of sets) {
     const members = await redis.smembers(set);

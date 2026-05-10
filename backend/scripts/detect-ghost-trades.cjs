@@ -6,10 +6,9 @@
  * Detecta trades fantasma en Redis (presentes en open_trades SET pero sin
  * order key correspondiente, o presentes en Redis pero no en Bybit).
  *
- * USO: node scripts/detect-ghost-trades.js [--live] [--json] [--purge]
+ * USO: node scripts/detect-ghost-trades.js [--json] [--purge]
  *
  * Flags:
- *   --live   Check executor:live (default: executor:paper)
  *   --json   Output as JSON for programmatic use
  *   --purge  Remove detected ghost trades from Redis
  *
@@ -21,12 +20,12 @@
 const Redis = require('ioredis');
 
 const args = process.argv.slice(2);
-const MODE = args.includes('--live') ? 'LIVE' : 'PAPER';
+const MODE = 'LIVE';
 const JSON_OUTPUT = args.includes('--json');
 const PURGE = args.includes('--purge');
 
 const { EXECUTOR_MODE, MODE_PREFIX } = require('./get-mode-prefix.cjs');
-const PREFIX = MODE === 'LIVE' ? 'executor:live' : 'executor:paper';
+const PREFIX = MODE_PREFIX;
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379', 10);

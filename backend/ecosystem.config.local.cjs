@@ -23,11 +23,9 @@ module.exports = {
         // ═══ DOCTRINA MAESTRA — SINGLE SOURCE OF TRUTH ($50/10x/8 trades/68% confidence) ═══
         POSITION_SIZE_USD: 50,
         MAX_CONCURRENT_TRADES: 8,
-        PAPER_MAX_CONCURRENT_TRADES: 8,
         LIVE_MAX_CONCURRENT_TRADES: 8,
         MAX_LEVERAGE: 10,
         LIVE_MAX_LEVERAGE: 10,
-        PAPER_MAX_LEVERAGE: 10,
         KELLY_FRACTION: 0.5,
         STOP_LOSS_PCT: 0.015,
         TAKE_PROFIT_PCT: 0.035,

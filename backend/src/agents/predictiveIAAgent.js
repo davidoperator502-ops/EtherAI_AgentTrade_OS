@@ -4,11 +4,7 @@ import fetch from 'node-fetch';
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT) || 6379;
 
-// FASE 10: 45s default (configurable) — caché inteligente protege de rate limits
 const PREDICTION_INTERVAL_MS = parseInt(process.env.PREDICTION_INTERVAL_MS) || 45000;
-// AI EXTERNAL APIs DISABLED BY USER REQUEST
-const GROK_API_KEY = '';
-const GROK_MODEL = 'llama-3.1-8b-instant';
 
 // FASE 10: Expanded symbol universe
 const SYMBOLS_CRYPTO = (process.env.SYMBOLS_CRYPTO || 'BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,ADAUSDT,AVAXUSDT,LINKUSDT,BNBUSDT,TONUSDT,NEARUSDT,DOTUSDT,MATICUSDT,INJUSDT,RNDRUSDT,ARBUSDT,SUIUSDT,APTUSDT,OPUSDT,ATOMUSDT').split(',');
@@ -21,19 +17,23 @@ const ALL_SYMBOLS = [...SYMBOLS_CRYPTO, ...SYMBOLS_FOREX, ...SYMBOLS_INDICES, ..
 const redis = new Redis({
   host: REDIS_HOST,
   port: REDIS_PORT,
-  lazyConnect: true
+  lazyConnect: true,
+  retryStrategy: times => Math.min(times * 100, 3000)
 });
+redis.on('error', err => console.error('[PREDICTOR] Redis error:', err.message));
 
 const redisSub = new Redis({
   host: REDIS_HOST,
   port: REDIS_PORT,
-  lazyConnect: true
+  lazyConnect: true,
+  retryStrategy: times => Math.min(times * 100, 3000)
 });
+redisSub.on('error', err => console.error('[PREDICTOR] RedisSub error:', err.message));
 
 const predictionHistory = new Map();
 
 // ═══════════════════════════════════════════════════════════════════════
-// 🦅 DATA FUSION INJECTION: EXTRACCIÓN PARA LLaMA 3 (GROQ)
+// 🦅 DATA FUSION INJECTION: EXTRACCIÓN DE DATOS TRADFI
 // ═══════════════════════════════════════════════════════════════════════
 async function extractTradFiData() {
     try {
@@ -124,49 +124,12 @@ Devuelve SOLO JSON válido (sin markdown, sin texto extra) con este formato:
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// INTELLIGENT CACHE — Skip Groq when price change < 0.3%
+// PRICE CACHE — Skip re-prediction when price change < 0.3%
 // ═══════════════════════════════════════════════════════════════════════
-const priceCache = new Map(); // symbol -> { price, timestamp }
-const predictionCache = new Map(); // symbol -> last prediction
-const CACHE_THRESHOLD_PERCENT = 0.3; // Only re-predict if price moved >0.3%
-let groqCallCount = 0;
+const priceCache = new Map();
+const predictionCache = new Map();
+const CACHE_THRESHOLD_PERCENT = 0.3;
 let cacheHitCount = 0;
-
-function shouldCallGroq(marketData) {
-  const changed = marketData.filter(d => {
-    const symbol = d.symbol;
-    const currentPrice = parseFloat(d.lastPrice || d.weightedAvgPrice || 0);
-    if (currentPrice === 0) return false;
-    
-    const cached = priceCache.get(symbol);
-    if (!cached) return true; // First time, always call
-    
-    const pctChange = Math.abs((currentPrice - cached.price) / cached.price * 100);
-    return pctChange >= CACHE_THRESHOLD_PERCENT;
-  });
-  
-  // If less than 30% of symbols changed, use cache
-  if (changed.length < marketData.length * 0.3 && predictionCache.size > 0) {
-    cacheHitCount++;
-    console.log(`[PREDICTOR] 📦 Caché hit #${cacheHitCount} — ${changed.length}/${marketData.length} activos con cambio >0.3%`);
-    return false;
-  }
-  
-  return true;
-}
-
-function updatePriceCache(marketData) {
-  for (const d of marketData) {
-    const price = parseFloat(d.lastPrice || d.weightedAvgPrice || 0);
-    if (price > 0) {
-      priceCache.set(d.symbol, { price, timestamp: Date.now() });
-    }
-  }
-}
-
-function getCachedPredictions() {
-  return [...predictionCache.values()];
-}
 
 // ═══════════════════════════════════════════════════════════════════════
 // MARKET DATA FETCHER
@@ -220,114 +183,9 @@ async function fetchMarketDataBatch(symbols) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// GROQ/GROK PREDICTION ENGINE
+// LOCAL PREDICTION ENGINE
 // ═══════════════════════════════════════════════════════════════════════
-async function generatePredictionWithGrok(marketData) {
-  // 🦅 DATA FUSION: Extraer TradFi y SMC de Redis (SIEMPRE)
-  let tradFi = { SPX: 'N/A', NDX: 'N/A', DJI: 'N/A' };
-  let smcSignals = [];
-  
-  try {
-    [tradFi, smcSignals] = await Promise.all([
-      extractTradFiData(),
-      extractSMCSignals()
-    ]);
-    console.log(`[CORTEX] 🌐 TradFi - SPX: ${tradFi.SPX} | NDX: ${tradFi.NDX} | DJI: ${tradFi.DJI}`);
-    console.log(`[CORTEX] 🐋 SMC Signals: ${smcSignals.length} detectados`);
-  } catch (e) {
-    console.warn('[CORTEX] ⚠️ Error extrayendo datos de fusión:', e.message);
-  }
-
-  // AI EXTERNAL DISABLED - Using local prediction only
-  if (!GROK_API_KEY || true) {
-    // Skip AI and use local prediction directly
-  }
-
-  // Always use local prediction (AI disabled)
-  // Intelligent cache check
-  const cached = getCachedPredictions();
-  if (cached.length > 0) {
-    return cached;
-  }
-
-  // Select top movers for prediction (save tokens)
-  const topMovers = [...marketData]
-    .filter(d => d.symbol && parseFloat(d.priceChangePercent || 0) !== 0)
-    .sort((a, b) => Math.abs(parseFloat(b.priceChangePercent || 0)) - Math.abs(parseFloat(a.priceChangePercent || 0)))
-    .slice(0, 20); // Max 20 symbols per Groq call
-
-  if (topMovers.length === 0) {
-    return generateLocalPrediction(marketData);
-  }
-
-  const prompt = await buildOmniscientPrompt(null, null, null, topMovers, tradFi, smcSignals);
-
-  try {
-    groqCallCount++;
-    const isGroq = GROK_API_KEY.startsWith('gsk_');
-    const isXAI = GROK_API_KEY.startsWith('xai-');
-    
-    let endpoint, model;
-    if (isGroq) {
-      endpoint = 'https://api.groq.com/openai/v1/chat/completions';
-      model = GROK_MODEL;
-    } else if (isXAI) {
-      endpoint = 'https://api.x.ai/v1/chat/completions';
-      model = 'grok-2-1212';
-    } else {
-      endpoint = 'https://api.groq.com/openai/v1/chat/completions';
-      model = GROK_MODEL;
-    }
-    
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${GROK_API_KEY}`
-      },
-      body: JSON.stringify({
-        model: model,
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0.6,
-        max_tokens: 1024
-      })
-    });
-
-    const data = await res.json();
-    
-    if (data.error) {
-      console.error(`[PREDICTOR] Groq API error: ${data.error.message}`);
-      return generateLocalPrediction(marketData);
-    }
-    
-    const content = data.choices?.[0]?.message?.content;
-    
-    if (content) {
-      const jsonMatch = content.match(/\[[\s\S]*\]/);
-      if (jsonMatch) {
-        const predictions = JSON.parse(jsonMatch[0]);
-        
-        // Fill in predictions for symbols not sent to Groq using local prediction
-        const predictedSymbols = new Set(predictions.map(p => p.symbol));
-        const remaining = marketData.filter(d => !predictedSymbols.has(d.symbol));
-        const localPredictions = generateLocalPrediction(remaining);
-        
-        const allPredictions = [...predictions, ...localPredictions];
-        
-        // Update prediction cache
-        for (const p of allPredictions) {
-          predictionCache.set(p.symbol, p);
-        }
-        updatePriceCache(marketData);
-        
-        console.log(`[PREDICTOR] 🧠 Groq call #${groqCallCount} | Cache hits: ${cacheHitCount} | ${predictions.length} AI + ${localPredictions.length} local`);
-        return allPredictions;
-      }
-    }
-  } catch (e) {
-    console.error('[PREDICTOR] Error Grok:', e.message);
-  }
-
+async function generatePrediction(marketData) {
   return generateLocalPrediction(marketData);
 }
 
@@ -370,15 +228,14 @@ async function generatePredictions() {
   console.log(`[PREDICTOR] 🔮 Generando predicciones para ${ALL_SYMBOLS.length} símbolos...`);
   
   const validData = await fetchMarketDataBatch(ALL_SYMBOLS);
-  const predictions = await generatePredictionWithGrok(validData);
+  const predictions = await generatePrediction(validData);
 
   const predictionPayload = {
     predictions,
     timestamp: Date.now(),
-    source: GROK_API_KEY ? 'grok' : 'local',
+    source: 'local',
     phase: 10,
     totalSymbols: ALL_SYMBOLS.length,
-    groqCalls: groqCallCount,
     cacheHits: cacheHitCount
   };
 
@@ -413,7 +270,7 @@ async function generatePredictions() {
     await redis.set(`predicted_exit:${pred.symbol}`, predictedExit.toFixed(2));
     await redis.set(`stop_loss:${pred.symbol}`, stopLoss.toFixed(2));
   }
-  await redis.set('grok:latest_prediction', JSON.stringify(predictions));
+  await redis.set('predictor:latest_prediction', JSON.stringify(predictions));
   
   predictionHistory.set(Date.now(), predictions);
   
@@ -464,7 +321,7 @@ async function subscribe() {
       
       if (channel === 'PREDICTION_REQUEST') {
         const result = await fetchMarketDataBatch(data.symbols || ALL_SYMBOLS);
-        const predictions = await generatePredictionWithGrok(result);
+        const predictions = await generatePrediction(result);
         await redis.publish('PREDICTION_RESPONSE', JSON.stringify(predictions));
       }
     } catch (e) {
@@ -478,16 +335,22 @@ async function subscribe() {
 // ═══════════════════════════════════════════════════════════════════════
 async function heartbeat() {
   setInterval(async () => {
-    await redis.set('predictor:heartbeat', JSON.stringify({
-      timestamp: Date.now(),
-      phase: 10,
-      symbols: ALL_SYMBOLS.length,
-      historySize: predictionHistory.size,
-      groqCalls: groqCallCount,
-      cacheHits: cacheHitCount,
-      intervalMs: PREDICTION_INTERVAL_MS
-    }));
-  }, 60000);
+    try {
+      // [MISIÓN 1] Plain timestamp for Watchdog/Audit compatibility
+      await redis.set('predictor:heartbeat', String(Date.now()), 'EX', 120);
+      // Detailed JSON for telemetry
+      await redis.set('predictor:heartbeat:json', JSON.stringify({
+        timestamp: Date.now(),
+        phase: 10,
+        symbols: ALL_SYMBOLS.length,
+        historySize: predictionHistory.size,
+        cacheHits: cacheHitCount,
+        intervalMs: PREDICTION_INTERVAL_MS
+      }));
+    } catch (err) {
+      console.error('[PREDICTOR] Heartbeat error:', err.message);
+    }
+  }, 30000);
 }
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -520,7 +383,7 @@ async function main() {
   console.log(`[PREDICTOR]    Símbolos   : ${ALL_SYMBOLS.length} (${SYMBOLS_CRYPTO.length} crypto + ${SYMBOLS_FOREX.length + SYMBOLS_INDICES.length + SYMBOLS_FUTURES.length} tradfi)`);
   console.log(`[PREDICTOR]    Intervalo  : ${PREDICTION_INTERVAL_MS}ms (${(PREDICTION_INTERVAL_MS / 1000).toFixed(0)}s)`);
   console.log(`[PREDICTOR]    Caché      : Threshold ${CACHE_THRESHOLD_PERCENT}% price change`);
-  console.log(`[PREDICTOR]    API        : ${GROK_API_KEY ? 'Groq AI' : 'Local fallback'}`);
+  console.log(`[PREDICTOR]    API        : Local prediction engine`);
   console.log('═══════════════════════════════════════════════════════════════');
   console.log('');
   
@@ -550,6 +413,10 @@ async function main() {
   
   setTimeout(adaptiveLoop, 3000);
 }
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[PREDICTOR] ⚠️ Unhandled Rejection:', reason);
+});
 
 process.on('SIGINT', async () => {
   console.log('[PREDICTOR] 🛑 Cerrando...');

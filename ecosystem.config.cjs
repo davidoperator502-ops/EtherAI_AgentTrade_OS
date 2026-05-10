@@ -73,35 +73,9 @@ module.exports = {
     },
 
     // ═══════════════════════════════════════════════════════════════════
-    // SIMETRÍA TOTAL v10.15 OMEGA-ALPHA — GEMELOS IDÉNTICOS (PAPER = LIVE Clone)
-    // Ambos ejecutores usan exactamente la misma doctrina de riesgo.
-    // Kelly dinámico | 8 trades max | 10x dynamic leverage | $438 capital
-    // Si LIVE rechaza una señal, PAPER también la rechaza.
+    // LIVE-ONLY EXECUTOR v14.0 — PAPER mode eliminado permanentemente
+    // Ejecución real sobre Hyperliquid. Sin simulación, sin testnet.
     // ═══════════════════════════════════════════════════════════════════
-    {
-      name: 'EtherAI-Executor-PAPER',
-      script: './src/agents/executorAgent.js',
-      cwd: '/home/davicho/EtherAI_AgentTrade_OS/backend',
-      max_memory_restart: '500M',
-      cron_restart: '0 */4 * * *',
-      autorestart: true,
-      exp_backoff_restart_delay: 100,
-      env: {
-        NODE_ENV: 'production',
-        EXECUTOR_MODE: 'PAPER',
-        REDIS_PREFIX: 'executor:paper',
-        VAULT_CAPITAL: 438,
-        MAX_CONCURRENT_TRADES: 5,
-        POSITION_SIZE_USD: 20,
-        MAX_LEVERAGE: 2,
-        LIVE_TRADING_ENABLED: 'false',
-        USE_SMC: 'true'
-      },
-      error_file: '/tmp/etherai-executor-paper-error.log',
-      out_file: '/tmp/etherai-executor-paper-out.log',
-      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
-      merge_logs: true
-    },
     {
       name: 'EtherAI-Executor-LIVE',
       script: './src/agents/executorAgent.js',

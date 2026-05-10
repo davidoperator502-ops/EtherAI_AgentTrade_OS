@@ -76,14 +76,12 @@ async function runPolygraph() {
         const confluenceVeto = parseInt(await redis.get('metrics:confluence_veto_count')) || 0;
         const sectorRej = parseInt(await redis.get('metrics:barrier_sector_rejected')) || 0;
         const atrRej = parseInt(await redis.get('metrics:barrier_atr_rejected')) || 0;
-        const oracleVeto = parseInt(await redis.get('metrics:oracle_veto_count')) || 0;
-        
-        const totalRejections = feeIntelVeto + feeTrapRej + confluenceVeto + sectorRej + atrRej + oracleVeto;
+        const totalRejections = feeIntelVeto + feeTrapRej + confluenceVeto + sectorRej + atrRej;
         
         console.log(`   🛡️ Total de señales bloqueadas por el Risk Manager: ${totalRejections}`);
         if (totalRejections > 0) {
             console.log("   Desglose del escudo:");
-            if (oracleVeto > 0) console.log(`      - Veto del Oráculo (Groq/Sentido Araña) : ${oracleVeto}`);
+
             if (feeTrapRej > 0) console.log(`      - Trampa de Comisiones (Hyperliquid)    : ${feeTrapRej}`);
             if (feeIntelVeto > 0) console.log(`      - Veto Inteligente de Comisiones        : ${feeIntelVeto}`);
             if (confluenceVeto > 0) console.log(`      - Falta de Confluencia (Indicadores)    : ${confluenceVeto}`);
@@ -96,7 +94,8 @@ async function runPolygraph() {
         // Count total executed trades from resolved_trades
         let execCount = 0;
         try {
-            execCount = await redis.llen('journal:live:resolved_trades') || 0;
+            const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+            execCount = await redis.llen(`journal:${MODE_PREFIX}:resolved_trades`) || 0;
         } catch(e) {}
         
         console.log(`   🔫 Total de Disparos Reales (Hyperliquid L1)       : ${execCount}`);
@@ -115,7 +114,7 @@ async function runPolygraph() {
         console.log(" ⏱️  3. AUDITORÍA DE LATENCIA ESTRUCTURAL (SPEED TEST)");
         console.log("==========================================================");
         
-        const tradesList = await redis.lrange('journal:live:resolved_trades', 0, 9);
+        const tradesList = await redis.lrange(`journal:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}:resolved_trades`, 0, 9);
         let latencies = [];
         
         for (const val of tradesList) {

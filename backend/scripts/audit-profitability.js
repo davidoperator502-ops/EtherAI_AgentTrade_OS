@@ -13,7 +13,8 @@ async function runAudit() {
   try {
     // 1. Intentar extraer del historial principal (scan de keys)
     let cursor = '0';
-    const pattern = 'journal:live:trade:*';
+    const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+    const pattern = `journal:${MODE_PREFIX}:trade:*`;
     do {
       const [newCursor, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
       cursor = newCursor;
@@ -36,7 +37,7 @@ async function runAudit() {
     } while (cursor !== '0');
 
     // 2. Extraer del resolved_trades (fallback/complemento)
-    const list = await redis.lrange('journal:live:resolved_trades', 0, -1);
+    const list = await redis.lrange(`journal:${MODE_PREFIX}:resolved_trades`, 0, -1);
     for (const val of list) {
         if (val) {
             try {

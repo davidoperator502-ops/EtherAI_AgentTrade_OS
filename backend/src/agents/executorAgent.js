@@ -1,9 +1,9 @@
 import multiExchangeEngine from '../engine/multiExchangeEngine.js';
-import propFirmEngine from '../engine/propFirmEngine.js';
 import tradeJournalService from '../services/tradeJournalService.js';
 import emailSentinel from '../utils/emailSentinel.js';
-import Redis from 'ioredis';
 import { predictMakerPreference } from '../utils/feeIntelligence.js';
+import { getSharedClient, getSharedSubscriber, getSharedPublisher } from '../utils/redisClient.js';
+const _gsRedis = getSharedClient();  // [LEY 10] Ghost Sniper metrics
 import { 
   calculateTitaniumPositionSize, 
   syncTitaniumState, 
@@ -20,14 +20,11 @@ import {
   checkSwarmMarginExposure,
 } from './riskManager.js';
 
-const log = (msg, d = '') => console.log(`[${new Date().toISOString()}] [EXECUTOR:${EXECUTOR_MODE}] ${msg}`, d || '');
-
-const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
-const IS_LIVE_SIMULATED = EXECUTOR_MODE === 'LIVE_SIMULATED';
-const PROP_FIRM_ENABLED = process.env.PROP_FIRM_ENABLED === 'true';
-// [LEY 1] REDIS_PREFIX separa modos — NUNCA hardcodear 'executor:paper'
-const REDIS_PREFIX = (EXECUTOR_MODE === 'LIVE' || IS_LIVE_SIMULATED) ? `executor:${EXECUTOR_MODE.toLowerCase()}` : 'executor:paper';
+const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'LIVE';
+const REDIS_PREFIX = `executor:live`;
 const OPEN_TRADES_SET = `${REDIS_PREFIX}:open_trades`;
+
+const log = (msg, d = '') => console.log(`[${new Date().toISOString()}] [EXECUTOR:${EXECUTOR_MODE}] ${msg}`, d || '');
 
 // ━━ OMNI-RECOVERY V7.2: BLINDAJE GLOBAL TOTAL ━━
 process.on('unhandledRejection', (reason, promise) => {
@@ -78,14 +75,6 @@ async function executeWithRetry(symbol, direction, qty, price, type, isLive, max
 
   while (attempt <= maxRetries) {
     try {
-      // ━━ PROP FIRM INJECTION ━━
-      if (PROP_FIRM_ENABLED && isLive) {
-        log(`[PROP FIRM] 🌉 Redirigiendo orden a MT5...`);
-        const result = await propFirmEngine.executeOrder(symbol, direction, qty, price, type, sl, tp);
-        if (!result) return null;
-        return result;
-      }
-
       const result = await multiExchangeEngine.executeOrder(symbol, direction, qty, price, type, sl, tp);
       if (result === null) {
         log(`[RISK] ⚠️ Ejecución devolvió null para ${symbol}. Ignorando señal.`);
@@ -144,77 +133,59 @@ async function placeOrderWithFeeOptimization(symbol, direction, quantity, entryP
     entryPrice: parseFloat(entryPrice) || 0,
     positionSizeUSD: parseFloat(quantity) * parseFloat(entryPrice),
     spread: parseFloat(spread) || 0,
-    redis: null // Uses shared Redis in feeIntelligence
+    redis: null
   });
 
   if (!feeOpt.shouldTryMaker) {
-    log(`📊 [FEE-OPT] ${symbol} | Maker SKIP: ${feeOpt.reason} | Direct MARKET+SL/TP`);
-    return null; // Signal caller to use STOP_LOSS (atomic market)
+    _gsRedis.incr('metrics:ghost_maker_skips').catch(() => {});
+    log(`[GHOST-SNIPER] SKIP | ${symbol} | Maker SKIP: ${feeOpt.reason} | Direct MARKET+SL/TP`);
+    return null;
   }
 
-  log(`📊 [FEE-OPT] ${symbol} | Maker ATTEMPT: ${feeOpt.reason} | Timeout: ${MAKER_LIMIT_TIMEOUT_MS}ms`);
+  const dynamicTimeout = multiExchangeEngine.getDynamicTimeout(
+    parseFloat(atrValue) || 0,
+    parseFloat(avgATR14) || 0,
+    parseFloat(entryPrice) || 0
+  );
 
-  // Try limit order at a slight improvement over market
-  const isLong = direction === 'buy' || direction === 'LONG';
-  let limitPrice;
-  if (isLong) {
-    limitPrice = entryPrice * (1 - MAKER_SPREAD_OFFSET_PCT); // Buy: slightly below market
-  } else {
-    limitPrice = entryPrice * (1 + MAKER_SPREAD_OFFSET_PCT); // Sell: slightly above market
-  }
+  log(`[GHOST-SNIPER] FEE-OPT ATTEMPT | ${symbol} | DynamicTimeout: ${dynamicTimeout}ms | razón: ${feeOpt.reason}`);
 
-  // Place LIMIT order (no SL/TP yet — will attach after fill)
-  let limitResult;
-  try {
-    limitResult = await executeWithRetry(
-      symbol, direction, quantity, limitPrice,
-      'LIMIT', EXECUTOR_MODE === 'LIVE', 1, // Only 1 retry for limit
-      stopLoss, takeProfit // Passed but NOT used in LIMIT orders on exchange
-    );
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let limitResult;
+    try {
+      limitResult = await executeWithRetry(
+        symbol, direction, quantity, null,
+        'LIMIT_MAKER_DYNAMIC', EXECUTOR_MODE === 'LIVE', 1,
+        stopLoss, takeProfit
+      );
 
-    // Wait for fill up to timeout
-    if (limitResult && (limitResult.status === 'closed' || limitResult.filled)) {
-      log(`📊 [FEE-OPT] ${symbol} | Maker FILLED @ ${limitResult.price || limitPrice} | Attaching SL/TP`);
-
-      // [LEY 4] Attach SL/TP immediately after fill
-      if (EXECUTOR_MODE === 'LIVE') {
-        try {
-          await executeWithRetry(
-            symbol, direction, quantity, stopLoss,
-            'STOP_LOSS', true, 3, stopLoss, takeProfit
-          );
-          log(`📊 [FEE-OPT] ${symbol} | SL/TP attached post-maker-fill`);
-        } catch (slErr) {
-          log(`⚠️ [FEE-OPT] ${symbol} | SL/TP attach FAILED post-maker: ${slErr.message} | Position unprotected!`);
-        }
+      if (limitResult && (limitResult.status === 'closed' || limitResult.filled || limitResult.status === 'FILLED')) {
+        const fillPrice = limitResult.price || limitResult.average || entryPrice;
+        const savedFee = Math.abs(quantity * fillPrice) * 0.00035;
+        _gsRedis.incrbyfloat('metrics:ghost_saved_fees_usd', savedFee).catch(() => {});
+        log(`[GHOST-SNIPER] ✅ FEE-OPT FILLED | ${symbol} | ${direction} | ${quantity.toFixed(4)} @ $${fillPrice} | saved: $${savedFee.toFixed(2)}`);
+        return limitResult;
       }
 
-      return limitResult;
+      if (limitResult && limitResult.status === 'POST_ONLY_REJECTED') {
+        log(`[GHOST-SNIPER] ↻ FEE-OPT REJECTED | ${symbol} | intento: ${attempt}/2 | recalculando...`);
+        await new Promise(r => setTimeout(r, 200));
+        continue;
+      }
+    } catch (limitErr) {
+      log(`[GHOST-SNIPER] ⚠️ FEE-OPT error | ${symbol} | intento: ${attempt}/2 | ${limitErr.message}`);
     }
 
-    // If limit didn't immediately fill, wait then check
-    await new Promise(r => setTimeout(r, MAKER_LIMIT_TIMEOUT_MS));
+    await new Promise(r => setTimeout(r, dynamicTimeout));
 
-    // Check if fill happened (for PAPER this is simulated, for LIVE we'd need to poll)
-    // For PAPER mode, the order is already "closed" so this path is unlikely
     if (limitResult && (limitResult.status === 'closed' || limitResult.status === 'FILLED' || limitResult.filled)) {
-      log(`📊 [FEE-OPT] ${symbol} | Maker FILLED after wait | Attaching SL/TP`);
-      if (EXECUTOR_MODE === 'LIVE') {
-        try {
-          await executeWithRetry(symbol, direction, quantity, stopLoss, 'STOP_LOSS', true, 3, stopLoss, takeProfit);
-        } catch (slErr) {
-          log(`⚠️ [FEE-OPT] ${symbol} | SL/TP attach FAILED: ${slErr.message}`);
-        }
-      }
+      log(`[GHOST-SNIPER] ✅ FEE-OPT FILLED after wait | ${symbol}`);
       return limitResult;
     }
-  } catch (limitErr) {
-    log(`📊 [FEE-OPT] ${symbol} | Maker attempt error: ${limitErr.message} | Falling back to MARKET`);
   }
 
-  // Fallback: cancel limit (if LIVE and still open) and use atomic market
-  log(`📊 [FEE-OPT] ${symbol} | Maker TIMEOUT after ${MAKER_LIMIT_TIMEOUT_MS}ms | Falling back to MARKET+SL/TP`);
-  return null; // Caller will use STOP_LOSS path
+  log(`[GHOST-SNIPER] 🔄 FEE-OPT fallback | ${symbol} | ambos intentos agotados | MARKET+SL/TP`);
+  return null;
 }
 
 // ━━ OMNI-BERSERKER V9.0 CONFIG ━━
@@ -277,7 +248,7 @@ async function executeBerserkerLimitOrders(symbol, direction, totalQuantity, ent
         direction,
         qtys[i],
         orderPrices[i],
-        'LIMIT',
+        'LIMIT_MAKER',
         EXECUTOR_MODE === 'LIVE',
         5,
         stopLoss,
@@ -369,6 +340,121 @@ function calculateFees(positionSizeUSD) {
   return totalFee;
 }
 
+// ━━ GHOST SNIPER ELITE v1.0 — ZERO-FEE DOCTRINE [LEY 5][LEY 6] ━━
+// FASE Q: Q-Learning feedback loop — cada fill/rejection/abort retroalimenta selflearning:q_table
+const GHOST_SNIPER_CONFIG = {
+  MAX_MAKER_ATTEMPTS: 2,
+  SMART_FALLBACK_CONFIDENCE: 0.85,
+  SMART_FALLBACK_SLIPPAGE_BPS: 0.0008,
+  FILL_PROB_HISTORY_KEY: 'ghost:fill_prob',
+};
+
+async function updateGhostSniperQLearning(symbol, reward, outcome) {
+  try {
+    // [FASE Q] Adaptive Learning Rate: escalar reward según volatilidad (ATR)
+    let atrScale = 1.0;
+    try {
+      const atrRaw = await _gsRedis.get(`atr:${symbol}`).catch(() => null);
+      const atr14Raw = await _gsRedis.get(`atr:avg14:${symbol}`).catch(() => null);
+      if (atrRaw && atr14Raw && parseFloat(atr14Raw) > 0) {
+        const atrRatio = parseFloat(atrRaw) / parseFloat(atr14Raw);
+        if (atrRatio > 2.0) atrScale = 0.7;
+        else if (atrRatio < 0.5) atrScale = 1.3;
+      }
+    } catch (_) {}
+    const adjustedReward = reward * atrScale;
+    await _gsRedis.hincrbyfloat('selflearning:q_table', `ghost:${symbol}`, adjustedReward);
+    _gsRedis.incr(`metrics:ghost_q_${outcome}`).catch(() => {});
+  } catch (_) { /* non-blocking */ }
+}
+
+async function ghostSniperEntry(symbol, direction, qty, entryPrice, stopLoss, takeProfit, atrValue, avgATR14, hotScore = 75) {
+  const isLive = EXECUTOR_MODE === 'LIVE';
+  const confidence = hotScore / 100;
+
+  // [FASE Q] Ajustar MAX_MAKER_ATTEMPTS según Q-Value (historial de fills)
+  let ghostQ = 0;
+  try {
+    const qRaw = await _gsRedis.hget('selflearning:q_table', `ghost:${symbol}`);
+    ghostQ = qRaw ? parseFloat(qRaw) : 0;
+  } catch (_) {}
+  let maxMakerAttempts = GHOST_SNIPER_CONFIG.MAX_MAKER_ATTEMPTS;
+  if (ghostQ > 0.5) {
+    maxMakerAttempts = 3;
+  } else if (ghostQ < -0.3) {
+    maxMakerAttempts = 1;
+  }
+  if (maxMakerAttempts !== GHOST_SNIPER_CONFIG.MAX_MAKER_ATTEMPTS) {
+    log(`[FASE Q] ⚙️ ${symbol} | Q=${ghostQ.toFixed(2)} | MAX_MAKER_ATTEMPTS: ${GHOST_SNIPER_CONFIG.MAX_MAKER_ATTEMPTS} → ${maxMakerAttempts}`);
+  }
+
+  // [FASE Q] Auto-tuning del confidence_threshold para Smart Fallback según Q-Value
+  let dynamicFallbackConfidence = GHOST_SNIPER_CONFIG.SMART_FALLBACK_CONFIDENCE;
+  if (ghostQ > 0.5) {
+    dynamicFallbackConfidence = 0.70;
+  } else if (ghostQ < -0.3) {
+    dynamicFallbackConfidence = 0.92;
+  }
+  _gsRedis.set('selflearning:ghost_confidence_threshold', dynamicFallbackConfidence.toString()).catch(() => {});
+
+  log(`[GHOST-SNIPER] INICIO | ${symbol} | ${direction} | ${qty.toFixed(4)} | confianza: ${(confidence * 100).toFixed(0)}% | Q: ${ghostQ.toFixed(2)} | attempts: ${maxMakerAttempts} | fbThreshold: ${(dynamicFallbackConfidence * 100).toFixed(0)}%`);
+
+  for (let attempt = 1; attempt <= maxMakerAttempts; attempt++) {
+    _gsRedis.incr('metrics:ghost_maker_attempts').catch(() => {});
+    const timeout = multiExchangeEngine.getDynamicTimeout(atrValue, avgATR14, entryPrice);
+
+    const makerResult = await executeWithRetry(
+      symbol, direction, qty, null,
+      'LIMIT_MAKER_DYNAMIC', isLive, 1,
+      stopLoss, takeProfit
+    );
+
+    if (makerResult && (makerResult.status === 'closed' || makerResult.status === 'FILLED' || makerResult.filled)) {
+      _gsRedis.incr('metrics:ghost_maker_fills').catch(() => {});
+      const fillPrice = makerResult.price || makerResult.average || entryPrice;
+      const savedFee = Math.abs(qty * fillPrice) * 0.00035;
+      _gsRedis.incrbyfloat('metrics:ghost_saved_fees_usd', savedFee).catch(() => {});
+      _gsRedis.set('ghost_sniper:last_entry', JSON.stringify({ symbol, direction, strategy: 'MAKER_FILL', confidence, timestamp: Date.now() })).catch(() => {});
+      log(`[GHOST-SNIPER] ✅ MAKER FILL | ${symbol} | intento: ${attempt}/${maxMakerAttempts} | tipo: MAKER | fillProb: ${(confidence * 100).toFixed(0)}% | saved: $${savedFee.toFixed(2)}`);
+      updateGhostSniperQLearning(symbol, 1.0, 'fill');
+      return makerResult;
+    }
+
+    if (makerResult && makerResult.status === 'POST_ONLY_REJECTED') {
+      _gsRedis.incr('metrics:ghost_maker_rejections').catch(() => {});
+      log(`[GHOST-SNIPER] ↻ REJECTED | ${symbol} | intento: ${attempt}/${maxMakerAttempts} | tipo: MAKER | estado: POST-ONLY RECHAZADO | recalculando...`);
+      await new Promise(r => setTimeout(r, 200));
+      continue;
+    }
+
+    if (makerResult && makerResult.status === 'Q_SKIP_MAKER') {
+      _gsRedis.incr('metrics:ghost_q_skip_maker').catch(() => {});
+      log(`[GHOST-SNIPER] ⏩ Q_SKIP_MAKER | ${symbol} | Q=${(makerResult._qValue || 0).toFixed(2)} < -1.0 | saltando a fallback`);
+      break;
+    }
+
+    log(`[GHOST-SNIPER] ⏳ TIMEOUT | ${symbol} | intento: ${attempt}/${maxMakerAttempts} | tipo: MAKER | timeout: ${timeout}ms`);
+    await new Promise(r => setTimeout(r, 200));
+  }
+
+  const fillProb = Math.min(confidence, 0.92);
+  log(`[GHOST-SNIPER] EVALUANDO FALLBACK | ${symbol} | confianza: ${(confidence * 100).toFixed(0)}% | fillProb: ${(fillProb * 100).toFixed(0)}% | umbral: ${(dynamicFallbackConfidence * 100).toFixed(0)}% | Q-adjusted`);
+
+  if (confidence >= dynamicFallbackConfidence) {
+    _gsRedis.incr('metrics:ghost_smart_fallbacks').catch(() => {});
+    _gsRedis.set('ghost_sniper:last_entry', JSON.stringify({ symbol, direction, strategy: 'SMART_FALLBACK', confidence, timestamp: Date.now() })).catch(() => {});
+    log(`[GHOST-SNIPER] 🚀 SMART FALLBACK | ${symbol} | tipo: MARKET | slippageMax: ${(GHOST_SNIPER_CONFIG.SMART_FALLBACK_SLIPPAGE_BPS * 100).toFixed(2)}% | razón: momentum alto`);
+    updateGhostSniperQLearning(symbol, -0.3, 'rejection');
+    return await executeWithRetry(symbol, direction, qty, null, 'STOP_LOSS', isLive, 3, stopLoss, takeProfit);
+  }
+
+  _gsRedis.incr('metrics:ghost_aborts').catch(() => {});
+  _gsRedis.set('ghost_sniper:last_entry', JSON.stringify({ symbol, direction, strategy: 'ABORT', confidence, timestamp: Date.now() })).catch(() => {});
+  log(`[GHOST-SNIPER] 🛑 ABORT | ${symbol} | razón: fillProb ${(fillProb * 100).toFixed(0)}% < umbral ${(dynamicFallbackConfidence * 100).toFixed(0)}% | Q-adjusted | libro seco / señal débil`);
+  updateGhostSniperQLearning(symbol, -0.5, 'abort');
+  return null;
+}
+
 const tradeMutex = new Map();
 
 // ━━ ANTI-BURST GATE v10.13: Sequential Trade Processing ━━
@@ -394,42 +480,11 @@ async function _drainTradeQueue() {
 
 class ExecutorAgent {
   constructor() {
-    // ━━ v10.2: EPIPE-RESILIENT Redis connections ━━
-    const redisConfig = {
-      host: '127.0.0.1',
-      port: 6379,
-      maxRetriesPerRequest: 5,
-      retryStrategy: (times) => {
-        const delay = Math.min(times * 300, 10000);
-        log(`🔄 [REDIS] Reconnecting attempt #${times} in ${delay}ms...`);
-        return delay;
-      },
-      reconnectOnError: (err) => {
-        const targetErrors = ['EPIPE', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT'];
-        if (targetErrors.some(e => err.message.includes(e))) {
-          log(`🔄 [REDIS] Auto-reconnect triggered: ${err.message}`);
-          return true;
-        }
-        return false;
-      },
-      enableReadyCheck: true,
-      connectTimeout: 15000,
-      lazyConnect: false
-    };
+    // ━━ v13.7: SHARED Redis connection pool (reduces ~75 connections → ~3 per process) ━━
+    this.redisPub = getSharedSubscriber();     // Subscriber (subscribe mode)
+    this.redisCmd = getSharedClient();         // Commands (GET, SET, MGET, etc.)
+    this.redisPubOut = getSharedPublisher();   // Publisher (PUBLISH only — NOT in subscriber mode)
 
-    this.redisPub = new Redis(redisConfig);      // Subscriber (subscribe mode)
-    this.redisCmd = new Redis(redisConfig);      // Commands (GET, SET, MGET, etc.)
-    this.redisPubOut = new Redis(redisConfig);   // Publisher (PUBLISH only — NOT in subscriber mode)
-
-    // ━━ Absorb EPIPE errors instead of crashing ━━
-    for (const [name, client] of [['PUB', this.redisPub], ['CMD', this.redisCmd], ['PUB-OUT', this.redisPubOut]]) {
-      client.on('error', (err) => {
-        log(`⚠️ [REDIS-${name}] Error absorbed: ${err.message}`);
-      });
-      client.on('reconnecting', (delay) => {
-        log(`🔄 [REDIS-${name}] Reconnecting in ${delay}ms...`);
-      });
-    }
 
     this.killSwitchActive = false;
     this.init();
@@ -660,6 +715,7 @@ class ExecutorAgent {
             const side = order.side || order.direction;
             const stopLoss = parseFloat(order.stopLoss);
             const takeProfit = parseFloat(order.takeProfit);
+            const exchange = order.exchange || 'hyperliquid';
 
             // Load persisted trailing SL (from batch) or fall back to original SL
             const persistedSL = allValues[trailOffset + idx];
@@ -677,7 +733,14 @@ class ExecutorAgent {
             const regime = regimeMap.get(symbolNorm);
             const orderBlock = obMap.get(symbolNorm);
 
-            if (atr > 0 && entryPrice > 0) {
+            // [v16.1.0] AUTHORITY HANDOVER: If trade is 'livefire-', respect persistedSL as source of truth.
+            // SmartLiveFire daemon is the Brain, Executor is the Muscle.
+            if (trade.tradeId.startsWith('livefire-')) {
+               if (persistedSL && parseFloat(persistedSL) !== currentSL) {
+                 currentSL = parseFloat(persistedSL);
+                 trailingSLUpdated = true;
+               }
+            } else if (atr > 0 && entryPrice > 0) {
               const feeOffset = entryPrice * OMNI_EXIT_FEE_TOTAL;
               const trailingDistance = atr * OMNI_EXIT_TRAILING_DIST;
               let trailingMovedOnBybit = false;
@@ -713,10 +776,10 @@ class ExecutorAgent {
                 try {
                   const tpToSync = takeProfit > 0 ? takeProfit : null;
 trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
-                     symbol, side, currentSL, tpToSync, entryPrice
+                     symbol, side, currentSL, tpToSync, entryPrice, exchange
                    );
                   if (trailingMovedOnBybit) {
-                    log(`📐 [TRAILING STOP] Movido a $${currentSL.toFixed(6)} en Bybit para ${symbol} | ${side}`);
+                    log(`📐 [TRAILING STOP] Movido a $${currentSL.toFixed(6)} en ${exchange.toUpperCase()} para ${symbol} | ${side}`);
                   }
                 } catch (syncErr) {
                   log(`⚠️ [TRAILING STOP] Error sincronizando SL a Bybit para ${symbol}: ${syncErr.message}`);
@@ -785,17 +848,17 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
               if (EXECUTOR_MODE === 'LIVE' && multiExchangeEngine.muscle) {
                 try {
                   const closeResult = await multiExchangeEngine.closePosition(
-                    symbol, side, parseFloat(order.size || (order.positionSizeUSD / entryPrice))
+                    symbol, side, parseFloat(order.size || (order.positionSizeUSD / entryPrice)), exchange
                   );
                   if (closeResult && closeResult.status !== 'already_closed') {
-                    log(`✅ [BYBIT-CLOSE] Position closed on Bybit: ${symbol} | ${closeReason} | Order: ${closeResult.id || 'N/A'}`);
+                    log(`✅ [EXCHANGE-CLOSE] Position closed on ${exchange.toUpperCase()}: ${symbol} | ${closeReason} | Order: ${closeResult.id || 'N/A'}`);
                   } else if (closeResult && closeResult.status === 'already_closed') {
-                    log(`ℹ️ [BYBIT-CLOSE] ${symbol} already closed on Bybit — cleaning Redis`);
+                    log(`ℹ️ [EXCHANGE-CLOSE] ${symbol} already closed on ${exchange.toUpperCase()} — cleaning Redis`);
                   } else {
-                    log(`⚠️ [BYBIT-CLOSE] Failed to close ${symbol} on Bybit — will retry on next cycle`);
+                    log(`⚠️ [EXCHANGE-CLOSE] Failed to close ${symbol} on ${exchange.toUpperCase()} — will retry on next cycle`);
                   }
                 } catch (closeErr) {
-                  log(`⚠️ [BYBIT-CLOSE] Error closing ${symbol} on Bybit: ${closeErr.message} — will retry on next cycle`);
+                  log(`⚠️ [EXCHANGE-CLOSE] Error closing ${symbol} on ${exchange.toUpperCase()}: ${closeErr.message} — will retry on next cycle`);
                 }
               }
 
@@ -817,7 +880,8 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
                 reason: closeReason,
                 exitPrice: currentPrice,
                 pnl,
-                direction: side
+                direction: side,
+                exchange
               }));
             }
           } catch (e) {
@@ -861,7 +925,7 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
   async handleClosePosition(message) {
     try {
       const data = JSON.parse(message);
-      const { symbol, tradeId, reason, exitPrice, pnl } = data;
+      const { symbol, tradeId, reason, exitPrice, pnl, exchange } = data;
       // ━━ [LEY 1] MODE SEPARATION: Skip closes from other executor modes ━━
       const modePrefix = EXECUTOR_MODE === 'LIVE' ? 'live-' : 'paper-';
       // [v13.5.4] Auto-generate tradeId if missing to prevent startsWith crash
@@ -870,12 +934,28 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
         finalTradeId = `${modePrefix}${symbol}-${Date.now()}`;
         log(`⚠️ [AUTO-ID] tradeId no provisto, generado: ${finalTradeId}`);
       }
-      if (!finalTradeId.startsWith(modePrefix)) {
+      if (!finalTradeId.startsWith(modePrefix) && !finalTradeId.startsWith('adopted-') && !finalTradeId.startsWith('guard-')) {
         log(`⏭️ [LEY 1] CIERRE OMITIDO: ${finalTradeId} pertenece a otro modo (esperaba ${modePrefix}*)`);
         return;
       }
-      log(`🚨 CIERRE RECIBIDO: ${symbol} | Razón: ${reason} | Exit: ${exitPrice}`);
-      
+      log(`🚨 CIERRE RECIBIDO: ${symbol} | Razón: ${reason} | Exit: ${exitPrice} | Exchange: ${exchange || 'hyperliquid'}`);
+
+      // ━━ [LEY 6] Safety net: cerrar en exchange si aún está abierto ━━
+      // Puede venir de risk managers que no cierran directamente en exchange
+      try {
+        if (multiExchangeEngine.muscle) {
+          const orderData = await this.redisCmd.get(`${REDIS_PREFIX}:order:${tradeId}`);
+          if (orderData) {
+            const order = JSON.parse(orderData);
+            const closeSize = parseFloat(order.size || (order.positionSizeUSD / (parseFloat(order.entryPrice) || 1)) || 0);
+            if (closeSize > 0) {
+              const safeExchange = exchange || order.exchange || 'hyperliquid';
+              await multiExchangeEngine.closePosition(symbol, order.side || order.direction, closeSize, safeExchange);
+            }
+          }
+        }
+      } catch (_) { /* non-blocking — posición ya cerrada */ }
+
       // ━━ TITANIUM V3.0: Actualizar balance tras cierre ━━
       const orderKey = `${REDIS_PREFIX}:order:${tradeId}`;
       const orderData = await this.redisCmd.get(orderKey);
@@ -963,7 +1043,8 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
         exitPrice,
         pnl: pnlAmount,
         closedAt: Date.now(),
-        executorMode: EXECUTOR_MODE
+        executorMode: EXECUTOR_MODE,
+        exchange: exchange || 'hyperliquid'
       }));
       
       // ━━ TRADE JOURNAL: Actualizar trade al cerrar ━━
@@ -975,7 +1056,8 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
           pnl: pnlAmount,
           pnlUSD: pnlAmount,
           closeTime: Date.now(),
-          exitFee: EXECUTOR_MODE === 'PAPER' ? calculateFees(parseFloat(orderData?.positionSizeUSD) || 100) / 2 : 0
+          exitFee: 0,
+          exchange: exchange || 'hyperliquid'
         });
         log(`📓 [JOURNAL] Trade cerrado en journal: ${pnlAmount >= 0 ? '+' : ''}$${pnlAmount.toFixed(2)}`);
       } catch (e) {
@@ -992,7 +1074,8 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
         direction: data.direction || 'unknown',
         closedAt: Date.now(),
         executorMode: EXECUTOR_MODE,
-        source: 'executor-neural-bridge'
+        source: 'executor-neural-bridge',
+        exchange: exchange || 'hyperliquid'
       }));
       
       log(`✅ Posición cerrada: ${symbol} | ${reason} | PnL: ${pnlAmount >= 0 ? '+' : ''}$${pnlAmount.toFixed(2)}`);
@@ -1020,14 +1103,12 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
 
       if (myTrades.length === 0) return;
 
-      // ━━ Step 2: Query Bybit for actual open positions ━━
-      const bybitPositions = await multiExchangeEngine.fetchOpenPositions();
-      const bybitSymbolSet = new Set(bybitPositions.map(p => p.symbol));
+      // ━━ Step 2: Query positions from ALL exchanges ━━
+      const hyperliquidPositions = await multiExchangeEngine.fetchOpenPositions('hyperliquid');
+      const allExchangePositions = {};
+      for (const p of hyperliquidPositions) allExchangePositions[p.symbol] = 'hyperliquid';
 
-      // Also normalize Bybit symbols for comparison (e.g., BTCUSDT → BTC/USDT:USDT)
-      const bybitNormalizedSet = new Set(bybitPositions.map(p => p.normalizedSymbol));
-
-      // ━━ [LEY 7] Step 3: Purge ghost trades (in Redis but NOT on Bybit) ━━
+      // ━━ [LEY 7] Step 3: Purge ghost trades (NOT found on any exchange) ━━
       let ghostCount = 0;
       for (const trade of myTrades) {
         const orderKey = `${REDIS_PREFIX}:order:${trade.tradeId}`;
@@ -1039,74 +1120,89 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
           await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${trade.tradeId}`);
           if (trade.symbol) await this.releaseSymbol(trade.symbol);
           ghostCount++;
-          log(`👻 [RECONCILE-BYBIT] Ghost trade (no order key): ${trade.tradeId} (${trade.symbol})`);
+          log(`👻 [RECONCILE] Ghost trade (no order key): ${trade.tradeId} (${trade.symbol})`);
           continue;
         }
 
-        // Check if this trade's symbol exists on Bybit
+        // Read exchange tag from order data to check against correct exchange
+        const parsedOrder = JSON.parse(orderData);
+        const tradeExchange = parsedOrder.exchange || 'hyperliquid';
         const tradeSymbol = trade.symbol || '';
-        const tradeSymbolNorm = tradeSymbol.replace('/', '').replace(':USDT', '').toUpperCase();
         const tradeSymbolRaw = tradeSymbol.replace('/', '').replace(':USDT', '').toUpperCase();
 
-        const existsOnBybit = bybitSymbolSet.has(tradeSymbolRaw) ||
-                             bybitSymbolSet.has(tradeSymbolNorm) ||
-                             bybitNormalizedSet.has(tradeSymbol) ||
-                             bybitPositions.some(p =>
-                               p.symbol === tradeSymbolRaw ||
-                               p.symbol === tradeSymbolNorm ||
-                               p.normalizedSymbol === tradeSymbol
-                             );
+        let existsOnExchange = false;
 
-        if (!existsOnBybit) {
+        if (tradeExchange === 'hyperliquid') {
+          // Check against Hyperliquid positions
+          existsOnExchange = hlSymbolSet.has(tradeSymbol) ||
+            hyperliquidPositions.some(p => p.symbol === tradeSymbol || p.symbol === tradeSymbolRaw);
+        } else {
+          // Check against Bybit positions
+          existsOnExchange = bybitSymbolSet.has(tradeSymbolRaw) ||
+            bybitSymbolSet.has(tradeSymbol) ||
+            bybitNormalizedSet.has(tradeSymbol) ||
+            bybitPositions.some(p =>
+              p.symbol === tradeSymbolRaw ||
+              p.symbol === tradeSymbol ||
+              p.normalizedSymbol === tradeSymbol
+            );
+          // Fallback: check both exchanges if not found on Bybit
+          if (!existsOnExchange) {
+            existsOnExchange = hlSymbolSet.has(tradeSymbol) ||
+              hyperliquidPositions.some(p => p.symbol === tradeSymbol || p.symbol === tradeSymbolRaw);
+          }
+        }
+
+        if (!existsOnExchange) {
           // [LEY 8] HUMAN FEEDBACK LOOP: Reportar cierre manual a la Q-Table
           try {
-            const tradeOrderData = orderData ? JSON.parse(orderData) : {};
             const durationMins = (Date.now() - (trade.openedAt || trade.createdAt || Date.now())) / 60000;
-            const realizedPnl = parseFloat(tradeOrderData.realizedPnl || trade.realizedPnl || 0);
+            const realizedPnl = parseFloat(parsedOrder.realizedPnl || trade.realizedPnl || 0);
             await procesarHumanOverride(trade.symbol, trade.direction || trade.side, realizedPnl, durationMins);
           } catch (hfbErr) { /* nunca bloquear reconciliation por feedback */ }
 
-          // Position closed on Bybit but still in Redis → GHOST TRADE
+          // Position closed on exchange but still in Redis → GHOST TRADE
           await this.redisCmd.srem(OPEN_TRADES_SET, trade.raw);
           await this.redisCmd.del(orderKey);
           await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${trade.tradeId}`);
           if (trade.symbol) await this.releaseSymbol(trade.symbol);
           ghostCount++;
 
-          log(`🧹 [RECONCILE-BYBIT] GHOST PURGED: ${trade.tradeId} (${trade.symbol}) — closed on Bybit but still in Redis`);
+          log(`🧹 [RECONCILE] GHOST PURGED: ${trade.tradeId} (${trade.symbol}) — closed on ${tradeExchange} but still in Redis`);
 
           // Notify that position was closed
           try {
             await this.redisPubOut.publish('POSITION_CLOSED', JSON.stringify({
               tradeId: trade.tradeId,
               symbol: trade.symbol,
-              reason: 'BYBIT_RECONCILIATION',
+              reason: 'RECONCILIATION',
               exitPrice: 0,
               pnl: 0,
               closedAt: Date.now(),
-              executorMode: EXECUTOR_MODE
+              executorMode: EXECUTOR_MODE,
+              exchange: tradeExchange
             }));
           } catch (_) {}
         }
       }
 
-      // ━━ Step 4: Detect orphan Bybit positions (on Bybit but NOT in Redis) ━━
+      // ━━ Step 4: Detect orphan positions on ANY exchange ━━
       const redisSymbolSet = new Set(myTrades.filter(t => t.symbol).map(t => {
         const s = t.symbol || '';
         return s.replace('/', '').replace(':USDT', '').toUpperCase();
       }));
 
-      for (const pos of bybitPositions) {
+      for (const pos of [...bybitPositions, ...hyperliquidPositions]) {
         const posSymRaw = pos.symbol || pos.normalizedSymbol;
         const posSymNorm = (pos.symbol || '').replace('/USDT:USDT', '').replace('/USDT', '').toUpperCase();
 
         if (!redisSymbolSet.has(posSymRaw) && !redisSymbolSet.has(posSymNorm)) {
-          log(`⚠️ [RECONCILE-BYBIT] ORPHAN on Bybit: ${pos.symbol} ${pos.side} ${pos.size} @ $${pos.entryPrice} — not tracked in Redis`);
+          log(`⚠️ [RECONCILE] ORPHAN on ${(pos.exchange || 'unknown').toUpperCase()}: ${pos.symbol} ${pos.side} ${pos.size} @ $${pos.entryPrice} — not tracked in Redis`);
         }
       }
 
       if (ghostCount > 0) {
-        log(`🧹 [RECONCILE-BYBIT] Total ghosts purged: ${ghostCount}/${myTrades.length}`);
+        log(`🧹 [RECONCILE] Total ghosts purged: ${ghostCount}/${myTrades.length}`);
       }
     } catch (e) {
       log(`⚠️ [RECONCILE-BYBIT] Error: ${e.message}`);
@@ -1140,11 +1236,30 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
       log(`⚠️ [CLAIM-DEBUG] Error reading pre-LUA state: ${e.message}`);
     }
     
-    // [FIX v13.5.4] LUA DISABLED - Always return true to prevent blocking
-    const result = 0; // LUA DISABLED
-    log(`🔍 [CLAIM-DEBUG] symbol=${symbol} | LUA DISABLED - skipping atomic lock`);
-    
-    return true; // LUA DISABLED: Always allow
+    // [v14.2] LUA RE-ENABLED — v13.5.4 had disabled this for debugging, but
+    // without it there's ZERO duplicate protection. Re-enabled with telemetry.
+    const result = await this.redisCmd.eval(
+      `
+      if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
+      local trades = redis.call("SMEMBERS", KEYS[2])
+      for _, raw in ipairs(trades) do
+        local ok, trade = pcall(cjson.decode, raw)
+        if ok and trade["symbol"] == ARGV[2] then return 0 end
+      end
+      redis.call("SET", KEYS[1], "1", "PX", ARGV[1])
+      return 1
+      `,
+      2,
+      lockKey,
+      OPEN_TRADES_SET,
+      '86400000',
+      symbol
+    );
+
+    // [v14.2] TELEMETRÍA TÁCTICA: Log result after LUA
+    log(`🔍 [CLAIM-DEBUG] symbol=${symbol} | LUA result=${result} | claimGranted=${Number(result) === 1}`);
+
+    return Number(result) === 1;
   }
 
   async releaseSymbol(symbol) {
@@ -1339,7 +1454,9 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
         return;
       }
 
-      const tradeId = `${executionModeType.toLowerCase()}-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
+      const tradeId = (data.tradeId && data.tradeId.startsWith('livefire-')) 
+        ? data.tradeId 
+        : `${executionModeType.toLowerCase()}-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
       let result;
       
       if (isBerserkerMode) {
@@ -1376,34 +1493,12 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
           }
         }
       } else {
-        // ═══ [LEY 5][LEY 6] MAKER PREFERENCE v11.4.0 ═══
-        // Check if a LIMIT order makes economic sense. If yes, try maker first.
-        // If maker doesn't fill within timeout, fall back to atomic MARKET+SL/TP.
-        // [LEY 4] SL/TP is attached immediately after fill (same pattern as BERSERKER).
-        let makerAttempted = false;
-        try {
-          const spreadRaw = await this.redisCmd.get(`spread:${symbol.replace('/', '')}`);
-          const makerResult = await placeOrderWithFeeOptimization(
-            symbol, direction, dynamicQuantity, entryPrice,
-            useStopLoss, takeProfit, atrValue,
-            await this.redisCmd.get(`atr:avg14:${symbol}`) || '0',
-            spreadRaw
-          );
-          if (makerResult) {
-            result = makerResult;
-            makerAttempted = true;
-            log(`📊 [FEE-OPT] ${symbol} | Maker fill SUCCESS | Fee savings: ~${((TAKER_FEE_PAPER - 0.0002) * berserkerPositionSize * 2).toFixed(4)}`);
-          }
-        } catch (makerErr) {
-          log(`📊 [FEE-OPT] ${symbol} | Maker attempt error: ${makerErr.message} | MARKET fallback`);
-        }
-
-        if (!makerAttempted) {
-          // Standard path: atomic MARKET + SL/TP (LEY 4 compliant)
-          result = await executeWithRetry(symbol, direction, dynamicQuantity, null, 'STOP_LOSS', EXECUTOR_MODE === 'LIVE', 5, useStopLoss, takeProfit);
-        }
+        // ═══ [GHOST SNIPER ELITE v1.0] Cognitive Chase ═══
+        const hotScore = data.hotScore || data.confidence || 75;
+        const avgATR14Str = await this.redisCmd.get(`atr:avg14:${symbol}`) || '0';
+        result = await ghostSniperEntry(symbol, direction, dynamicQuantity, entryPrice, useStopLoss, takeProfit, atrValue, avgATR14Str, hotScore);
         if (!result) {
-          log(`[RISK] ⚠️ Ejecución fallida para ${symbol}. Ignorando señal.`);
+          log(`[GHOST-SNIPER] ⚠️ Ejecución fallida para ${symbol}. Ignorando señal.`);
           return;
         }
       }
@@ -1414,14 +1509,15 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
         return;
       }
       
-      const entryFeeApplied = EXECUTOR_MODE === 'PAPER' ? calculateFees(berserkerPositionSize) / 2 : 0;
+      const entryFeeApplied = 0;
       
       const executionResult = {
         tradeId, symbol, side: direction, size: dynamicQuantity,
         positionSizeUSD: berserkerPositionSize, marginUsed, leverage: effectiveLeverage,
         entryPrice: result.price || entryPrice, entryFee: entryFeeApplied,
         stopLoss: useStopLoss, takeProfit, atr: atr || null,
-        executorMode: EXECUTOR_MODE, executionMode: executionModeType, success: true, timestamp: Date.now()
+        executorMode: EXECUTOR_MODE, executionMode: executionModeType, success: true, timestamp: Date.now(),
+        exchange: result.exchange || 'hyperliquid'
       };
 
       activeTradeWrites++;
@@ -1456,7 +1552,8 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
           score: data.score || 0,
           confidence: data.confidence || 0,
           marketCondition: data.marketCondition || 'UNKNOWN',
-          sentiment: data.sentiment || 'NEUTRAL'
+          sentiment: data.sentiment || 'NEUTRAL',
+          exchange: result.exchange || 'hyperliquid'
         });
         log(`📓 [JOURNAL] Trade registrado en journal`);
       } catch (e) {
@@ -1466,7 +1563,8 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
       await this.redisPubOut.publish('POSITION_OPEN', JSON.stringify({
         tradeId, symbol, direction, size: dynamicQuantity, positionSizeUSD: berserkerPositionSize,
         entryPrice: result.price || entryPrice, stopLoss, takeProfit, openedAt: Date.now(),
-        executorMode: EXECUTOR_MODE, isBerserker: isBerserkerMode
+        executorMode: EXECUTOR_MODE, isBerserker: isBerserkerMode,
+        exchange: result.exchange || 'hyperliquid'
       }));
       
       log(`✅ Trade abierto [${executionModeType}]: ${symbol} @ ${result.price || entryPrice} | $${berserkerPositionSize.toFixed(2)}`);

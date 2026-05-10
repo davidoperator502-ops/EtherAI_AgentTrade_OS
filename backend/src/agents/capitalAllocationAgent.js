@@ -12,11 +12,6 @@ const RISK_PARAMS = {
   maxPortfolioRisk: 0.05,
   maxDrawdownStop: 0.10,
   // v7.0: Máximo de trades simultáneos (leído de env)
-  paperMaxTrades: (() => {
-    const val = parseInt(process.env.PAPER_MAX_CONCURRENT_TRADES);
-    if (isNaN(val)) throw new Error('CapitalAllocation: Missing PAPER_MAX_CONCURRENT_TRADES');
-    return val;
-  })(),
   liveMaxTrades: (() => {
     const val = parseInt(process.env.LIVE_MAX_CONCURRENT_TRADES);
     if (isNaN(val)) throw new Error('CapitalAllocation: Missing LIVE_MAX_CONCURRENT_TRADES');
@@ -107,24 +102,14 @@ async function reallocateCapital(metrics) {
   }
   
   // ━━ v10.15: Calcular capacidad del sistema con Kelly dinámico ━━
-  const [paperOpen, liveOpen] = await Promise.all([
-    redis.scard('executor:paper:open_trades'),
-    redis.scard('executor:live:open_trades')
-  ]);
+  const modePrefix = `executor:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}`;
+  const liveOpen = await redis.scard(`${modePrefix}:open_trades`);
   
-  const paperExposure = paperOpen * POSITION_SIZE_USD;
   const liveExposure = liveOpen * POSITION_SIZE_USD;
   
   const result = {
     doctrine: 'OMNI-VOLATILITY_V7',
     positionSizeUSD: POSITION_SIZE_USD,
-    paper: {
-      openTrades: paperOpen,
-      maxTrades: RISK_PARAMS.paperMaxTrades,
-      exposure: paperExposure,
-      remainingCapacity: (RISK_PARAMS.paperMaxTrades - paperOpen) * POSITION_SIZE_USD,
-      headroom: RISK_PARAMS.paperMaxTrades - paperOpen
-    },
     live: {
       openTrades: liveOpen,
       maxTrades: RISK_PARAMS.liveMaxTrades,
@@ -132,16 +117,16 @@ async function reallocateCapital(metrics) {
       remainingCapacity: (RISK_PARAMS.liveMaxTrades - liveOpen) * POSITION_SIZE_USD,
       headroom: RISK_PARAMS.liveMaxTrades - liveOpen
     },
-    totalExposure: paperExposure + liveExposure,
+    totalExposure: liveExposure,
     totalCapital: portfolioValue,
-    riskLevel: portfolioValue > 0 ? (paperExposure + liveExposure) / portfolioValue : 0,
+    riskLevel: portfolioValue > 0 ? liveExposure / portfolioValue : 0,
     timestamp: Date.now()
   };
   
   await redis.set('capital:allocation', JSON.stringify(result));
   await redis.publish('CAPITAL_REALLOCATED', JSON.stringify(result));
   
-  console.log(`[CAPITAL] 📊 v7.0 PAPER:${paperOpen}/${RISK_PARAMS.paperMaxTrades} ($${paperExposure}) | LIVE:${liveOpen}/${RISK_PARAMS.liveMaxTrades} ($${liveExposure}) | Risk: ${(result.riskLevel * 100).toFixed(1)}%`);
+  console.log(`[CAPITAL] 📊 v7.0 LIVE:${liveOpen}/${RISK_PARAMS.liveMaxTrades} ($${liveExposure}) | Risk: ${(result.riskLevel * 100).toFixed(1)}%`);
   return result;
 }
 

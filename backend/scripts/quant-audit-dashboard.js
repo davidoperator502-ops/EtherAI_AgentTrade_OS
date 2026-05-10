@@ -12,6 +12,7 @@ import { formatDistanceToNow, format } from 'date-fns';
 
 const REDIS_HOST = process.env.REDIS_HOST || '127.0.0.1';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT) || 6379;
+const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
 
 const redis = new Redis({
   host: REDIS_HOST,
@@ -45,81 +46,21 @@ const TOP_VOLATILE = 8;
 // ━━ Funciones de Datos ━━
 
 async function getTradeHistory() {
-  const paper = await redis.lrange('audit:trade_history:paper', 0, 9);
   const live = await redis.lrange('audit:trade_history:live', 0, 9);
   return {
-    paper: paper.map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(Boolean),
     live: live.map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(Boolean),
   };
 }
 
 async function getActiveTrades() {
-  const paperRaw = await redis.smembers('executor:paper:open_trades');
-  const liveRaw = await redis.smembers('executor:live:open_trades');
-  const paper = paperRaw.map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(Boolean);
+  const liveRaw = await redis.smembers(`executor:${MODE_PREFIX}:open_trades`);
   const live = liveRaw.map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(Boolean);
-  return { paper, live };
-}
-
-async function getVolatileAssets() {
-  const atrKeys = await redis.keys('atr:*');
-  const priceKeys = await redis.keys('current_price:*');
-  
-  // Mapa de precios actuales
-  const priceMap = {};
-  for (const key of priceKeys) {
-    const symbol = key.replace('current_price:', '');
-    const price = parseFloat(await redis.get(key));
-    if (!isNaN(price) && price > 0) priceMap[symbol] = price;
-  }
-
-  // Mapa de direcciones
-  const dirMap = {};
-  const dirKeys = await redis.keys('signal_direction:*');
-  for (const key of dirKeys) {
-    const symbol = key.replace('signal_direction:', '');
-    dirMap[symbol] = await redis.get(key);
-  }
-
-  // Mapa de hotScore
-  const hotMap = {};
-  const hotKeys = await redis.keys('hotscore:*');
-  for (const key of hotKeys) {
-    const symbol = key.replace('hotscore:', '');
-    const raw = await redis.get(key);
-    hotMap[symbol] = parseFloat(raw) || 0;
-  }
-
-  // Calcular volatilidad relativa
-  const assets = [];
-  for (const key of atrKeys) {
-    const symbol = key.replace('atr:', '');
-    const atrRaw = await redis.get(key);
-    const atr = parseFloat(atrRaw);
-    const price = priceMap[symbol];
-    
-    if (!isNaN(atr) && atr > 0 && price && !isNaN(price) && price > 0) {
-      const atrPct = (atr / price) * 100; // ATR como porcentaje del precio
-      assets.push({
-        symbol,
-        atr,
-        price,
-        atrPct,
-        direction: dirMap[symbol] || '—',
-        hotScore: hotMap[symbol] || 0,
-      });
-    }
-  }
-
-  // Ordenar por volatilidad relativa (ATR %)
-  assets.sort((a, b) => b.atrPct - a.atrPct);
-  return assets.slice(0, TOP_VOLATILE);
+  return { live };
 }
 
 async function getCapital() {
-  const paper = parseFloat(await redis.get('executor:paper:capital')) || 100;
-  const live = parseFloat(await redis.get('executor:live:capital')) || 100;
-  return { paper, live };
+  const live = parseFloat(await redis.get(`executor:${MODE_PREFIX}:capital`)) || 100;
+  return { live };
 }
 
 async function getMetrics() {
@@ -156,7 +97,7 @@ function renderModule1(trades) {
     },
   });
 
-  const allTrades = [...trades.paper, ...trades.live]
+  const allTrades = [...trades.live]
     .sort((a, b) => (b.exitTime || 0) - (a.exitTime || 0))
     .slice(0, 10);
 
@@ -257,7 +198,7 @@ function renderModule2(volatileAssets) {
 
 function renderModule3(activeTrades, volatileAssets) {
   const volatileSymbols = new Set(volatileAssets.slice(0, 5).map(a => a.symbol));
-  const allActive = [...activeTrades.paper, ...activeTrades.live];
+  const allActive = [...activeTrades.live];
   
   const table = new Table({
     head: [
@@ -306,17 +247,13 @@ function renderModule3(activeTrades, volatileAssets) {
 }
 
 function renderCapitalBar(capital) {
-  const pnlPaper = capital.paper - 100;
   const pnlLive = capital.live - 100;
-  const pnlPaperPct = ((capital.paper - 100) / 100 * 100).toFixed(2);
   const pnlLivePct = ((capital.live - 100) / 100 * 100).toFixed(2);
 
-  const paperBar = pnlPaper >= 0 ? CLR.profit : CLR.loss;
   const liveBar = pnlLive >= 0 ? CLR.profit : CLR.loss;
 
   return [
-    `  ${CLR.accent('PAPER')} $${capital.paper.toFixed(2)} ${paperBar(`(${pnlPaper >= 0 ? '+' : ''}${pnlPaperPct}%)`)}`,
-    `  ${CLR.accent('LIVE ')} $${capital.live.toFixed(2)} ${liveBar(`(${pnlLive >= 0 ? '+' : ''}${pnlLivePct}%)`)}`,
+    `  ${CLR.accent('LIVE')} $${capital.live.toFixed(2)} ${liveBar(`(${pnlLive >= 0 ? '+' : ''}${pnlLivePct}%)`)}`,
   ].join('\n');
 }
 

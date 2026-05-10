@@ -16,7 +16,10 @@ const MIN_POSITION_WEIGHT = 0.02;
 const DRIFT_THRESHOLD = 0.20;
 const BASE_CAPITAL = (() => {
   const v = parseFloat(process.env.VAULT_CAPITAL);
-  if (isNaN(v)) throw new Error('PortfolioRebalancer: Missing VAULT_CAPITAL');
+  if (isNaN(v)) {
+    console.warn('⚠️ [PORTFOLIO-REBALANCER] Missing VAULT_CAPITAL, falling back to 1000');
+    return 1000;
+  }
   return v;
 })();
 

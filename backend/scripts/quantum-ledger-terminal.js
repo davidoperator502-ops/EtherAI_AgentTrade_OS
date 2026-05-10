@@ -74,6 +74,7 @@ function formatMode(order) {
   if (mode === 'PAPER') {
     return chalk.gray('PAPER');
   }
+
   
   return chalk.white(mode);
 }
@@ -91,7 +92,6 @@ function getOrderMode(order) {
   
   const mode = (order.executorMode || order.mode || 'UNKNOWN').toUpperCase();
   if (mode === 'LIVE') return 'LIVE';
-  if (mode === 'PAPER') return 'PAPER';
   return 'UNKNOWN';
 }
 
@@ -201,7 +201,8 @@ function isUSDTCompatible(symbol) {
  */
 async function extractOpenPositions(redis) {
   const positions = [];
-  const keys = ['executor:live:open_trades', 'executor:paper:open_trades'];
+  const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+  const keys = [`executor:${MODE_PREFIX}:open_trades`];
   
   for (const key of keys) {
     try {
@@ -210,10 +211,10 @@ async function extractOpenPositions(redis) {
         try {
           const pos = JSON.parse(member);
           // Agregar modo basado en la key
-          pos._mode = key.includes('live') ? 'LIVE' : 'PAPER';
+          pos._mode = 'LIVE';
           
           // Buscar precio de entrada desde la orden relacionada
-          const orderKey = `executor:${pos._mode.toLowerCase()}:order:${pos.tradeId}`;
+          const orderKey = `executor:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}:order:${pos.tradeId}`;
           try {
             const orderData = await redis.get(orderKey);
             if (orderData) {
@@ -593,24 +594,20 @@ async function main() {
     // ========================================
     // Abiertas
     const liveOpen = openPositions.filter(p => getOrderMode(p) === 'LIVE').length;
-    const paperOpen = openPositions.filter(p => getOrderMode(p) === 'PAPER').length;
     const shadowOpen = openPositions.filter(p => getOrderMode(p) === 'SHADOW').length;
     
     // Cerradas
     const liveClosed = closedOrders.filter(o => getOrderMode(o) === 'LIVE').length;
-    const paperClosed = closedOrders.filter(o => getOrderMode(o) === 'PAPER').length;
     const shadowClosed = closedOrders.filter(o => getOrderMode(o) === 'SHADOW').length;
     
     // PnL Realizado desde receipts
     let realizedPnL_live = 0;
-    let realizedPnL_paper = 0;
     let realizedPnL_shadow = 0;
     
     for (const order of closedOrders) {
       const pnl = parseFloat(order.pnlAbsolute) || 0;
       const mode = getOrderMode(order);
       if (mode === 'LIVE') realizedPnL_live += pnl;
-      else if (mode === 'PAPER') realizedPnL_paper += pnl;
       else if (mode === 'SHADOW') realizedPnL_shadow += pnl;
     }
     
@@ -620,7 +617,7 @@ async function main() {
     console.log(chalk.yellow.bold('📈 POSICIONES ABIERTAS'));
     console.log(chalk.gray('─'.repeat(78)));
     console.log(renderOpenTable(openPositions));
-    console.log(`  ${chalk.cyan('LIVE:')} ${liveOpen} ${chalk.gray('|')} ${chalk.gray('PAPER:')} ${paperOpen} ${chalk.gray('|')} ${chalk.magenta('SHADOW:')} ${shadowOpen}`);
+    console.log(`  ${chalk.cyan('LIVE:')} ${liveOpen} ${chalk.gray('|')} ${chalk.magenta('SHADOW:')} ${shadowOpen}`);
     console.log('');
     
     // ========================================
@@ -629,7 +626,7 @@ async function main() {
     console.log(chalk.green.bold('✅ OPERACIONES CERRADAS'));
     console.log(chalk.gray('─'.repeat(78)));
     console.log(renderClosedTable(closedOrders));
-    console.log(`  ${chalk.cyan('LIVE:')} ${liveClosed} ${chalk.gray('|')} ${chalk.gray('PAPER:')} ${paperClosed} ${chalk.gray('|')} ${chalk.magenta('SHADOW:')} ${shadowClosed}`);
+    console.log(`  ${chalk.cyan('LIVE:')} ${liveClosed} ${chalk.gray('|')} ${chalk.magenta('SHADOW:')} ${shadowClosed}`);
     console.log('');
     
     // ========================================
@@ -674,9 +671,9 @@ async function main() {
     const winRate = totalPositions > 0 ? (winningPositions / totalPositions * 100) : 0;
     
     console.log('  ' + chalk.white('📈 POSICIONES ABIERTAS:') + ' ' + openPositions.length);
-    console.log('    ' + chalk.cyan('LIVE:') + ' ' + liveOpen + ' ' + chalk.gray('|') + ' ' + chalk.gray('PAPER:') + ' ' + paperOpen + ' ' + chalk.gray('|') + ' ' + chalk.magenta('SHADOW:') + ' ' + shadowOpen);
+    console.log('    ' + chalk.cyan('LIVE:') + ' ' + liveOpen + ' ' + chalk.gray('|') + ' ' + chalk.magenta('SHADOW:') + ' ' + shadowOpen);
     console.log('  ' + chalk.white('✅ OPERACIONES CERRADAS:') + ' ' + closedOrders.length);
-    console.log('    ' + chalk.cyan('LIVE:') + ' ' + liveClosed + ' ' + chalk.gray('|') + ' ' + chalk.gray('PAPER:') + ' ' + paperClosed + ' ' + chalk.gray('|') + ' ' + chalk.magenta('SHADOW:') + ' ' + shadowClosed);
+    console.log('    ' + chalk.cyan('LIVE:') + ' ' + liveClosed + ' ' + chalk.gray('|') + ' ' + chalk.magenta('SHADOW:') + ' ' + shadowClosed);
     console.log('');
     
     // PnL NO REALIZADO
@@ -685,12 +682,10 @@ async function main() {
     
     // PnL REALIZADO Separado
     const livePnLStr = realizedPnL_live >= 0 ? '+$' + realizedPnL_live.toFixed(2) : '-$' + Math.abs(realizedPnL_live).toFixed(2);
-    const paperPnLStr = realizedPnL_paper >= 0 ? '+$' + realizedPnL_paper.toFixed(2) : '-$' + Math.abs(realizedPnL_paper).toFixed(2);
     const shadowPnLStr = realizedPnL_shadow >= 0 ? '+$' + realizedPnL_shadow.toFixed(2) : '-$' + Math.abs(realizedPnL_shadow).toFixed(2);
     
     console.log('  ' + chalk.white('💵 PnL REALIZADO:'));
     console.log('    ' + chalk.cyan('LIVE:') + ' ' + (realizedPnL_live >= 0 ? chalk.green(livePnLStr) : chalk.red(livePnLStr)));
-    console.log('    ' + chalk.gray('PAPER:') + ' ' + (realizedPnL_paper >= 0 ? chalk.green(paperPnLStr) : chalk.red(paperPnLStr)));
     console.log('    ' + chalk.magenta('SHADOW:') + ' ' + (realizedPnL_shadow >= 0 ? chalk.green(shadowPnLStr) : chalk.red(shadowPnLStr)));
     console.log('');
     

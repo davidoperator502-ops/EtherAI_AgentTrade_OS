@@ -39,7 +39,6 @@ const C = {
 };
 
 const CONFIG = {
-    paperLimit: 50,
     liveLimit: 15,
     dmsThreshold: -10,
     shadowMode: true
@@ -164,18 +163,11 @@ async function recoverRedisConfig() {
         }
         
         // === LÍMITES DE TRADING ===
-        const paperLimit = await redis.get('executor:paper:max_concurrent');
-        const liveLimit = await redis.get('executor:live:max_concurrent');
-        
-        if (!paperLimit) {
-            await redis.set('executor:paper:max_concurrent', CONFIG.paperLimit.toString());
-            log(`Paper limit configurado: ${CONFIG.paperLimit}`, 'success');
-        } else {
-            log(`Paper limit: ${paperLimit}`, 'info');
-        }
+        const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+        const liveLimit = await redis.get(`executor:${MODE_PREFIX}:max_concurrent`);
         
         if (!liveLimit) {
-            await redis.set('executor:live:max_concurrent', CONFIG.liveLimit.toString());
+            await redis.set(`executor:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}:max_concurrent`, CONFIG.liveLimit.toString());
             log(`Live limit configurado: ${CONFIG.liveLimit}`, 'success');
         } else {
             log(`Live limit: ${liveLimit}`, 'info');

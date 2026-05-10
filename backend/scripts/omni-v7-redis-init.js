@@ -118,11 +118,9 @@ async function main() {
   console.log(`🔗 correlations:crypto_matrix: ${existingMatrix} pares existentes (el CorrelationEngine actualizará)`);
 
   // ━━ 4. Limpiar sets de trades abiertos huérfanos ━━
-  const [paperOpen, liveOpen] = await Promise.all([
-    redis.scard('executor:paper:open_trades'),
-    redis.scard('executor:live:open_trades')
-  ]);
-  console.log(`📌 Trades abiertos PAPER: ${paperOpen} | LIVE: ${liveOpen}`);
+  const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+  const liveOpen = await redis.scard(`executor:${MODE_PREFIX}:open_trades`);
+  console.log(`📌 Trades abiertos LIVE: ${liveOpen}`);
 
   // ━━ 5. Verificar health general ━━
   const info = await redis.info('memory');

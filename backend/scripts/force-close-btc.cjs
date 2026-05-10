@@ -52,7 +52,8 @@ async function forceCloseBTC() {
 
     // 3. Limpiar de Redis si existieran (doble chequeo por seguridad)
     const tradeIds = ['live-1777003932235-1nx9zo', 'live-1777003657224-ib5dxf'];
-    const sets = ['executor:live:open_trades', 'executor:paper:open_trades'];
+    const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+    const sets = [`executor:${MODE_PREFIX}:open_trades`];
 
     for (const set of sets) {
       const members = await redis.smembers(set);

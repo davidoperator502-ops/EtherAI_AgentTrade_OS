@@ -135,6 +135,63 @@ export function getRedisClient() {
     return redisClient;
 }
 
+// ─── Shared sync singletons for connection pooling [v13.7] ───
+// Use these replacements across all agents to reduce ~75 connections → ~3 per process.
+// - getSharedClient(): commands (GET, SET, PUBLISH on non-sub connection)
+// - getSharedSubscriber(): subscribe-only (one per process)
+// - getSharedPublisher(): publish-only (one per process)
+let _sharedCmd = null;
+let _sharedPub = null;
+let _sharedSub = null;
+
+function _makeSharedConfig() {
+  return {
+    host: REDIS_HOST,
+    port: REDIS_PORT,
+    maxRetriesPerRequest: 3,
+    retryStrategy: (times) => Math.min(times * 100, 2000),
+    enableReadyCheck: true,
+    lazyConnect: true,
+    connectTimeout: 10000,
+  };
+}
+
+export function getSharedClient() {
+  if (!_sharedCmd) {
+    _sharedCmd = new Redis(_makeSharedConfig());
+    _sharedCmd.on('error', (err) => {
+      if (!err.message.includes('EPIPE') && err.code !== 'EPIPE') {
+        console.error('[REDIS-SHARED] Error:', err.message);
+      }
+    });
+  }
+  return _sharedCmd;
+}
+
+export function getSharedPublisher() {
+  if (!_sharedPub) {
+    _sharedPub = new Redis({ ..._makeSharedConfig(), maxRetriesPerRequest: 1 });
+    _sharedPub.on('error', (err) => {
+      if (!err.message.includes('EPIPE') && err.code !== 'EPIPE') {
+        console.error('[REDIS-SHARED] Pub error:', err.message);
+      }
+    });
+  }
+  return _sharedPub;
+}
+
+export function getSharedSubscriber() {
+  if (!_sharedSub) {
+    _sharedSub = new Redis({ ..._makeSharedConfig(), maxRetriesPerRequest: 1 });
+    _sharedSub.on('error', (err) => {
+      if (!err.message.includes('EPIPE') && err.code !== 'EPIPE') {
+        console.error('[REDIS-SHARED] Sub error:', err.message);
+      }
+    });
+  }
+  return _sharedSub;
+}
+
 export function getRedisCluster() {
     return redisCluster;
 }
@@ -160,5 +217,8 @@ export default {
     createPubSub,
     getRedisClient,
     getRedisCluster,
-    closeRedis
+    closeRedis,
+    getSharedClient,
+    getSharedPublisher,
+    getSharedSubscriber,
 };

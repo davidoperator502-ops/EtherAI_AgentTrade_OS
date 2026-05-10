@@ -9,18 +9,7 @@ export const shadowCloseSchema = z.object({
     tradeId: z.string().min(1, 'tradeId is required')
 });
 
-export const paperExecuteSchema = z.object({
-    symbol: z.string()
-        .min(2, 'Symbol must be at least 2 characters')
-        .refine(val => SUPPORTED_SYMBOLS.some(s => s.toUpperCase() === val.toUpperCase().replace('/', '')), {
-            message: `Symbol must be one of: ${SUPPORTED_SYMBOLS.join(', ')}`
-        }),
-    side: tradeSideSchema,
-    size: z.number()
-        .positive('Size must be positive')
-        .max(100, 'Size too large, max 100'),
-    strategy: z.string().optional().default('market')
-}).strict();
+
 
 export const forceMarketSchema = z.object({
     symbol: z.string()
@@ -119,10 +108,6 @@ export function validateShadowClose() {
     return createValidationMiddleware(shadowCloseSchema, 'body');
 }
 
-export function validatePaperExecute() {
-    return createValidationMiddleware(paperExecuteSchema, 'body');
-}
-
 export function validateForceMarket() {
     return createValidationMiddleware(forceMarketSchema, 'body');
 }
@@ -149,7 +134,6 @@ export function validateBatchExecute() {
 
 export const validationSchemas = {
     shadowClose: shadowCloseSchema,
-    paperExecute: paperExecuteSchema,
     forceMarket: forceMarketSchema,
     strategyApply: strategyApplySchema,
     priceAlert: priceAlertSchema,

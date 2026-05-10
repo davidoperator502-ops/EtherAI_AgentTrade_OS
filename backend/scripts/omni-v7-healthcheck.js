@@ -82,11 +82,8 @@ async function main() {
 
   // ━━ 5. Trades Abiertos ━━
   console.log('\n📊 Trades Abiertos:');
-  const [paperOpen, liveOpen] = await Promise.all([
-    redis.scard('executor:paper:open_trades'),
-    redis.scard('executor:live:open_trades')
-  ]);
-  check('PAPER trades ≤ 50', paperOpen <= 50, `${paperOpen}/50`);
+  const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+  const liveOpen = await redis.scard(`executor:${MODE_PREFIX}:open_trades`);
   check('LIVE trades ≤ 15', liveOpen <= 15, `${liveOpen}/15`);
 
   // ━━ 6. Kill Switch ━━
@@ -112,11 +109,7 @@ async function main() {
 
   // ━━ 9. Audit forense ━━
   console.log('\n🔬 Audit Forense:');
-  const [paperAudit, liveAudit] = await Promise.all([
-    redis.llen('audit:trade_history:paper'),
-    redis.llen('audit:trade_history:live')
-  ]);
-  check('Audit PAPER', paperAudit >= 0, `${paperAudit} recibos`);
+  const liveAudit = await redis.llen('audit:trade_history:live');
   check('Audit LIVE', liveAudit >= 0, `${liveAudit} recibos`);
 
   // ━━ RESULTADO FINAL ━━

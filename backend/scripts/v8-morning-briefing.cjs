@@ -119,9 +119,6 @@ async function extractBattleSummary() {
   log('📊 Extrayendo Resumen de Batalla...', 'cyan');
   
   const result = {
-    paperPnL: 0,
-    paperWins: 0,
-    paperTotal: 0,
     livePnL: 0,
     liveWins: 0,
     liveTotal: 0,
@@ -129,23 +126,6 @@ async function extractBattleSummary() {
   };
   
   try {
-    // Extraer trades PAPER
-    const paperTrades = await redisCommand('LRANGE', 'audit:trade_history:paper', '0', '-1');
-    if (paperTrades && paperTrades !== '(empty array)') {
-      const trades = paperTrades.split('\n').filter(t => t.trim());
-      result.paperTotal = trades.length;
-      
-      for (const trade of trades) {
-        try {
-          const t = JSON.parse(trade);
-          if (t.pnl !== undefined) {
-            result.paperPnL += t.pnl;
-            if (t.pnl > 0) result.paperWins++;
-          }
-        } catch {}
-      }
-    }
-    
     // Extraer trades LIVE
     const liveTrades = await redisCommand('LRANGE', 'audit:trade_history:live', '0', '-1');
     if (liveTrades && liveTrades !== '(empty array)') {
@@ -164,8 +144,8 @@ async function extractBattleSummary() {
     }
     
     // Calcular max drawdown (simplificado)
-    if (result.paperPnL < 0) {
-      result.maxDrawdown = Math.abs(result.paperPnL);
+    if (result.livePnL < 0) {
+      result.maxDrawdown = Math.abs(result.livePnL);
     }
     
   } catch (e) {
@@ -310,28 +290,28 @@ async function extractSurvivalStatus() {
 // ═══════════════════════════════════════════════════════════
 
 function displayBattleSummary(data) {
-  banner('⚔️ RESUMEN DE BATALLA');
+  banner('⚔️ RESUMEN DE BATALLA (LIVE)');
   
-  const winRate = data.paperTotal > 0 ? ((data.paperWins / data.paperTotal) * 100).toFixed(1) : '0.0';
+  const winRate = data.liveTotal > 0 ? ((data.liveWins / data.liveTotal) * 100).toFixed(1) : '0.0';
   
   const table = new Table({
-    head: ['Métrica', 'PAPER/SHADOW', 'LIVE/REAL'],
-    colWidths: [25, 20, 20],
+    head: ['Métrica', 'LIVE/REAL'],
+    colWidths: [25, 20],
     style: { head: ['cyan'], border: ['dim'] },
   });
   
   table.push(
-    ['Total Trades', `${data.paperTotal}`, `${data.liveTotal}`],
-    ['Trades Ganados', `${data.paperWins}`, `${data.liveWins}`],
-    ['Win Rate', `${winRate}%`, `${data.liveTotal > 0 ? ((data.liveWins/data.liveTotal)*100).toFixed(1) : 0}%`],
-    ['PnL Total', `$${data.paperPnL.toFixed(2)}`, `$${data.livePnL.toFixed(2)}`],
-    ['Max Drawdown', `$${data.maxDrawdown.toFixed(2)}`, '—']
+    ['Total Trades', `${data.liveTotal}`],
+    ['Trades Ganados', `${data.liveWins}`],
+    ['Win Rate', `${winRate}%`],
+    ['PnL Total', `$${data.livePnL.toFixed(2)}`],
+    ['Max Drawdown', `$${data.maxDrawdown.toFixed(2)}`]
   );
   
   console.log(table.toString());
   
   // Veredicto
-  const verdict = data.paperPnL > 0 
+  const verdict = data.livePnL > 0 
     ? `${colors.green}🟢 BATALLA GANADA${colors.reset}`
     : `${colors.yellow}🟡 APRENDIENDO${colors.reset}`;
   
@@ -645,16 +625,16 @@ async function main() {
     // Resumen ejecutivo
     banner('📋 RESUMEN EJECUTIVO');
     
-    const totalTrades = battle.paperTotal + battle.liveTotal;
-    const winRate = battle.paperTotal > 0 
-      ? ((battle.paperWins / battle.paperTotal) * 100).toFixed(1)
+    const totalTrades = battle.liveTotal;
+    const winRate = battle.liveTotal > 0 
+      ? ((battle.liveWins / battle.liveTotal) * 100).toFixed(1)
       : '0.0';
     
     console.log(`
 📊 Noche:
    - ${totalTrades} trades ejecutados
    - ${winRate}% win rate
-   - PnL: $${(battle.paperPnL + battle.livePnL).toFixed(2)}
+   - PnL: $${battle.livePnL.toFixed(2)}
 
 🧠 Machine Learning:
    - Parámetros actualizados: ${Object.keys(mutation.current).length > 0 ? 'Sí' : 'No'}

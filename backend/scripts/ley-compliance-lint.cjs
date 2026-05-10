@@ -71,13 +71,8 @@ function checkLey1(files) {
 
       // Check for hardcoded 'executor:paper' or 'executor:live' without mode logic
       if (line.includes("'executor:paper'") || line.includes('"executor:paper"')) {
-        const hasModeLogic = line.includes('EXECUTOR_MODE') || line.includes('MODE_PREFIX') ||
-          line.includes('const prefix') || line.includes('prefix +') ||
-          line.includes('[LEY');
-        const isWhitelisted = line.includes('audit:trade_history') ||
-          line.includes('executor:paper:open_trades') && line.includes('executor:live:open_trades') ||
-          line.includes('executor:paper:capital');
-        if (!hasModeLogic && !isWhitelisted) {
+        const isWhitelisted = line.includes('audit:trade_history');
+        if (!isWhitelisted) {
           violations.push({
             ley: 'LEY 1', file: relPath, line: i + 1,
             msg: `Hardcoded 'executor:paper': ${line.substring(0, 80)}`
@@ -86,7 +81,6 @@ function checkLey1(files) {
       }
 
       // Check for Array.concat of live+paper trades (data bleed pattern)
-      // allOpenTrades union is OK for anti-duplicate check (LEY 1 allows cross-mode dedup)
       if ((line.includes('.concat') || line.includes('[...')) &&
         line.includes('liveTrades') && line.includes('paperTrades') &&
         !line.includes('Math.max') && !line.includes('[LEY 1]') &&
@@ -117,7 +111,6 @@ function checkLey2(files) {
   const content = fs.readFileSync(engineFile, 'utf8');
   let hasNullCheck = false;
 
-  // Check for price validation before order submission
   if (content.includes('isNaN') && content.includes('entryPrice') || content.includes('!stopLoss') || content.includes('stopLoss <= 0')) {
     hasNullCheck = true;
   }
@@ -145,7 +138,6 @@ function checkLey3(files) {
       const basename = path.basename(file);
       if (basename.startsWith('ley-compliance')) continue;
 
-      // Check if subscriber connection is used for publishing
       if (line.includes('subscriber') && line.includes('.publish(')) {
         if (!line.includes('[LEY 3]')) {
           violations.push({
@@ -172,14 +164,17 @@ function checkLey4(files) {
 
   const content = fs.readFileSync(engineFile, 'utf8');
 
-  const hasTradingStop = content.includes('privatePostV5PositionTradingStop');
+  const hasBybitTradingStop = content.includes('privatePostV5PositionTradingStop');
+  const hasHyperliquidAtomic = content.includes('ccxt.hyperliquid') && content.includes('[LEY 4]');
   const hasPlaceProtective = content.includes('[LEY 4]');
   const hasBlacklist = content.includes('[LEY 4]');
 
-  if (hasTradingStop) {
-    console.log(`  ${PASS}✅ Uses native Bybit V5 Trading Stop API${RESET}`);
+  if (hasBybitTradingStop) {
+    console.log(`  ${PASS}✅ Uses native Bybit V5 Trading Stop API (Legacy Support)${RESET}`);
+  } else if (hasHyperliquidAtomic) {
+    console.log(`  ${PASS}✅ Uses Hyperliquid L1 Atomic Protection v14.0${RESET}`);
   } else {
-    violations.push({ ley: 'LEY 4', msg: 'Trading Stop API not found — SL/TP may not be atomic' });
+    violations.push({ ley: 'LEY 4', msg: 'Atomic SL/TP API not found — SL/TP may not be atomic' });
   }
 
   if (hasPlaceProtective || hasBlacklist) {
@@ -209,7 +204,6 @@ function checkLey5(files) {
     }
   }
 
-  // Check scripts for MODE_PREFIX centralization
   const hudFiles = ['wf-classic-hud.cjs', 'wf-quantum-dashboard.cjs'];
   for (const hf of hudFiles) {
     const fullPath = path.join(BACKEND_SCRIPTS, hf);
@@ -217,7 +211,7 @@ function checkLey5(files) {
     const content = fs.readFileSync(fullPath, 'utf8');
     if (content.includes('get-mode-prefix')) {
       console.log(`  ${PASS}✅ ${hf}: Uses centralized get-mode-prefix.js${RESET}`);
-    } else if (content.includes('EXECUTOR_MODE') && content.includes("'executor:paper'")) {
+    } else if (content.includes("'executor:paper'")) {
       violations.push({
         ley: 'LEY 5', file: hf,
         msg: 'Uses hardcoded MODE_PREFIX instead of get-mode-prefix.js'
@@ -231,7 +225,6 @@ function checkLey5(files) {
 function checkLey6(files) {
   console.log(`\n${BOLD}[LEY 6] New features must include bleed/ghost mitigation${RESET}`);
 
-  // Check that test-data-bleed.js exists
   const testFile = path.join(BACKEND_SCRIPTS, 'test-data-bleed.cjs');
   if (fs.existsSync(testFile)) {
     console.log(`  ${PASS}✅ test-data-bleed.js regression test exists${RESET}`);
@@ -239,7 +232,6 @@ function checkLey6(files) {
     warnings.push({ ley: 'LEY 6', msg: 'test-data-bleed.js not found' });
   }
 
-  // Check that ghost detector exists
   const ghostFile = path.join(BACKEND_SCRIPTS, 'detect-ghost-trades.cjs');
   if (fs.existsSync(ghostFile)) {
     console.log(`  ${PASS}✅ detect-ghost-trades.js exists${RESET}`);
@@ -273,7 +265,6 @@ function checkLey7() {
   }
 }
 
-// ━━ MAIN ━━
 async function main() {
   console.log(`\n${BOLD}${'═'.repeat(60)}`);
   console.log(`  ETHERAI LEY COMPLIANCE LINT v1.0`);
@@ -296,7 +287,6 @@ async function main() {
   checkLey6(allFiles);
   checkLey7();
 
-  // ━━ SUMMARY ━━
   console.log(`\n${BOLD}${'═'.repeat(60)}`);
   console.log(`  SUMMARY`);
   console.log(`${'═'.repeat(60)}${RESET}\n`);

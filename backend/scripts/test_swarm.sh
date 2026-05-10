@@ -188,7 +188,7 @@ echo "  TEST 5: CLEANUP - Release trades for real trading"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 log_info "Limpiando trades de test..."
-redis-cli --scan --pattern "executor:*" | grep -v "executor:paper" | grep -v "executor:live" | xargs -I {} redis-cli DEL {} 2>/dev/null
+redis-cli --scan --pattern "executor:*" | grep -v "executor:live" | xargs -I {} redis-cli DEL {} 2>/dev/null
 redis-cli SREM "executor:open_trades" "test-t1" "test-t2" "test-t3" "test-t4" 2>/dev/null
 redis-cli DEL "cooldown:AVAXUSDT" 2>/dev/null
 

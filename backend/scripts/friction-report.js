@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * EtherAI v7.1 - REPORTE DE FRICCIÓN FORENSE
- * Muestra el impacto real de comisiones y slippage en PAPER
+ * Muestra el impacto real de comisiones y slippage en LIVE
  */
 
 import Redis from 'ioredis';
@@ -11,6 +11,7 @@ const REDIS_HOST = process.env.REDIS_HOST || 'localhost';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379', 10);
 
 const redis = new Redis({ host: REDIS_HOST, port: REDIS_PORT, lazyConnect: true });
+const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
 
 async function main() {
   console.clear();
@@ -27,18 +28,18 @@ async function main() {
   let totalSlippage = 0;
   let totalPnLRaw = 0;
   let totalPnLNet = 0;
-  let paperOrders = 0;
+  let liveOrders = 0;
 
   do {
-    const [newCursor, keys] = await redis.scan(cursor, 'MATCH', 'executor:paper:order:*', 'COUNT', 100);
+    const [newCursor, keys] = await redis.scan(cursor, 'MATCH', `executor:${MODE_PREFIX}:order:*`, 'COUNT', 100);
     cursor = newCursor;
     
     for (const key of keys) {
       try {
         const data = await redis.get(key);
         const order = JSON.parse(data);
-        if (order.executionMode === 'PAPER') {
-          paperOrders++;
+        if (order.executionMode === 'LIVE') {
+          liveOrders++;
           totalFees += parseFloat(order.entryFee) || 0;
           totalSlippage += order.rawEntryPrice 
             ? Math.abs(parseFloat(order.entryPrice) - parseFloat(order.rawEntryPrice)) * parseFloat(order.size)
@@ -53,7 +54,7 @@ async function main() {
   let receipts = 0;
   
   do {
-    const [newCursor, keys] = await redis.scan(cursor, 'MATCH', 'audit:trade_history:paper', 'COUNT', 50);
+    const [newCursor, keys] = await redis.scan(cursor, 'MATCH', 'audit:trade_history:live', 'COUNT', 50);
     cursor = newCursor;
     
     for (const key of keys) {
@@ -75,7 +76,7 @@ async function main() {
   console.log(chalk.white.bold('📊 IMPACTO DE FRICCIÓN'));
   console.log(chalk.gray('─'.repeat(62)));
   console.log('');
-  console.log(chalk.white(`  Órdenes PAPER abiertas: ${paperOrders}`));
+  console.log(chalk.white(`  Órdenes LIVE abiertas: ${liveOrders}`));
   console.log(chalk.white(`  Trades cerradas: ${receipts}`));
   console.log('');
   console.log(chalk.yellow('  ━━ COMISIONES ━━'));
@@ -95,7 +96,7 @@ async function main() {
   console.log(chalk.gray('─'.repeat(62)));
   console.log(chalk.white.bold('  ANÁLISIS:'));
   if (totalFees + totalSlippage > 0) {
-    const costPerTrade = (totalFees + totalSlippage) / (paperOrders + receipts);
+    const costPerTrade = (totalFees + totalSlippage) / (liveOrders + receipts);
     console.log(chalk.white(`    Costo por trade: $${costPerTrade.toFixed(4)}`));
     console.log(chalk.white(`    Equivale a: ${(costPerTrade / 100 * 100).toFixed(2)}% del capital`));
   }

@@ -9,6 +9,8 @@ const redis = new Redis({
   lazyConnect: true
 });
 
+const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+
 const c = {
   reset: '\x1b[0m',
   bold: '\x1b[1m',
@@ -35,8 +37,8 @@ async function main() {
     pipeline.get('hotscore:INDICES:SPX');
     pipeline.get('hotscore:INDICES:NDX');
     pipeline.get('hotscore:FOREX:EURUSD');
-    pipeline.smembers('executor:live:open_trades');
-    pipeline.lrange('journal:live:resolved_trades', 0, -1);
+    pipeline.smembers(`executor:${MODE_PREFIX}:open_trades`);
+    pipeline.lrange(`journal:${MODE_PREFIX}:resolved_trades`, 0, -1);
     
     const results = await pipeline.exec();
     

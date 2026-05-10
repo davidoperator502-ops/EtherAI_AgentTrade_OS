@@ -77,17 +77,15 @@ async function getRedisLatency() {
 
 async function getOpenTrades() {
   try {
-    const [paperRaw, liveRaw] = await Promise.all([
-      redis.smembers('executor:paper:open_trades'),
-      redis.smembers('executor:live:open_trades')
-    ]);
+    const MODE_PREFIX = (process.env.EXECUTOR_MODE || 'LIVE').toLowerCase();
+    const liveRaw = await redis.smembers(`executor:${MODE_PREFIX}:open_trades`);
 
-    const parseTrades = async (trades, mode) => {
+    const parseTrades = async (trades) => {
       const result = [];
       for (const tradeStr of trades) {
         try {
           const trade = JSON.parse(tradeStr);
-          const orderKey = `executor:${mode}:order:${trade.tradeId}`;
+          const orderKey = `executor:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}:order:${trade.tradeId}`;
           const orderData = await redis.get(orderKey);
           let order = orderData ? JSON.parse(orderData) : {};
           
@@ -126,26 +124,21 @@ async function getOpenTrades() {
     };
 
     return {
-      paper: await parseTrades(paperRaw, 'paper'),
-      live: await parseTrades(liveRaw, 'live')
+      live: await parseTrades(liveRaw)
     };
   } catch (err) {
-    return { paper: [], live: [] };
+    return { live: [] };
   }
 }
 
 async function getTradeHistory() {
   try {
-    const [paperRaw, liveRaw] = await Promise.all([
-      redis.lrange('audit:trade_history:paper', 0, 499),
-      redis.lrange('audit:trade_history:live', 0, 499)
-    ]);
+    const liveRaw = await redis.lrange('audit:trade_history:live', 0, 499);
     return {
-      paper: paperRaw.map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(Boolean),
       live: liveRaw.map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(Boolean)
     };
   } catch {
-    return { paper: [], live: [] };
+    return { live: [] };
   }
 }
 
@@ -189,7 +182,7 @@ async function getVolatilityData() {
 }
 
 function calculateCronobiologia(history) {
-  const allTrades = [...history.paper, ...history.live];
+  const allTrades = [...history.live];
   const hourlyStats = new Map();
   const symbolStats = new Map();
 
@@ -231,7 +224,7 @@ function calculateCronobiologia(history) {
 }
 
 function calculateAdvancedMetrics(history) {
-  const allTrades = [...history.paper, ...history.live]
+  const allTrades = [...history.live]
     .filter(t => t.pnl !== undefined && t.entryTime)
     .sort((a, b) => (a.entryTime || 0) - (b.entryTime || 0));
 
@@ -327,7 +320,7 @@ function renderControlGrid(pm2, sys, redisLatency) {
 }
 
 function renderRadarTable(trades, cronobiologia) {
-  const allTrades = [...trades.live.map(t => ({ ...t, mode: 'LIVE' })), ...trades.paper.map(t => ({ ...t, mode: 'PAPER' }))];
+  const allTrades = [...trades.live.map(t => ({ ...t, mode: 'LIVE' }))];
   const { symbolStats } = cronobiologia;
   
   const table = new Table({
@@ -345,7 +338,7 @@ function renderRadarTable(trades, cronobiologia) {
     const pnlStr = pnl >= 0 ? CLR.profit(`+${pnl.toFixed(2)}%`) : CLR.loss(`${pnl.toFixed(2)}%`);
     const targetStr = trade.target ? CLR.accent('$' + trade.target.toFixed(4)) : CLR.dim('-');
     const slStr = trade.stopLoss ? CLR.warn('$' + trade.stopLoss.toFixed(4)) : CLR.dim('-');
-    const modeStr = trade.mode === 'LIVE' ? CLR.profit('LIVE') : CLR.orange('PAPER');
+    const modeStr = CLR.profit('LIVE');
     const dirStr = (trade.direction || trade.side || '-') === 'buy' ? CLR.profit('▲') : CLR.loss('▼');
     
     // ━━ CORRECCIÓN 2: Fechas exactas UTC y tiempo transcurrido ━━
@@ -448,7 +441,7 @@ function renderBacktestSection(cronobiologia) {
 
 function renderOracleSection(trades, volatility, cronobiologia) {
   const projections = [];
-  const allActive = [...trades.live, ...trades.paper];
+  const allActive = [...trades.live];
   const { symbolStats } = cronobiologia;
   
   for (const trade of allActive) {
@@ -523,7 +516,7 @@ function renderOracleSection(trades, volatility, cronobiologia) {
         windowStr = CLR.dim('[Recopilando datos...]');
       }
       
-      const modeLabel = proj.trade.executorMode === 'LIVE' ? CLR.profit('[LIVE]') : CLR.orange('[PAPER]');
+      const modeLabel = CLR.profit('[LIVE]');
       const symInfo = proj.symData ? CLR.dim(` (${proj.symData.count} trades hist.)`) : '';
       
       content += CLR.white(`  ${proj.trade.symbol}`) + ` ${modeLabel}${symInfo}\n`;
@@ -610,22 +603,19 @@ async function render() {
     const cronobiologia = calculateCronobiologia(history);
     const advancedMetrics = calculateAdvancedMetrics(history);
     const now = format(new Date(), 'yyyy-MM-dd HH:mm:ss') + ' UTC';
-    const totalTrades = trades.paper.length + trades.live.length;
+    const totalTrades = trades.live.length;
     const livePnl = trades.live.reduce((acc, t) => acc + (t.pnl || 0), 0);
-    const paperPnl = trades.paper.reduce((acc, t) => acc + (t.pnl || 0), 0);
 
     process.stdout.write('\x1Bc');
 
     console.log(CLR.border('╔══════════════════════════════════════════════════════════════════════════╗'));
     console.log(CLR.border('║') + CLR.header(' ⚔️  ETHERAI QUANTUM ORACLE DASHBOARD v4.0                      ') + CLR.border('║'));
     const livePnlStr = livePnl >= 0 ? '+' + livePnl.toFixed(2) : '' + livePnl.toFixed(2);
-    const paperPnlStr = paperPnl >= 0 ? '+' + paperPnl.toFixed(2) : '' + paperPnl.toFixed(2);
     const livePnlColored = livePnl >= 0 ? CLR.profit(livePnlStr) : CLR.loss(livePnlStr);
-    const paperPnlColored = paperPnl >= 0 ? CLR.profit(paperPnlStr) : CLR.loss(paperPnlStr);
     const maxTrades = 3;
     const openSlots = Math.max(0, maxTrades - totalTrades);
     const slotsDisplay = totalTrades >= maxTrades ? CLR.loss(openSlots.toString()) : (openSlots <= 1 ? CLR.profit(openSlots.toString()) : openSlots.toString());
-    console.log(CLR.border('║') + CLR.dim('  ' + now + ' | Trades: ' + slotsDisplay + '/' + maxTrades + ' | LIVE: ') + livePnlColored + ' | PAPER: ' + paperPnlColored + '  ' + CLR.border('║'));
+    console.log(CLR.border('║') + CLR.dim('  ' + now + ' | Trades: ' + slotsDisplay + '/' + maxTrades + ' | LIVE: ') + livePnlColored + '  ' + CLR.border('║'));
     console.log(CLR.border('╚══════════════════════════════════════════════════════════════════════════════════╝'));
 
     console.log(CLR.border('╔══════════════════════════════════════════════════════════════════════════╗'));

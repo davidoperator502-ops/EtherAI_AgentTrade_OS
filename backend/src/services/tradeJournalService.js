@@ -30,10 +30,8 @@ if (SUPABASE_URL && SUPABASE_ANON_KEY) {
   console.log('[JOURNAL] ⚠️ Supabase no configurado, modo Redis-only');
 }
 
-const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'PAPER';
-const REDIS_PREFIX = (EXECUTOR_MODE === 'LIVE' || EXECUTOR_MODE === 'LIVE_SIMULATED') 
-  ? `journal:${EXECUTOR_MODE.toLowerCase()}` 
-  : 'journal:paper';
+const EXECUTOR_MODE = process.env.EXECUTOR_MODE || 'LIVE';
+const REDIS_PREFIX = `journal:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}`;
 const JOURNAL_TTL = 60 * 60 * 24 * 365; // 1 año en segundos
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -77,7 +75,7 @@ class TradeJournalService {
       pnlUSD: tradeData.pnlUSD || 0,
       pnlPct: tradeData.pnlPct || 0,
       status: tradeData.status || 'open', // open, closed, cancelled
-      mode: tradeData.mode || process.env.EXECUTOR_MODE || 'PAPER',
+      mode: tradeData.mode || process.env.EXECUTOR_MODE || 'LIVE',
       openedAt: tradeData.openedAt || new Date().toISOString(),
       closedAt: tradeData.closedAt || null,
       holdingTime: tradeData.holdingTime || 0,
@@ -235,8 +233,8 @@ class TradeJournalService {
     }
 
     // Fallback: Scan Redis
-    const targetMode = mode || process.env.EXECUTOR_MODE || 'PAPER';
-    const dynamicPrefix = (targetMode.toUpperCase() === 'LIVE' || targetMode.toUpperCase() === 'LIVE_SIMULATED') ? 'journal:live' : 'journal:paper';
+    const targetMode = mode || process.env.EXECUTOR_MODE || 'LIVE';
+    const dynamicPrefix = `journal:${targetMode.toLowerCase()}`;
     const Pattern = `${dynamicPrefix}:trade:*`;
     const trades = [];
     console.log(`[JOURNAL] 🔍 Buscando en Redis con patrón: ${Pattern} | status: ${queryStatus} | mode: ${mode}`);

@@ -75,11 +75,7 @@ for (const file of srcFiles) {
     const trimmed = line.trim();
     if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return;
     if (trimmed.includes("'executor:paper'") || trimmed.includes('"executor:paper"')) {
-      if (!trimmed.includes('EXECUTOR_MODE') && !trimmed.includes('MODE_PREFIX') &&
-          !trimmed.includes('const prefix') && !trimmed.includes('prefix +') &&
-          !trimmed.includes('live.*paper') && !trimmed.includes('paper.*live') &&
-          !trimmed.includes('audit:trade_history') &&
-          !trimmed.includes('[LEY')) {
+      if (!trimmed.includes('audit:trade_history')) {
         hardCodedViolations.push(`${path.relative(process.cwd(), file)}:${idx + 1}: ${trimmed.substring(0, 100)}`);
       }
     }
@@ -101,19 +97,11 @@ for (const file of scriptFiles) {
     if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return;
     if (trimmed.includes("'executor:paper'") || trimmed.includes('"executor:paper"')) {
       const basename = path.basename(file);
-      if (basename === 'get-mode-prefix.js' || basename === 'get-mode-prefix.cjs') return;
-      if (basename === 'omni-v7-redis-init.js') return;
-      if (basename === 'global-omni-recovery.cjs') return;
-      if (basename === 'omni-v7-healthcheck.js' || basename === 'omni-v7-healthcheck-blitzkrieg.js') return;
+      if (basename === 'get-mode-prefix.cjs') return;
       if (basename.startsWith('test-data-bleed')) return;
       if (basename.startsWith('detect-ghost')) return;
       if (basename.startsWith('ley-compliance')) return;
-      if (basename === 'wf-propfirm-hud.cjs') return;
-      if (!trimmed.includes('EXECUTOR_MODE') && !trimmed.includes('MODE_PREFIX') &&
-          !trimmed.includes('const prefix') && !trimmed.includes('prefix +') &&
-          !trimmed.includes('live.*paper') && !trimmed.includes('paper.*live') &&
-          !trimmed.includes('audit:trade_history') &&
-          !trimmed.includes('[LEY')) {
+      if (!trimmed.includes('audit:trade_history')) {
         scriptViolations.push(`${path.relative(process.cwd(), file)}:${idx + 1}: ${trimmed.substring(0, 100)}`);
       }
     }

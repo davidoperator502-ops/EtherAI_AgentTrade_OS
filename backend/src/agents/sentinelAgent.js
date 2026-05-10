@@ -413,15 +413,12 @@ class SentinelAgent extends EventEmitter {
         // ━━ v7.0: Incluir estado DEFCON y capacidad del sistema ━━
         let systemMetrics = {};
         try {
-          const [paperOpen, liveOpen, killSwitch] = await Promise.all([
-            this.redis.scard('executor:paper:open_trades'),
-            this.redis.scard('executor:live:open_trades'),
+          const [liveOpen, killSwitch] = await Promise.all([
+            this.redis.scard(`executor:${(process.env.EXECUTOR_MODE || 'LIVE').toLowerCase()}:open_trades`),
             this.redis.get('sentinel:kill_switch')
           ]);
           systemMetrics = {
-            paperOpen: paperOpen || 0,
             liveOpen: liveOpen || 0,
-            paperMax: 50,
             liveMax: 15,
             killSwitchActive: !!killSwitch,
             defconActive: false // Will be updated by DEFCON_TRIGGER listener
@@ -434,7 +431,7 @@ class SentinelAgent extends EventEmitter {
           timestamp: Date.now(),
           status: this.killSwitchEngaged 
             ? '🔴 KILL SWITCH ACTIVO — Trading pausado' 
-            : `🛡️ Monitoreando ${AGENTS.length} agentes | PAPER:${systemMetrics.paperOpen}/8 | LIVE:${systemMetrics.liveOpen}/8`,
+            : `🛡️ Monitoreando ${AGENTS.length} agentes | LIVE:${systemMetrics.liveOpen}/8`,
           metrics: systemMetrics
         });
       }
