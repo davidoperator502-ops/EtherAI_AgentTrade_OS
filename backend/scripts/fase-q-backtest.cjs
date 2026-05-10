@@ -124,7 +124,9 @@ async function runBacktest() {
       const frDelta = parseFloat(r.delta.fillRate);
       const feeDelta = parseFloat(r.delta.savedFees);
       const qColor = r.qValue > 0.5 ? '🟢' : r.qValue > 0 ? '🟡' : r.qValue > -0.3 ? '⚪' : r.qValue > -1.0 ? '🟠' : '🔴';
-      console.log(`  ${r.symbol.padEnd(8)} ${qColor}${r.qValue.toFixed(2).padEnd(6)} ${r.baseline.fillRate.padEnd(7)}% ${r.qlearning.fillRate.padEnd(7)}% ${(frDelta > 0 ? '+' : '') + frDelta.padEnd(6)}% $${r.baseline.savedFees.padEnd(7)} $${r.qlearning.savedFees.padEnd(7)} ${(feeDelta > 0 ? '+' : '') + feeDelta.padEnd(7)} ${r.baseline.aborts.toString().padEnd(8)} ${r.qlearning.aborts.toString().padEnd(6)} ${r.qlearning.skips}`);
+      const frDeltaStr = (frDelta > 0 ? '+' : '') + String(frDelta).padEnd(6);
+      const feeDeltaStr = (feeDelta > 0 ? '+' : '') + String(feeDelta).padEnd(7);
+      console.log(`  ${r.symbol.padEnd(8)} ${qColor}${r.qValue.toFixed(2).padEnd(6)} ${r.baseline.fillRate.padEnd(7)}% ${r.qlearning.fillRate.padEnd(7)}% ${frDeltaStr}% $${r.baseline.savedFees.padEnd(7)} $${r.qlearning.savedFees.padEnd(7)} ${feeDeltaStr} ${r.baseline.aborts.toString().padEnd(8)} ${r.qlearning.aborts.toString().padEnd(6)} ${r.qlearning.skips}`);
     }
 
     // Totals
