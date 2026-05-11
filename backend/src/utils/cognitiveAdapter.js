@@ -121,7 +121,7 @@ export async function getDynamicThreshold(symbol = null) {
 export async function getDynamicSymmetricThreshold(symbol = null) {
     await fetchWeights();
     
-    let baseThreshold = 2.0; // Default distance from 50 (52/48)
+    let baseThreshold = 1.5; // [v18.7] LAZARUS — default distance from 50 (51.5/48.5)
     let delta = 0.5;         // Default sensitivity
     
     if (symbol && redis) {
@@ -135,10 +135,10 @@ export async function getDynamicSymmetricThreshold(symbol = null) {
             const isHighAlphaSector = ['Memecoin', 'AI_DePIN', 'L2', 'DeFi', 'L1_Mayor'].includes(sector);
             
             if (isGlobalBullish && isHighAlphaSector) {
-                baseThreshold = 1.0; // Ultra aggressive (51/49)
+                baseThreshold = 0.4; // [v18.7] LAZARUS — ultra aggressive (50.4/49.6)
                 delta = 0.2;        // Maximum sensitivity
             } else if (isGlobalBullish) {
-                baseThreshold = 1.5; // Moderately aggressive
+                baseThreshold = 1.0; // [v18.7] LAZARUS — aggressive (51/49)
                 delta = 0.3;
             }
         } catch {}

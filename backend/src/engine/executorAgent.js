@@ -338,10 +338,10 @@ async function ghostSniperEntry(symbol, direction, qty, entryPrice, stopLoss, ta
   if (ghostQ > 0.5) {
     dynamicFallbackConfidence = 0.70;
   } else if (ghostQ < -0.3) {
-    dynamicFallbackConfidence = 0.55; // v18.6: 0.80→0.55 — facilitar market si maker falla
+    dynamicFallbackConfidence = 0.50; // v18.7: 0.55→0.50 — más agresivo en castigadas
   }
   if (ghostQ < -1.0) {
-    dynamicFallbackConfidence = 0.45; // v18.6: Q_SKIP_MAKER activo, ejecución prioritaria
+    dynamicFallbackConfidence = 0.40; // v18.7: 0.45→0.40 — cazar más a mercado si Q muy negativa
   }
   _gsRedis.set('selflearning:ghost_confidence_threshold', dynamicFallbackConfidence.toString()).catch(() => {});
 
@@ -950,11 +950,27 @@ class ExecutorAgent {
               if (atrRatio > 0.02) TIME_DECAY_PARANOIC_MIN = 30; 
               if (atrRatio < 0.008) TIME_DECAY_PARANOIC_MIN = 15; 
               
+              const isLong = side === 'buy' || side === 'LONG';
+              const pnlAbsolute = isLong
+                ? (currentPrice - entryPrice) * (order.positionSizeUSD / entryPrice)
+                : (entryPrice - currentPrice) * (order.positionSizeUSD / entryPrice);
+
+              // [v19.2] TIME-DECAY V2 — zombie kill: estrangulación temprana para trades estancados
+              if (ageMin > 25 && !trailingSLUpdated && atr14 > 0 && Math.abs(pnlAbsolute) < atr14 * 0.3) {
+                const zombieSL = isLong
+                  ? Math.max(currentSL, entryPrice - (atr14 * 0.5))
+                  : Math.min(currentSL, entryPrice + (atr14 * 0.5));
+                if (zombieSL !== currentSL) {
+                  currentSL = zombieSL;
+                  trailingSLUpdated = true;
+                  trailingSLPipeline.set(trailingSLKey, currentSL.toString(), 'EX', OMNI_EXIT_TRAILING_SL_TTL);
+                  trailingSLWrites++;
+                  liveSLUpdates.push({ symbol: symbolNorm, side, stopLoss: currentSL, entryPrice, exchange });
+                  log(`[v19.2][ZOMBIE-KILL] ${symbol} | ${ageMin.toFixed(0)}min | PnL $${pnlAbsolute.toFixed(2)} < 0.3×ATR14 | SL→0.5×ATR14: ${currentSL.toFixed(6)}`);
+                }
+              }
+
               if (ageMin > TIME_DECAY_PARANOIC_MIN) {
-                const isLong = side === 'buy' || side === 'LONG';
-                const pnlAbsolute = isLong
-                  ? (currentPrice - entryPrice) * (order.positionSizeUSD / entryPrice)
-                  : (entryPrice - currentPrice) * (order.positionSizeUSD / entryPrice);
                 
                 const atrThresholdUSD = 0.5 * atr; 
                 
@@ -1236,7 +1252,14 @@ class ExecutorAgent {
     const _atrValue = data.atr || data.atrValue || null;
     if ((!price || price === 0) && data.entryPrice) price = data.entryPrice;
     if (!direction && data.side) direction = data.side;
-    const takeProfit = data.takeProfit || data.target;
+    let takeProfit = data.takeProfit || data.target;
+    // [LEY 5][v18.7] OPERATION LAZARUS — Hit-Rate Optimization: TP acercado 40%
+    // Fijo a 0.9% (entry*1.009/0.991) para asegurar ganancias rápidas
+    if (price && price > 0) {
+      takeProfit = direction === 'buy'
+        ? price * (1 + 0.009)
+        : price * (1 - 0.009);
+    }
     if (!symbol || !direction) return;
 
     const mutexKey = `lock:${EXECUTOR_MODE}:${symbol}`;
@@ -1259,6 +1282,13 @@ class ExecutorAgent {
       }
 
       let useStopLoss = parseFloat(stopLoss) || price * (direction === 'buy' ? 0.98 : 1.02);
+      // [LEY 5][v18.7] ANTI-TAIL RISK SHIELD — Hard cap SL al -3% máximo apalancado
+      const MAX_SL_PCT_ENG = 0.03;
+      if (direction === 'buy') {
+        useStopLoss = Math.max(useStopLoss, price * (1 - MAX_SL_PCT_ENG));
+      } else {
+        useStopLoss = Math.min(useStopLoss, price * (1 + MAX_SL_PCT_ENG));
+      }
       await syncTitaniumState(this.redisCmd);
 
       const avgATR14 = await this.redisCmd.get(`atr:avg14:${symbol}`) || '0';

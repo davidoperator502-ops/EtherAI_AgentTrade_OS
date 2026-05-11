@@ -200,7 +200,14 @@ class MultiExchangeEngine {
     if (qValue < -1.0) return null;
 
     let volFactor = Math.max(0.2, 1 - Math.min(volatility * 10, 0.8));
-    let baseOffset = spread * 0.35 * volFactor; // v18.6: 0.08→0.35 — más agresivo para competir en el spread
+    // [v19.2] HYBRID OFFSET: absoluto para tight spreads, porcentual para wide
+    let baseOffset;
+    if (spread < 0.0005) {
+      const tickSize = bestAsk > 1000 ? 0.1 : bestAsk > 100 ? 0.01 : bestAsk > 1 ? 0.001 : bestAsk > 0.1 ? 0.0001 : 0.00001;
+      baseOffset = tickSize * 3;
+    } else {
+      baseOffset = spread * 0.35 * volFactor;
+    }
 
     // [FASE Q] Ajustar offset según Q-Value
     if (qValue > 0.5) {

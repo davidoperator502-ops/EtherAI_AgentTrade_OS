@@ -388,10 +388,10 @@ async function ghostSniperEntry(symbol, direction, qty, entryPrice, stopLoss, ta
   if (ghostQ > 0.5) {
     dynamicFallbackConfidence = 0.70;
   } else if (ghostQ < -0.3) {
-    dynamicFallbackConfidence = 0.55; // v18.6: 0.80→0.55 — facilitar market si maker falla
+    dynamicFallbackConfidence = 0.50; // v18.7: 0.55→0.50 — más agresivo en castigadas
   }
   if (ghostQ < -1.0) {
-    dynamicFallbackConfidence = 0.45; // v18.6: Q_SKIP_MAKER activo, ejecución prioritaria
+    dynamicFallbackConfidence = 0.40; // v18.7: 0.45→0.40 — cazar más a mercado si Q muy negativa
   }
   _gsRedis.set('selflearning:ghost_confidence_threshold', dynamicFallbackConfidence.toString()).catch(() => {});
 
@@ -1427,7 +1427,7 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
 
   async executeTrade(data) {
     const { symbol, price, direction, stopLoss, atr } = data;
-    const takeProfit = data.takeProfit || data.target;
+    let takeProfit = data.takeProfit || data.target;
     if (!symbol || !direction) return;
 
     const mutexKey = `lock:${EXECUTOR_MODE}:${symbol}`;
@@ -1498,6 +1498,21 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
       } catch (e) { /* Ignorar */ }
       
       const entryPrice = await calculateSlippagePrice(symbol, entryPriceRaw, direction, atrValue);
+      
+      // [LEY 5][v18.7] OPERATION LAZARUS — Hit-Rate Optimization: TP acercado 40%
+      if (entryPrice > 0) {
+        takeProfit = direction === 'buy' || direction === 'LONG'
+          ? entryPrice * (1 + 0.009)
+          : entryPrice * (1 - 0.009);
+      }
+      
+      // [LEY 5][v18.7] ANTI-TAIL RISK SHIELD — Hard cap SL al -3% máximo apalancado
+      const MAX_SL_PCT_AGT = 0.03;
+      if (direction === 'buy' || direction === 'LONG') {
+        useStopLoss = Math.max(useStopLoss, entryPrice * (1 - MAX_SL_PCT_AGT));
+      } else {
+        useStopLoss = Math.min(useStopLoss, entryPrice * (1 + MAX_SL_PCT_AGT));
+      }
       
       let isBerserkerMode = false;
       let executionModeType = EXECUTOR_MODE;

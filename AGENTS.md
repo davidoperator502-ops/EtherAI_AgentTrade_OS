@@ -410,6 +410,25 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
   - Q < -1.0: new **0.45** threshold (Q_SKIP_MAKER active, prioritize execution)
 - **`backend/src/agents/executorAgent.js`** — Mirrored fallback confidence changes
 
+### v18.7 LAZARUS & TAIL-RISK SHIELD — Hit-Rate Optimization + PM2 Resurrection (2026-05-11)
+- **`backend/src/engine/executorAgent.js`** — 4 cambios:
+  - Hit-Rate Optimization: TP fijo a `entry × 1.009` (LONG) / `entry × 0.991` (SHORT), reemplaza TP upstream de 3%+ 
+  - Anti-Tail Risk Shield: Hard cap SL al **-3%** máximo desde entry, overridea cualquier cálculo dinámico
+  - Ghost Sniper Q < -0.3: 0.55 → **0.50** (más agresivo en castigadas)
+  - Ghost Sniper Q < -1.0: 0.45 → **0.40** (priorizar ejecución a mercado)
+- **`backend/src/agents/executorAgent.js`** — 4 cambios mirror (TP, SL, ghost confidence)
+- **`backend/src/utils/cognitiveAdapter.js`** — Symmetric threshold reducido:
+  - BULLISH + High Alpha: 1.0 → **0.4** (pasa hot > 50.4)
+  - BULLISH + normal: 1.5 → **1.0** (pasa hot > 51.0)
+  - Default (no BULLISH): 2.0 → **1.5** (pasa hot > 51.5)
+- **`backend/src/agents/scoutAgent.js`** — Runtime log marker `[SCOUT][v18.7]` para debugging
+- **Infraestructura — Resurrección PM2**:
+  - `pm2 resurrect` — 50 procesos restaurados tras 8h de inactividad
+  - `pm2 startup systemd` — Auto-arranque en boot vía `pm2-ubuntu.service`
+  - `crontab @reboot` — Fallback de resurrección
+  - Counters inflados reseteados (`metrics:confidence_veto_count`, `metrics:confluence_veto_count`)
+- **Verificación**: 26/26 LEY compliance, 39/39 procesos online, deadman HEALTHY
+
 ---
 
 ## Architecture

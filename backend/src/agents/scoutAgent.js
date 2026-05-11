@@ -428,6 +428,9 @@ async function publishHotTargets(targets, totalCandidates) {
 
       // [v16.0] ADAPTIVE HUNTING: Fetch dynamic symmetric threshold per symbol
       const { threshold: SYMMETRIC_THRESHOLD } = await getDynamicSymmetricThreshold(target.symbol);
+      if (SYMMETRIC_THRESHOLD <= 1.0) {
+        console.log(`[SCOUT][v18.7] ${target.symbol} hot=${hot.toFixed(1)} threshold=${SYMMETRIC_THRESHOLD.toFixed(1)} (${hot > 50 + SYMMETRIC_THRESHOLD ? 'PASARÁ ✓' : 'BLOQUEADO'})`);
+      }
 
       // [v13.5.4] ABSOLUTE SYMMETRY: Threshold 52/48 for both directions
       // Direction depends purely on momentum (hotScore > 50 = bullish, < 50 = bearish)
