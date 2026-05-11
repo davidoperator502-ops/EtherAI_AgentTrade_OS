@@ -576,6 +576,40 @@ class ExecutorAgent {
       } catch (startupErr) {
         log(`⚠️ [STARTUP] Error en cleanup inicial: ${startupErr.message}`);
       }
+
+      // ━━ v19.3 STARTUP L1→REDIS INJECTION — elimina ventana ciega de 60s ━━
+      // Espera a que multiExchangeEngine.hyperliquid esté listo (init async)
+      for (let retry = 0; retry < 10; retry++) {
+        if (multiExchangeEngine.hyperliquid && multiExchangeEngine.initialized) break;
+        await new Promise(r => setTimeout(r, 500));
+      }
+      if (multiExchangeEngine.hyperliquid) {
+        try {
+          const exchangePositions = await multiExchangeEngine.fetchOpenPositions();
+          if (exchangePositions && exchangePositions.length > 0) {
+            let injected = 0;
+            for (const pos of exchangePositions) {
+              const posBase = pos.symbol.replace(/\/.*$/, '').replace(/USDT.*$|USDC.*$|:.*$/i, '');
+              const estimatedValue = parseFloat(pos.entryPrice || 0) * parseFloat(pos.size || 0);
+              if (estimatedValue < 1.0) continue;
+              const tradeId = 'live-inject-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6);
+              const side = pos.side === 'Buy' ? 'buy' : 'sell';
+              const entryPrice = parseFloat(pos.entryPrice || 0);
+              const order = { symbol: pos.symbol, side, entryPrice, stopLoss: 0, takeProfit: 0, size: parseFloat(pos.size || 0), exchange: 'hyperliquid' };
+              await this.redisCmd.set(`${REDIS_PREFIX}:order:${tradeId}`, JSON.stringify(order));
+              await this.redisCmd.sadd(OPEN_TRADES_SET, JSON.stringify({ tradeId, symbol: pos.symbol, executorMode: 'LIVE' }));
+              await this.redisCmd.set(`${REDIS_PREFIX}:symbol_lock:${pos.symbol}`, '1', 'PX', 86400000);
+              injected++;
+              log(`🔧 [STARTUP-INJECT] Inyectado: ${pos.symbol} ${side} | Entry: ${entryPrice}`);
+            }
+            if (injected > 0) log(`✅ [STARTUP-INJECT] ${injected} posiciones recuperadas desde Hyperliquid en boot`);
+          }
+        } catch (injectErr) {
+          log(`⚠️ [STARTUP-INJECT] Error: ${injectErr.message}`);
+        }
+      } else {
+        log(`⚠️ [STARTUP-INJECT] multiExchangeEngine no disponible en boot — primer ciclo (60s) hará la inyección`);
+      }
     })();
 
     setInterval(async () => {
@@ -589,6 +623,61 @@ class ExecutorAgent {
           }
         } catch (syncErr) {
           log(`⚠️ [TITANIUM-SYNC] Error: ${syncErr.message}`);
+        }
+
+        // ━━ v11.2 L1→REDIS INJECTION: Recover missing positions ━━
+        // [LEY 1] Solo LIVE. Correr SIEMPRE, incluso si OPEN_TRADES_SET está vacío
+        // [v19.3 PATCH] Movido ANTES del early return para romper el Deadlock de Amnesia
+        try {
+          const exchangePositions = await multiExchangeEngine.fetchOpenPositions();
+          if (exchangePositions && exchangePositions.length > 0) {
+            const redisMembersNow = await this.redisCmd.smembers(OPEN_TRADES_SET);
+            const redisBases = new Set();
+            for (const m of redisMembersNow) {
+              try {
+                const s = JSON.parse(m).symbol;
+                if (s) redisBases.add(s.replace(/\/.*$/, '').replace(/USDT.*$|USDC.*$|:.*$/i, ''));
+              } catch (_) {}
+            }
+
+            let injected = 0;
+            for (const pos of exchangePositions) {
+              const posBase = pos.symbol.replace(/\/.*$/, '').replace(/USDT.*$|USDC.*$|:.*$/i, '');
+              if (redisBases.has(posBase)) continue;
+
+              const tradeId = 'live-inject-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6);
+              const side = pos.side === 'Buy' ? 'buy' : 'sell';
+              const entryPrice = parseFloat(pos.entryPrice || pos.avgPrice || 0);
+              const sl = parseFloat(pos.stopLoss || pos.sl || 0);
+              const tp = parseFloat(pos.takeProfit || pos.tp || 0);
+              const size = parseFloat(pos.size || pos.contracts || 0);
+              const estimatedValue = entryPrice * size;
+              if (estimatedValue < 1.0) {
+                log(`🔧 [L1→REDIS] Saltado (polvo): ${pos.symbol} — valor $${estimatedValue.toFixed(2)}`);
+                continue;
+              }
+
+              const journal = {
+                tradeId, symbol: pos.symbol, side,
+                entryPrice, stopLoss: sl, takeProfit: tp, size,
+                executorMode: EXECUTOR_MODE, openedAt: Date.now(), injected: true
+              };
+              await this.redisCmd.set(`journal:${EXECUTOR_MODE.toLowerCase()}:trade:${tradeId}`, JSON.stringify(journal));
+
+              const order = { symbol: pos.symbol, side, entryPrice, stopLoss: sl, takeProfit: tp, size, exchange: 'hyperliquid' };
+              await this.redisCmd.set(`${REDIS_PREFIX}:order:${tradeId}`, JSON.stringify(order));
+
+              await this.redisCmd.sadd(OPEN_TRADES_SET, JSON.stringify({ tradeId, symbol: pos.symbol, executorMode: 'LIVE' }));
+
+              await this.redisCmd.set(`${REDIS_PREFIX}:symbol_lock:${pos.symbol}`, '1', 'PX', 86400000);
+
+              injected++;
+              log(`🔧 [L1→REDIS] Inyectado: ${pos.symbol} ${side} | Entry: ${entryPrice} | SL: ${sl}`);
+            }
+            if (injected > 0) log(`✅ [L1→REDIS] ${injected} posiciones inyectadas desde Hyperliquid`);
+          }
+        } catch (injectErr) {
+          log(`⚠️ [L1→REDIS] Error inyectando: ${injectErr.message}`);
         }
 
         const allMembers = await this.redisCmd.smembers(OPEN_TRADES_SET);
@@ -635,63 +724,6 @@ class ExecutorAgent {
 
         if (ghostCount > 0) {
           log(`👻 [RECONCILE] Total ghosts purged: ${ghostCount}`);
-        }
-
-        // ━━ v11.2 L1→REDIS INJECTION: Recover missing positions ━━
-        // [LEY 1] Solo LIVE. Compara exchange real vs Redis. Si falta por base symbol, inyecta.
-        // Avoids duplicates: checks base symbol, not exact match (ETHUSDT == ETH/USDC:USDC).
-        if (true) {
-          try {
-            const exchangePositions = await multiExchangeEngine.fetchOpenPositions();
-            if (exchangePositions && exchangePositions.length > 0) {
-              const redisMembersNow = await this.redisCmd.smembers(OPEN_TRADES_SET);
-              const redisBases = new Set();
-              for (const m of redisMembersNow) {
-                try {
-                  const s = JSON.parse(m).symbol;
-                  if (s) redisBases.add(s.replace(/\/.*$/, '').replace(/USDT.*$|USDC.*$|:.*$/i, ''));
-                } catch (_) {}
-              }
-
-              let injected = 0;
-              for (const pos of exchangePositions) {
-                const posBase = pos.symbol.replace(/\/.*$/, '').replace(/USDT.*$|USDC.*$|:.*$/i, '');
-                if (redisBases.has(posBase)) continue;
-
-                const tradeId = 'live-inject-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6);
-                const side = pos.side === 'Buy' ? 'buy' : 'sell';
-                const entryPrice = parseFloat(pos.entryPrice || pos.avgPrice || 0);
-                const sl = parseFloat(pos.stopLoss || pos.sl || 0);
-                const tp = parseFloat(pos.takeProfit || pos.tp || 0);
-                const size = parseFloat(pos.size || pos.contracts || 0);
-                const estimatedValue = entryPrice * size;
-                if (estimatedValue < 1.0) {
-                  log(`🔧 [L1→REDIS] Saltado (polvo): ${pos.symbol} — valor $${estimatedValue.toFixed(2)}`);
-                  continue;
-                }
-
-                const journal = {
-                  tradeId, symbol: pos.symbol, side,
-                  entryPrice, stopLoss: sl, takeProfit: tp, size,
-                  executorMode: EXECUTOR_MODE, openedAt: Date.now(), injected: true
-                };
-                await this.redisCmd.set(`journal:${EXECUTOR_MODE.toLowerCase()}:trade:${tradeId}`, JSON.stringify(journal));
-
-                const order = { symbol: pos.symbol, side, entryPrice, stopLoss: sl, takeProfit: tp, size, exchange: 'hyperliquid' };
-                await this.redisCmd.set(`${REDIS_PREFIX}:order:${tradeId}`, JSON.stringify(order));
-
-                await this.redisCmd.sadd(OPEN_TRADES_SET, JSON.stringify({ tradeId, symbol: pos.symbol, executorMode: 'LIVE' }));
-
-                await this.redisCmd.set(`${REDIS_PREFIX}:symbol_lock:${pos.symbol}`, '1', 'PX', 86400000);
-
-                injected++;
-                log(`🔧 [L1→REDIS] Inyectado: ${pos.symbol} ${side} | Entry: ${entryPrice} | SL: ${sl}`);
-              }
-              if (injected > 0) log(`✅ [L1→REDIS] ${injected} posiciones inyectadas desde Hyperliquid`);
-            }
-          } catch (injectErr) {
-            log(`⚠️ [L1→REDIS] Error inyectando: ${injectErr.message}`);
-          }
         }
 
         // ━━ REDIS→L1 RECONCILIATION: Purge stale + deduplicate Redis entries ━━

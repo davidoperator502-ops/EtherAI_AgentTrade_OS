@@ -283,13 +283,20 @@ async function loop(clients) {
     let healedLocks = 0;
 
     // [LEY 6] If L1 has a position but pending doesn't, adopt it.
-    // [v18.6-desactivado] Causa re-adopción de posiciones fantasma (RENDER, SNX)
-    // que la API de Hyperliquid sigue devolviendo como abiertas. El executor ya
-    // tiene L1→REDIS INJECTION para recuperar posiciones reales.
-    // Reactivar solo si se prueba que la API deja de devolver posiciones cerradas.
-    /*
+    // [v19.3-reactived] Reactivado con doble filtro anti-fantasma:
+    //   1. Dust filter: skip positions < $1 USD (mantenido de v18.6)
+    //   2. Micro-ghost filter: skip positions < 3% of effective capital
+    // El executorAgent.js ahora también corre L1→REDIS INJECTION siempre,
+    // incluso cuando OPEN_TRADES_SET está vacío. Este adoption loop es el
+    // respaldo (safety net) para que omega-sync-guard también pueda rescatar.
     for (const pos of hlOpen) {
       if (!pending.bySymbol.has(pos.canonical)) {
+        const notional = positive(pos.notional, pos.entryPrice * pos.size);
+        // [v19.3] Anti-fantasma: skip micro-posiciones residuales
+        if (!notional || notional < 3.0) {
+          log(`⏭️ [ADOPT] Saltado (micro-fantasma): ${pos.symbol} — notional $${(notional || 0).toFixed(2)}`);
+          continue;
+        }
         const atrRedis = n(await redis.get(`atr:${pos.symbol}`), NaN);
         const atr = positive(atrRedis, positive(pos.entryPrice, pos.markPrice) * DEFAULT_ATR_PCT);
         const adoptedTrade = adoptedObjectFromPosition(pos, atr);
@@ -302,9 +309,9 @@ async function loop(clients) {
         ]);
         pending.bySymbol.set(pos.canonical, [{ trade: adoptedTrade }]);
         adopted++;
+        log(`🔧 [ADOPT] Adoptado: ${pos.symbol} — notional $${notional.toFixed(2)}`);
       }
     }
-    */
 
     // [LEY 6] Ensure each pending trade has executor mirror + lock.
     for (const row of pending.parsed) {

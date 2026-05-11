@@ -397,7 +397,32 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 
 ---
 
-## Recent Changes (v18.6 — 2026-05-11)
+## Recent Changes (v19.3 — OPERATION STATE-RECOVERY — 2026-05-11)
+
+### v19.3 DEADLOCK DE AMNESIA — Triple Falla en Cadena Corregida
+
+**Problema:** El bot perdía la memoria de posiciones activas después de cualquier restart. Startup cleanup purgaba `OPEN_TRADES_SET`, luego la reconciliación veía el set vacío y hacía early return ANTES de ejecutar L1→REDIS injection. Las posiciones quedaban huérfanas en Hyperliquid para siempre.
+
+**Parches aplicados:**
+
+1. **`engine/executorAgent.js:594`** — L1→REDIS injection movido ANTES del early return `if (!allMembers || allMembers.length === 0) return;`. Ahora se ejecuta en CADA ciclo de reconciliación (60s) incondicionalmente, incluso si OPEN_TRADES_SET está vacío.
+
+2. **`engine/executorAgent.js:580`** — STARTUP L1→REDIS injection añadido al boot con retry loop (10 intentos, 500ms) esperando a que `multiExchangeEngine` inicialice. Elimina la ventana ciega de 60s después de restart.
+
+3. **`omega-sync-guard.cjs:292`** — Adoption loop reactivado (estaba comentado desde v18.6). Se añadió filtro anti-fantasma: `notional >= $3.0` para evitar re-adopción de micro-posiciones residuales (RENDER, SNX).
+
+**Comportamiento después del fix:**
+```
+Restart → startup purge → startup injection (inmediato, con retry)
+  → L1→REDIS injection en cada ciclo de reconciliación (siempre, sin early return)
+  → Omega-Sync-Guard adoption loop (respaldo, con filtro ≥$3.0)
+```
+
+**Archivos modificados:**
+- `backend/src/engine/executorAgent.js` — L1→REDIS unconditionally, startup injection
+- `backend/scripts/omega-sync-guard.cjs` — Adoption loop reactivado con anti-ghost filter
+
+### v18.6 — 2026-05-11
 
 ### v18.6 GHOST SNIPER CALIBRATION — Order Book Root Cause Fix + Post-Combate AAR
 - **`backend/src/engine/multiExchangeEngine.js`** — **ROOT CAUSE FIX**: `fetchOrderBook()` was using OKX (BRAIN) for order book data, but Hyperliquid symbols (`APT/USDC:USDC`) don't exist on OKX. All order book fetches silently failed, causing `calculateOptimalMakerPrice()` to receive fallback `marketPrice` (last traded price at random spread position). **Result: 0 fills in 146 attempts.**
