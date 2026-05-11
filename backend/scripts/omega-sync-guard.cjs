@@ -139,6 +139,8 @@ function extractOpen(positions) {
       positive(markPrice, entryPrice) * size
     );
 
+    if (positive(notional, 0) < 1.0) continue; // [v18.6] Dust filter: skip positions < $1
+
     out.push({
       symbol,
       canonical: canonical(symbol),
@@ -281,6 +283,11 @@ async function loop(clients) {
     let healedLocks = 0;
 
     // [LEY 6] If L1 has a position but pending doesn't, adopt it.
+    // [v18.6-desactivado] Causa re-adopción de posiciones fantasma (RENDER, SNX)
+    // que la API de Hyperliquid sigue devolviendo como abiertas. El executor ya
+    // tiene L1→REDIS INJECTION para recuperar posiciones reales.
+    // Reactivar solo si se prueba que la API deja de devolver posiciones cerradas.
+    /*
     for (const pos of hlOpen) {
       if (!pending.bySymbol.has(pos.canonical)) {
         const atrRedis = n(await redis.get(`atr:${pos.symbol}`), NaN);
@@ -297,6 +304,7 @@ async function loop(clients) {
         adopted++;
       }
     }
+    */
 
     // [LEY 6] Ensure each pending trade has executor mirror + lock.
     for (const row of pending.parsed) {

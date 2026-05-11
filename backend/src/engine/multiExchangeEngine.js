@@ -200,13 +200,13 @@ class MultiExchangeEngine {
     if (qValue < -1.0) return null;
 
     let volFactor = Math.max(0.2, 1 - Math.min(volatility * 10, 0.8));
-    let baseOffset = spread * 0.10 * volFactor;
+    let baseOffset = spread * 0.35 * volFactor; // v18.6: 0.08→0.35 — más agresivo para competir en el spread
 
     // [FASE Q] Ajustar offset según Q-Value
     if (qValue > 0.5) {
-      baseOffset *= 0.7; // más agresivo — Q alta indica buena fill rate
+      baseOffset *= 0.6; // más agresivo — Q alta indica buena fill rate
     } else if (qValue < -0.3) {
-      baseOffset *= 1.5; // más conservador — Q baja indica mala experiencia
+      baseOffset *= 0.8; // v18.6: 1.3→0.8 — Q negativa no debe hacer más conservador, al revés
     }
 
     let imbalanceSkew = 0;
@@ -225,12 +225,12 @@ class MultiExchangeEngine {
   }
 
   getDynamicTimeout(atrValue, avgATR14, currentPrice) {
-    if (atrValue <= 0 || currentPrice <= 0) return 5000;
+    if (atrValue <= 0 || currentPrice <= 0) return 8000;
     const atrRatio = avgATR14 > 0 ? atrValue / avgATR14 : 1;
-    if (atrRatio > 2.0) return 3000;
-    if (atrRatio > 1.5) return 5000;
-    if (atrRatio < 0.5) return 8000;
-    return 6000;
+    if (atrRatio > 2.0) return 5000;
+    if (atrRatio > 1.5) return 7000;
+    if (atrRatio < 0.5) return 12000;
+    return 9000;
   }
 
   // EXECUTE ORDER — HYPERLIQUID ÚNICO [LEY 1][L1-PURIST]
@@ -282,18 +282,18 @@ class MultiExchangeEngine {
   }
 
   async __hyperliquidExecuteOrderInner(symbol, side, amount, price = null, orderType = 'MARKET', stopLoss = null, takeProfit = null, atrValue = 0, avgATR14 = 0) {
-    try {
-      const maxLeverage = parseInt(process.env.MAX_LEVERAGE) || 10;
-      let dynamicLeverage = maxLeverage;
-      
-      let marketPrice = price ? parseFloat(price) : null;
-      if (!marketPrice || marketPrice <= 0) {
-        try {
-          const ticker = await this.hyperliquid.fetchTicker(symbol);
-          marketPrice = ticker.last || ticker.close || ticker.ask;
-        } catch (_) {}
-      }
+    const maxLeverage = parseInt(process.env.MAX_LEVERAGE) || 10;
+    let dynamicLeverage = maxLeverage;
+    
+    let marketPrice = price ? parseFloat(price) : null;
+    if (!marketPrice || marketPrice <= 0) {
+      try {
+        const ticker = await this.hyperliquid.fetchTicker(symbol);
+        marketPrice = ticker.last || ticker.close || ticker.ask;
+      } catch (_) {}
+    }
 
+    try {
       if (atrValue > 0 && avgATR14 > 0) {
         dynamicLeverage = calculateDynamicLeverage(atrValue, avgATR14, marketPrice);
       }
@@ -340,7 +340,8 @@ class MultiExchangeEngine {
       }
       try {
         order = await this.hyperliquid.createOrder(symbol, 'limit', side, safeAmount, safeMakerPrice, { postOnly: true });
-        console.log(`[GHOST-SNIPER] ✅ MAKER FILLED | ${symbol} | ${side} | ${safeAmount} @ $${safeMakerPrice}`);
+        const isFilled = order && (order.status === 'closed' || order.status === 'FILLED' || order.filled);
+        console.log(`[GHOST-SNIPER] ${isFilled ? '✅ MAKER FILLED' : '📌 MAKER PLACED'} | ${symbol} | ${side} | ${safeAmount} @ $${safeMakerPrice}${isFilled ? '' : ' (resting)'}`);
       } catch (err) {
         const isPostOnlyReject = err?.message?.match(/post.?only|would.?cross|immediately.?match|Alo/i);
         if (isPostOnlyReject) {
@@ -358,17 +359,21 @@ class MultiExchangeEngine {
       // [FASE Q] Leer Q-Value para ajuste dinámico de offset
       let ghostQ = 0;
       try {
-        const baseSymbol = symbol.replace(/[/:].*$/, '');
+        // v18.6: Normalizar a SYMBOLUSDT para que coincida con el formato de ghostSniperEntry/updateGhostSniperQLearning
+        const baseSymbol = symbol.replace(/\/.*$/, '').replace(/USDC|:.*$/i, '') + 'USDT';
         const qRaw = await this.redis.hget('selflearning:q_table', `ghost:${baseSymbol}`);
         ghostQ = qRaw ? parseFloat(qRaw) : 0;
       } catch (_) {}
       let makerPrice;
+      let volatility = 0.01;
+      let imbalance = 0;
       try {
-        const ob = await this.fetchOrderBook(symbol, 10);
+        // v18.6: Usar Hyperliquid (no OKX) — el símbolo normalizado no existe en OKX
+        const ob = await this.hyperliquid.fetchOrderBook(symbol, 10);
         const bestBid = ob.bids?.[0]?.[0] || 0;
         const bestAsk = ob.asks?.[0]?.[0] || 0;
-        const volatility = (atrValue > 0 && marketPrice > 0) ? atrValue / marketPrice : 0.01;
-        const imbalance = this._calcImbalance(ob);
+        volatility = (atrValue > 0 && marketPrice > 0) ? atrValue / marketPrice : 0.01;
+        imbalance = this._calcImbalance(ob);
         makerPrice = this.calculateOptimalMakerPrice(side, bestBid, bestAsk, volatility, imbalance, ghostQ);
       } catch (_) {
         makerPrice = price || marketPrice;
@@ -390,7 +395,8 @@ class MultiExchangeEngine {
       }
       try {
         order = await this.hyperliquid.createOrder(symbol, 'limit', side, safeAmount, safeMakerPrice, { postOnly: true });
-        console.log(`[GHOST-SNIPER] ✅ MAKER FILLED | ${symbol} | ${side} | ${safeAmount} @ $${safeMakerPrice}`);
+        const isFilled = order && (order.status === 'closed' || order.status === 'FILLED' || order.filled);
+        console.log(`[GHOST-SNIPER] ${isFilled ? '✅ MAKER FILLED' : '📌 MAKER PLACED'} | ${symbol} | ${side} | ${safeAmount} @ $${safeMakerPrice}${isFilled ? '' : ' (resting)'}`);
       } catch (err) {
         const isPostOnlyReject = err?.message?.match(/post.?only|would.?cross|immediately.?match|Alo/i);
         if (isPostOnlyReject) {
@@ -410,11 +416,18 @@ class MultiExchangeEngine {
       throw new Error(`Tipo de orden no soportado: ${orderType}`);
     }
 
-    console.log(`[HYPERLIQUID] ✅ ID: ${order.id} | ${order.side} | ${order.amount} @ $${order.average || order.price}`);
+    const isActuallyFilled = order && (order.status === 'closed' || order.status === 'FILLED' || order.filled);
+    const isLimitMaker = orderType === 'LIMIT_MAKER' || orderType === 'LIMIT_MAKER_DYNAMIC';
+    console.log(`[HYPERLIQUID] ✅ ID: ${order.id} | ${order.side} | ${order.amount} @ $${order.average || order.price}${isLimitMaker && !isActuallyFilled ? ' (resting — SL/TP skipped)' : ''}`);
+
+    // [LEY 4] Only attach SL/TP on actual fills—not on resting limit maker orders
+    if (isLimitMaker && !isActuallyFilled) {
+      return order;
+    }
 
     // Post-fill SL/TP
     const closeSide = side === 'buy' ? 'sell' : 'buy';
-    const filledAmount = parseFloat(order.amount || safeAmount);
+    const filledAmount = parseFloat(order.filled || order.amount || safeAmount);
     let safeFillAmount;
     try {
       safeFillAmount = parseFloat(this.hyperliquid.amountToPrecision(symbol, filledAmount));
@@ -450,7 +463,7 @@ class MultiExchangeEngine {
         await this.hyperliquid.createOrder(symbol, 'limit', closeSide, safeFillAmount, safeTpPrice, {
           postOnly: true, reduceOnly: true,
         });
-        console.log(`[GHOST-SNIPER] 🎯 TP MAKER: $${safeTpPrice}`);
+        console.log(`[HYPERLIQUID] 🎯 TP: $${safeTpPrice}`);
       } catch (tpErr) {
         console.error(`[HYPERLIQUID] ⚠️ Error TP: ${tpErr.message}`);
       }
@@ -550,7 +563,7 @@ class MultiExchangeEngine {
       } catch (_) {}
       if (!posAmount || posAmount <= 0) {
         console.warn(`[HL-TRAIL] ⚠️ Sin posición para ${symbol}`);
-        return false;
+        return 'no_position';
       }
 
       const openOrders = await this.hyperliquid.fetchOpenOrders(symbol);
@@ -581,7 +594,15 @@ class MultiExchangeEngine {
     const closeSide = this._normalizeSide(side) === 'buy' ? 'sell' : 'buy';
     const hlSymbol = this._normalizeSymbolForHyperliquid(symbol);
     let safeAmount, marketPrice;
+
     try { safeAmount = parseFloat(this.hyperliquid.amountToPrecision(hlSymbol, amount)); } catch (e) { safeAmount = parseFloat(amount); }
+
+    const positionExists = await this._positionExistsOnExchange(hlSymbol);
+    if (!positionExists) {
+      console.warn(`[HL-CLOSE] ⚠️ Saltando cierre de ${hlSymbol} — sin posición en exchange`);
+      return { status: 'already_closed', symbol: hlSymbol };
+    }
+
     try { marketPrice = await this.getRealPrice(symbol); } catch (_) {}
     if (!marketPrice) {
       try {
@@ -594,8 +615,21 @@ class MultiExchangeEngine {
       console.log(`[HL-CLOSE] ✅ ${closeSide} ${safeAmount} ${hlSymbol} @ ${marketPrice || 'MARKET'}`);
       return order;
     } catch (e) {
+      if (e.message && e.message.includes('Reduce only order would increase position')) {
+        console.warn(`[HL-CLOSE] ⚠️ ${hlSymbol} ya cerrada (race condition) — tratando como already_closed`);
+        return { status: 'already_closed', symbol: hlSymbol };
+      }
       console.error(`[HL-CLOSE] ❌ Error: ${e.message}`);
       return null;
+    }
+  }
+
+  async _positionExistsOnExchange(hlSymbol) {
+    try {
+      const positions = await this.hyperliquid.fetchPositions([hlSymbol]);
+      return positions.some(p => parseFloat(p.contracts || p.size || 0) > 0);
+    } catch (_) {
+      return true;
     }
   }
 

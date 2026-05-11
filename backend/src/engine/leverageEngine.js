@@ -14,37 +14,44 @@
  */
 
 /**
- * Calculates unified dynamic leverage.
+ * Calculates unified dynamic leverage using ATR-based inverse formula.
+ * 
+ * Leverage = MIN(20, MAX(3, BASE_CONST / ATR%))
+ * BASE_CONST = 30 means:
+ *   - ATR% = 1.5% → 20x (low vol)
+ *   - ATR% = 3.0% → 10x (medium)
+ *   - ATR% = 10%  → 3x  (high vol)
+ * 
+ * Each trade risks ~$150 at $400 equity: $400 × 0.08 / (ATR_factor) × 0.5 / (1/lev) ≈ constant
  * 
  * @param {Object} params
  * @param {number} params.currentATR - Current ATR
- * @param {number} params.avgATR14 - Baseline ATR
+ * @param {number} params.avgATR14 - Baseline ATR (unused in inverse formula, kept for API compat)
  * @param {number} params.currentPrice - Market price
  * @param {number} params.positionSizeUSD - Intended position size
  * @param {number} params.effectiveCapital - Available capital
- * @returns {number} Dynamic leverage multiplier (2, 3, 4, 6, 8, or 10)
+ * @returns {number} Dynamic leverage multiplier (3-20, capped by MAX_LEVERAGE)
  */
 function calculateUnifiedLeverage({ currentATR, avgATR14, currentPrice, positionSizeUSD, effectiveCapital }) {
   const maxCap = parseInt(process.env.MAX_LEVERAGE) || 10;
-  
-  // 1. BASE: Size-based scaling (Omega Doctrine v13.0)
-  // formula: floor(positionSize / capital * 2) + 3
+  const BASE_CONST = 30;
+
   let leverage = maxCap;
-  if (positionSizeUSD && effectiveCapital > 0) {
-     leverage = Math.max(3, Math.min(maxCap, Math.floor(positionSizeUSD / effectiveCapital * 2) + 3));
+
+  // ATR Inverse Leverage: higher volatility = lower leverage
+  if (currentATR > 0 && currentPrice > 0) {
+    const atrPercent = (currentATR / currentPrice) * 100;
+    leverage = Math.max(3, Math.min(20, Math.round(BASE_CONST / Math.max(atrPercent, 0.1))));
   }
 
-  // 2. VOLATILITY PROTECTION (Neuro-Leverage v16.2)
-  if (currentATR > 0 && avgATR14 > 0) {
-    const atrRatio = currentATR / avgATR14;
-    const absVol = currentPrice > 0 ? (currentATR / currentPrice) * 100 : 0;
+  // Cap at MAX_LEVERAGE from env
+  leverage = Math.min(leverage, maxCap);
 
-    // Hyper Volatility (Memecoin crash protection)
+  // Absolute Volatility Protection (safety override for memecoins)
+  if (currentATR > 0 && currentPrice > 0) {
+    const absVol = (currentATR / currentPrice) * 100;
     if (absVol > 8.0) leverage = Math.min(leverage, 2);
-    // Extreme Volatility
-    else if (atrRatio > 2.5 || absVol > 5.0) leverage = Math.min(leverage, 3);
-    // Elevated Volatility
-    else if (atrRatio > 1.8 || absVol > 2.5) leverage = Math.min(leverage, 6);
+    else if (absVol > 5.0) leverage = Math.min(leverage, 3);
   }
 
   return Math.floor(leverage);

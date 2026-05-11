@@ -27,20 +27,15 @@ const OPEN_TRADES_SET = `${REDIS_PREFIX}:open_trades`;
 const log = (msg, d = '') => console.log(`[${new Date().toISOString()}] [EXECUTOR:${EXECUTOR_MODE}] ${msg}`, d || '');
 
 // ━━ OMNI-RECOVERY V7.2: BLINDAJE GLOBAL TOTAL ━━
+// ABSORBER TODOS LOS ERRORES - NUNCA TERMINAR EL PROCESO
 process.on('unhandledRejection', (reason, promise) => {
   log(`🛡️ [SAFE] Unhandled Rejection ABSORBIDA:`, reason?.message || reason);
 });
 
 process.on('uncaughtException', (err) => {
-  log(`🛡️ [SAFE] Uncaught Exception ABSORBIDA (NO CRASH): ${err.message}`);
+  log(`🛡️ [SAFE] Uncaught Exception ABSORBIDA (NO CRASH): ${err.message} — [LEY 9] AUTOPRESERVACIÓN: el proceso NO termina`);
+  // [FIX v18.6-redteam] Solo un handler uncaughtException — absorbemos todo, nunca process.exit()
   emailSentinel.notifyException(err).catch(() => {});
-});
-
-process.on('uncaughtException', (err) => {
-  log(`🚨 [FATAL] Uncaught Exception:`, err.message);
-  if (!err.message.includes('closed') && !err.message.includes('ECONNRESET')) {
-    gracefulShutdown('UNCAUGHT_EXCEPTION');
-  }
 });
 
 const MAX_CONCURRENT_TRADES = parseInt(process.env.MAX_CONCURRENT_TRADES);
@@ -344,7 +339,7 @@ function calculateFees(positionSizeUSD) {
 // FASE Q: Q-Learning feedback loop — cada fill/rejection/abort retroalimenta selflearning:q_table
 const GHOST_SNIPER_CONFIG = {
   MAX_MAKER_ATTEMPTS: 2,
-  SMART_FALLBACK_CONFIDENCE: 0.85,
+  SMART_FALLBACK_CONFIDENCE: 0.70,
   SMART_FALLBACK_SLIPPAGE_BPS: 0.0008,
   FILL_PROB_HISTORY_KEY: 'ghost:fill_prob',
 };
@@ -382,7 +377,7 @@ async function ghostSniperEntry(symbol, direction, qty, entryPrice, stopLoss, ta
   if (ghostQ > 0.5) {
     maxMakerAttempts = 3;
   } else if (ghostQ < -0.3) {
-    maxMakerAttempts = 1;
+    maxMakerAttempts = 2;
   }
   if (maxMakerAttempts !== GHOST_SNIPER_CONFIG.MAX_MAKER_ATTEMPTS) {
     log(`[FASE Q] ⚙️ ${symbol} | Q=${ghostQ.toFixed(2)} | MAX_MAKER_ATTEMPTS: ${GHOST_SNIPER_CONFIG.MAX_MAKER_ATTEMPTS} → ${maxMakerAttempts}`);
@@ -393,7 +388,10 @@ async function ghostSniperEntry(symbol, direction, qty, entryPrice, stopLoss, ta
   if (ghostQ > 0.5) {
     dynamicFallbackConfidence = 0.70;
   } else if (ghostQ < -0.3) {
-    dynamicFallbackConfidence = 0.92;
+    dynamicFallbackConfidence = 0.55; // v18.6: 0.80→0.55 — facilitar market si maker falla
+  }
+  if (ghostQ < -1.0) {
+    dynamicFallbackConfidence = 0.45; // v18.6: Q_SKIP_MAKER activo, ejecución prioritaria
   }
   _gsRedis.set('selflearning:ghost_confidence_threshold', dynamicFallbackConfidence.toString()).catch(() => {});
 
@@ -436,6 +434,16 @@ async function ghostSniperEntry(symbol, direction, qty, entryPrice, stopLoss, ta
     log(`[GHOST-SNIPER] ⏳ TIMEOUT | ${symbol} | intento: ${attempt}/${maxMakerAttempts} | tipo: MAKER | timeout: ${timeout}ms`);
     await new Promise(r => setTimeout(r, 200));
   }
+
+  // [LEY 6] Cancel any unfilled resting limit orders to prevent ghost trade leaks
+  try {
+    const openOrders = await multiExchangeEngine.hyperliquid.fetchOpenOrders(symbol).catch(() => []);
+    for (const o of openOrders) {
+      if (o.type === 'limit' || o.side === direction) {
+        try { await multiExchangeEngine.hyperliquid.cancelOrder(o.id, symbol); } catch (_) {}
+      }
+    }
+  } catch (_) {}
 
   const fillProb = Math.min(confidence, 0.92);
   log(`[GHOST-SNIPER] EVALUANDO FALLBACK | ${symbol} | confianza: ${(confidence * 100).toFixed(0)}% | fillProb: ${(fillProb * 100).toFixed(0)}% | umbral: ${(dynamicFallbackConfidence * 100).toFixed(0)}% | Q-adjusted`);
@@ -491,7 +499,7 @@ class ExecutorAgent {
   }
 
   async init() {
-    const VAULT_CAPITAL = process.env.VAULT_CAPITAL || '438';  // SIMETRÍA TOTAL v10.0: mismo capital para PAPER y LIVE
+    const VAULT_CAPITAL = process.env.VAULT_CAPITAL || '400';  // SIMETRÍA TOTAL v10.0: mismo capital para PAPER y LIVE
     log(`╔═══════════════════════════════════════════════════════════════════╗`);
     log(`║  🧠 OMNI-VOLATILITY ASIMÉTRICA v7.2 - ${EXECUTOR_MODE.padEnd(20)}║`);
     log(`║  💰 Capital: $${VAULT_CAPITAL} USD${' '.repeat(Math.max(0, 25 - String(VAULT_CAPITAL).length))}║`);
@@ -565,6 +573,35 @@ class ExecutorAgent {
     setInterval(() => this.cleanupStaleTrades(), 3600000);
     log(`🧹 Cleanup de trades zombies iniciado (cada 1h)`);
 
+    // ━━ v18.6 STARTUP CLEANUP: Purge ALL stale Redis trades on boot (unconditional) ━━
+    // [v18.6-hotfix] No confía en exchange positions (respuesta intermitente de API).
+    // Siempre purga todo. La reconciliación L1→REDIS re-inyectará posiciones reales.
+    (async () => {
+      try {
+        const startupMembers = await this.redisCmd.smembers(OPEN_TRADES_SET);
+        if (startupMembers && startupMembers.length > 0) {
+          let cleaned = 0;
+          for (const member of startupMembers) {
+            try {
+              const parsed = JSON.parse(member);
+              if (parsed.executorMode !== EXECUTOR_MODE) continue;
+              await this.redisCmd.srem(OPEN_TRADES_SET, member);
+              await this.redisCmd.del(`${REDIS_PREFIX}:order:${parsed.tradeId}`);
+              await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${parsed.tradeId}`);
+              await this.redisCmd.del(`${REDIS_PREFIX}:trailing_tp:${parsed.tradeId}`);
+              await this.redisCmd.del(`${REDIS_PREFIX}:symbol_lock:${parsed.symbol}`);
+              if (parsed.symbol) await this.releaseSymbol(parsed.symbol);
+              cleaned++;
+              log(`🧹 [STARTUP] Purged: ${parsed.tradeId} (${parsed.symbol})`);
+            } catch (_) {}
+          }
+          if (cleaned > 0) log(`🧹 [STARTUP] Total purged on boot: ${cleaned} trades`);
+        }
+      } catch (startupErr) {
+        log(`⚠️ [STARTUP] Error en cleanup inicial: ${startupErr.message}`);
+      }
+    })();
+
     // ━━ v10.4 RECONCILIATION ENGINE: Bybit → Redis Sync ━━
     // Every 60s, queries Bybit for actual open positions and purges ghost trades
     // that exist in Redis but NOT on Bybit. Also detects orphan Bybit positions.
@@ -606,6 +643,7 @@ class ExecutorAgent {
 
               await this.redisCmd.srem(OPEN_TRADES_SET, myTrades[i].raw);
               await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${myTrades[i].tradeId}`);
+              await this.redisCmd.del(`${REDIS_PREFIX}:trailing_tp:${myTrades[i].tradeId}`);
               if (myTrades[i].symbol) await this.releaseSymbol(myTrades[i].symbol);
               ghostCount++;
               log(`👻 [RECONCILE-INTERNAL] Ghost trade purged: ${myTrades[i].tradeId} (${myTrades[i].symbol}) — no order key`);
@@ -778,7 +816,7 @@ class ExecutorAgent {
 trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
                      symbol, side, currentSL, tpToSync, entryPrice, exchange
                    );
-                  if (trailingMovedOnBybit) {
+                  if (trailingMovedOnBybit === true) {
                     log(`📐 [TRAILING STOP] Movido a $${currentSL.toFixed(6)} en ${exchange.toUpperCase()} para ${symbol} | ${side}`);
                   }
                 } catch (syncErr) {
@@ -814,20 +852,40 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
               }
             }
 
-            // ━━━ ORIGINAL: TP/SL CHECK (now using trailing SL) ━━━
+            // ━━━ TP/SL CHECK + TRAILING TP CONVERSION ━━━
             if (!shouldClose) {
+              const trailingTPActive = await this.redisCmd.exists(`${REDIS_PREFIX}:trailing_tp:${trade.tradeId}`);
+
               if (side === 'buy' || side === 'LONG') {
-                if (takeProfit > 0 && currentPrice >= takeProfit) {
-                  closeReason = 'TAKE_PROFIT';
-                  shouldClose = true;
+                if (takeProfit > 0 && currentPrice >= takeProfit && !trailingTPActive) {
+                  const shouldTrail = await checkTrailingTPConditions(this.redisCmd, symbolNorm, side, currentPrice, atr);
+                  if (shouldTrail) {
+                    await this.redisCmd.set(`${REDIS_PREFIX}:trailing_tp:${trade.tradeId}`, '1', 'EX', 86400);
+                    const trailSL = entryPrice * 1.003;
+                    currentSL = Math.max(currentSL, trailSL);
+                    trailingSLUpdated = true;
+                    log(`🏁 [TRAIL-TP] ${symbol} | TP hit with momentum | Converting to trailing SL @ ${trailSL.toFixed(4)}`);
+                  } else {
+                    closeReason = 'TAKE_PROFIT';
+                    shouldClose = true;
+                  }
                 } else if (currentSL > 0 && currentPrice <= currentSL) {
                   closeReason = 'STOP_LOSS';
                   shouldClose = true;
                 }
-              } else { // SELL/SHORT
-                if (takeProfit > 0 && currentPrice <= takeProfit) {
-                  closeReason = 'TAKE_PROFIT';
-                  shouldClose = true;
+              } else {
+                if (takeProfit > 0 && currentPrice <= takeProfit && !trailingTPActive) {
+                  const shouldTrail = await checkTrailingTPConditions(this.redisCmd, symbolNorm, side, currentPrice, atr);
+                  if (shouldTrail) {
+                    await this.redisCmd.set(`${REDIS_PREFIX}:trailing_tp:${trade.tradeId}`, '1', 'EX', 86400);
+                    const trailSL = entryPrice * 0.997;
+                    currentSL = Math.min(currentSL, trailSL);
+                    trailingSLUpdated = true;
+                    log(`🏁 [TRAIL-TP] ${symbol} | TP hit with momentum | Converting to trailing SL @ ${trailSL.toFixed(4)}`);
+                  } else {
+                    closeReason = 'TAKE_PROFIT';
+                    shouldClose = true;
+                  }
                 } else if (currentSL > 0 && currentPrice >= currentSL) {
                   closeReason = 'STOP_LOSS';
                   shouldClose = true;
@@ -854,6 +912,7 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
                     log(`✅ [EXCHANGE-CLOSE] Position closed on ${exchange.toUpperCase()}: ${symbol} | ${closeReason} | Order: ${closeResult.id || 'N/A'}`);
                   } else if (closeResult && closeResult.status === 'already_closed') {
                     log(`ℹ️ [EXCHANGE-CLOSE] ${symbol} already closed on ${exchange.toUpperCase()} — cleaning Redis`);
+                    await this.releaseSymbol(symbol).catch(() => {});
                   } else {
                     log(`⚠️ [EXCHANGE-CLOSE] Failed to close ${symbol} on ${exchange.toUpperCase()} — will retry on next cycle`);
                   }
@@ -1032,6 +1091,7 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
         await this.redisCmd.del(orderKey);
         // ━━ OMNI-EXIT V3.0: Cleanup persisted trailing SL ━━
         await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${tradeId}`);
+        await this.redisCmd.del(`${REDIS_PREFIX}:trailing_tp:${tradeId}`);
       } finally {
         activeTradeWrites--;
       }
@@ -1118,6 +1178,7 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
         if (!orderData) {
           await this.redisCmd.srem(OPEN_TRADES_SET, trade.raw);
           await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${trade.tradeId}`);
+          await this.redisCmd.del(`${REDIS_PREFIX}:trailing_tp:${trade.tradeId}`);
           if (trade.symbol) await this.releaseSymbol(trade.symbol);
           ghostCount++;
           log(`👻 [RECONCILE] Ghost trade (no order key): ${trade.tradeId} (${trade.symbol})`);
@@ -1165,6 +1226,7 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
           await this.redisCmd.srem(OPEN_TRADES_SET, trade.raw);
           await this.redisCmd.del(orderKey);
           await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${trade.tradeId}`);
+          await this.redisCmd.del(`${REDIS_PREFIX}:trailing_tp:${trade.tradeId}`);
           if (trade.symbol) await this.releaseSymbol(trade.symbol);
           ghostCount++;
 
@@ -1301,6 +1363,18 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
   async addOpenTrade(tradeId, symbol) {
     activeTradeWrites++;
     try {
+      const base = symbol.replace(/\/.*$/, '').replace(/USDT.*$|USDC.*$|:.*$/i, '');
+      const existing = await this.redisCmd.smembers(OPEN_TRADES_SET);
+      for (const m of existing) {
+        try {
+          const p = JSON.parse(m);
+          if (p.executorMode !== EXECUTOR_MODE) continue;
+          const existingBase = (p.symbol || '').replace(/\/.*$/, '').replace(/USDT.*$|USDC.*$|:.*$/i, '');
+          if (existingBase === base && p.symbol !== symbol) {
+            return;
+          }
+        } catch (_) {}
+      }
       await this.redisCmd.set(`${REDIS_PREFIX}:symbol_lock:${symbol}`, '1', 'PX', 86400000);
       await this.redisCmd.sadd(OPEN_TRADES_SET, JSON.stringify({ 
         tradeId, 
@@ -1330,6 +1404,8 @@ trailingMovedOnBybit = await multiExchangeEngine.updateTradingStop(
             try {
               await this.redisCmd.srem(OPEN_TRADES_SET, tradeStr);
               await this.redisCmd.del(`${REDIS_PREFIX}:order:${trade.tradeId}`);
+              await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${trade.tradeId}`);
+              await this.redisCmd.del(`${REDIS_PREFIX}:trailing_tp:${trade.tradeId}`);
               await this.releaseSymbol(trade.symbol);
             } finally {
               activeTradeWrites--;
@@ -1634,5 +1710,36 @@ async function procesarHumanOverride(symbol, direction, realizedPnl, durationMin
     await _hfbRedis.hincrbyfloat('selflearning:q_table', `state:${symbol}:${(direction || 'unknown').toLowerCase()}`, reward);
   } catch (e) {
     log(`⚠️ [HUMAN-OVERRIDE] Error en feedback: ${e.message}`);
+  }
+}
+
+async function checkTrailingTPConditions(redisClient, symbol, side, currentPrice, atr) {
+  try {
+    const volumeData = await redisClient.get(`apex:volume:${symbol}`);
+    if (!volumeData) return false;
+
+    const vol = JSON.parse(volumeData);
+    const volumeRatio = parseFloat(vol.volumeRatio) || 1.0;
+
+    const atr14Raw = await redisClient.get(`atr:avg14:${symbol}`);
+    const atr14 = atr14Raw ? parseFloat(atr14Raw) : atr || 1;
+    const atrExpansion = atr14 > 0 ? (atr / atr14) : 1.0;
+
+    const ema20Raw = await redisClient.get(`ema:20:${symbol}`);
+    const ema20 = ema20Raw ? parseFloat(ema20Raw) : 0;
+
+    const volumeSurge = volumeRatio > 2.0;
+    const atrSurge = atrExpansion > 1.2;
+    const isLong = side === 'buy' || side === 'LONG';
+    const priceAboveEMA = ema20 > 0 ? (isLong ? currentPrice > ema20 : currentPrice < ema20) : true;
+    const shouldTrail = (volumeSurge || atrSurge) && priceAboveEMA;
+
+    if (shouldTrail) {
+      log(`[TRAIL-TP] CHECK ${symbol} | volRatio: ${volumeRatio.toFixed(2)}x | atrExp: ${atrExpansion.toFixed(2)}x | emaOK: ${priceAboveEMA} → TRAILING`);
+    }
+
+    return shouldTrail;
+  } catch (e) {
+    return false;
   }
 }

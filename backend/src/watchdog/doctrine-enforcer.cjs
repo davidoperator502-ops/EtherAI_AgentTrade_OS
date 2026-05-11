@@ -22,7 +22,7 @@ r.on('error', (err) => { if (!err.message.includes('ECONNREFUSED')) console.erro
 const DOCTRINE = {
   CHECK_INTERVAL_MS: 15000,
   PROBE_INTERVAL_MS: 30000,
-  MAX_CONCURRENT_TRADES: parseInt(process.env.MAX_CONCURRENT_TRADES) || 4,
+  MAX_CONCURRENT_TRADES: parseInt(process.env.MAX_CONCURRENT_TRADES) || 10,
   MAX_LEVERAGE_FLOOR: parseInt(process.env.FORCE_LEVERAGE_MINIMUM) || 3,
   DISK_AUTO_CLEAN_MAX_BYTES: 50 * 1024 * 1024,
   MEMORY_WARN_MB: 1024,

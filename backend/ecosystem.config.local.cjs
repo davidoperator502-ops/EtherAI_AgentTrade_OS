@@ -35,7 +35,7 @@ module.exports = {
         TRADE_SLIPPAGE: 0.0005,
         SHORT_BIAS: 0.70,
         RISK_PER_TRADE: 0.02,
-        VAULT_CAPITAL: 438.00,
+        VAULT_CAPITAL: 400.00,
         PAPER_MIN_POSITION_SIZE: 50.00,
         LIVE_MIN_POSITION_SIZE: 50.00,
         LIVE_TRADING: 'true',

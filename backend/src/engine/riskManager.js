@@ -401,7 +401,11 @@ async function syncTitaniumState(redisClient) {
     }
     
     // Verificar capital lock
-    checkCapitalLock(currentBalance);
+    const lockCheck = checkCapitalLock(currentBalance);
+    if (lockCheck.lockActive) {
+      await redisClient.set(KEYS.LOCKED_AMOUNT, lockedCapitalAmount.toFixed(2));
+      await redisClient.set(KEYS.LOCK_ACTIVE, 'true');
+    }
     
     console.log(`[TITANIUM] 💰 Balance final: $${currentBalance.toFixed(2)} | HWM: $${highWaterMark.toFixed(2)} | Lock: $${lockedCapitalAmount}`);
     
@@ -485,6 +489,8 @@ export {
   stairLockCore,
   // Swarm Margin Shield
   checkSwarmMarginExposure,
+  // Sector Shield
+  checkSwarmSector,
 };
 
 // 🧠 SMART FEE CALCULATOR v8.2 (INLINE - sin dependencias externas)
@@ -770,6 +776,70 @@ const SWARM_CONFIG = {
   DAILY_LOSS_LIMIT_PERCENT: -0.05,     // -5%
   DAILY_RESET_HOUR: 0,                 // 00:00 UTC
 };
+
+// ━━ SECTOR SHIELD v1.0 — Sector diversification to prevent correlated risk ━━
+const MAX_TRADES_PER_SECTOR = 2;
+
+const SECTOR_MAP = {
+  'BTC': 'Layer1', 'ETH': 'Layer1', 'SOL': 'Layer1', 'BNB': 'Layer1',
+  'ADA': 'Layer1', 'AVAX': 'Layer1', 'DOT': 'Layer1', 'NEAR': 'Layer1',
+  'APT': 'Layer1', 'SUI': 'Layer1', 'ATOM': 'Layer1', 'XRP': 'Layer1',
+  'ALGO': 'Layer1', 'FTM': 'Layer1', 'HBAR': 'Layer1', 'EGLD': 'Layer1',
+  'FLOW': 'Layer1', 'ICP': 'Layer1', 'MINA': 'Layer1', 'TON': 'Layer1',
+  'KAS': 'Layer1', 'KLAY': 'Layer1', 'HNT': 'Layer1',
+  'MATIC': 'Layer2', 'ARB': 'Layer2', 'OP': 'Layer2', 'MNT': 'Layer2',
+  'IMX': 'Layer2', 'METIS': 'Layer2', 'LRC': 'Layer2', 'STX': 'Layer2',
+  'AAVE': 'DeFi', 'UNI': 'DeFi', 'LINK': 'DeFi', 'CRV': 'DeFi',
+  'SUSHI': 'DeFi', 'CAKE': 'DeFi', 'COMP': 'DeFi', 'SNX': 'DeFi',
+  'MKR': 'DeFi', 'RUNE': 'DeFi', 'BAL': 'DeFi', 'DYDX': 'DeFi',
+  'GMX': 'DeFi', 'PENDLE': 'DeFi', 'LDO': 'DeFi', 'FXS': 'DeFi',
+  'DOGE': 'Meme', 'SHIB': 'Meme', 'PEPE': 'Meme', 'WIF': 'Meme',
+  'BONK': 'Meme', 'FLOKI': 'Meme', 'MEME': 'Meme',
+  'FET': 'AI', 'AGIX': 'AI', 'OCEAN': 'AI', 'RNDR': 'AI',
+  'AKT': 'AI', 'WLD': 'AI', 'PRIME': 'AI', 'TAO': 'AI',
+  'GALA': 'Gaming', 'SAND': 'Gaming', 'MANA': 'Gaming', 'AXS': 'Gaming',
+  'ENJ': 'Gaming', 'ILV': 'Gaming', 'YGG': 'Gaming', 'HIGH': 'Gaming',
+  'PIXEL': 'Gaming',
+  'TRB': 'Oracle', 'API3': 'Oracle', 'BAND': 'Oracle', 'DIA': 'Oracle',
+  'FIL': 'Storage', 'AR': 'Storage', 'STORJ': 'Storage', 'BLZ': 'Storage',
+  'XMR': 'Privacy', 'ZEC': 'Privacy', 'DASH': 'Privacy',
+  'INJ': 'Infra', 'GRT': 'Infra', 'LPT': 'Infra',
+  'ONDO': 'RWA', 'POLY': 'RWA',
+  'CRO': 'Exchange', 'OKB': 'Exchange', 'KCS': 'Exchange', 'GT': 'Exchange',
+  'BGB': 'Exchange',
+};
+
+function getSector(symbol) {
+  if (!symbol) return 'Other';
+  let sym = String(symbol).toUpperCase().trim();
+  sym = sym.replace(/\/USDT(:USDT)?$/, '').replace(/USDT$/, '');
+  sym = sym.replace(/\/USDC(:USDC)?$/, '').replace(/USDC$/, '');
+  return SECTOR_MAP[sym] || 'Other';
+}
+
+async function checkSwarmSector(redisClient, symbol) {
+  try {
+    const sector = getSector(symbol);
+    if (sector === 'Other') return { allowed: true, sector };
+
+    const prefix = 'executor:live';
+    const openTrades = await redisClient.smembers(`${prefix}:open_trades`) || [];
+    let sectorCount = 0;
+    for (const t of openTrades) {
+      try {
+        const trade = JSON.parse(t);
+        if (getSector(trade.symbol) === sector) sectorCount++;
+      } catch (_) {}
+    }
+    if (sectorCount >= MAX_TRADES_PER_SECTOR) {
+      console.log(`[SECTOR-SHIELD] 🛑 ${symbol} → ${sector} | ${sectorCount}/${MAX_TRADES_PER_SECTOR} sectores llenos`);
+      return { allowed: false, reason: 'SECTOR_LIMIT', sector, count: sectorCount, max: MAX_TRADES_PER_SECTOR };
+    }
+    return { allowed: true, sector, count: sectorCount };
+  } catch (e) {
+    return { allowed: true };
+  }
+}
 
 // ━━ [LEY 1] 1. SWARM: Verificar límite de posiciones — usa MODE_PREFIX para separar modos ━━
 async function checkSwarmMaxPositions(redisClient) {
@@ -1618,7 +1688,7 @@ async function calculateRiskLevels(signal) {
   // [LEY 6] Mitigación Data Bleed: reads only single-mode Titanium balance key.
 
   // Step 1: Resolve available balance (Titanium-synced or fallback to VAULT_CAPITAL)
-  const availableBalance = currentBalance > 0 ? currentBalance : parseFloat(process.env.VAULT_CAPITAL) || 438;
+  const availableBalance = currentBalance > 0 ? currentBalance : parseFloat(process.env.VAULT_CAPITAL) || 400;
   
   // Step 2: Calculate ATR factor (current volatility / baseline)
   // Baseline avgATR14: try Redis key or fallback to current ATR as baseline

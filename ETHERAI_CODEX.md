@@ -1,8 +1,8 @@
 # ETHERAI CODEX — Architectural Codex & Living Post-Mortem v2.0
 
-**Version:** v18.0-codex  
-**Date:** 2026-05-09  
-**Status:** OPERATIONAL — v18.0 GHOST SNIPER ELITE: Zero-Fee Doctrine activa  
+**Version:** v18.6-codex  
+**Date:** 2026-05-11  
+**Status:** OPERATIONAL — v18.6 GHOST SNIPER FIX: Order Book Root Cause + Calibration  
 
 ---
 
@@ -1049,6 +1049,34 @@ git revert <v10.15-commit>
 pm2 delete all && pm2 start ecosystem.config.cjs
 # El MAX_LEVERAGE volvería a 3x y KELLY_FRACTION se desactivaría
 # (el código tiene fallback a POSITION_SIZE_USD fijo si KELLY_FRACTION no está definido)
+```
+
+#### Proposal: v18.6 GHOST SNIPER CALIBRATION — Order Book Root Cause + AAR
+- **Author:** Davicho (CEO, Chief Quant Architect)
+- **Date:** 2026-05-11
+- **Affects:** LEY 10; FASE 1 (multiExchangeEngine.js, engine/executorAgent.js, agents/executorAgent.js)
+- **Status:** ACCEPTED — Desplegado en producción (Post-Combate AAR)
+
+**Context:** Post-Combate AAR reveló que el Ghost Sniper tenía 0% fill rate (146 intentos, 0 fills). Causa raíz: `fetchOrderBook()` en el handler `LIMIT_MAKER_DYNAMIC` usaba OKX (BRAIN) para datos de order book, pero los símbolos normalizados de Hyperliquid (`APT/USDC:USDC`) no existen en OKX. Toda llamada fallaba silenciosamente, y `calculateOptimalMakerPrice()` recibía `marketPrice` (precio aleatorio del ticker en el spread). Problemas adicionales: offset 8% del spread demasiado conservador, Q-Table con keys inconsistentes (`ghost:APT` vs `ghost:APTUSDT`), y lógica de fallback confidence invertida (subía el umbral cuando el sniper fallaba).
+
+**Proposed Change:**
+1. **fetchOrderBook → hyperliquid.fetchOrderBook** — Usar el order book de Hyperliquid (donde se ejecuta la orden) en vez de OKX
+2. **Offset 8% → 35%** del spread para que las órdenes maker compitan realmente
+3. **Q-Table symbol normalization** — `ghost:APTUSDT` consistente en todos los reads/writes
+4. **Offset Q negativo: 1.3x → 0.8x** — Q negativa hace más agresivo, no más conservador
+5. **Fallback confidence invertido**: Q < -0.3 → 0.55 (antes 0.80), Q < -1.0 → 0.45 (nuevo)
+6. **Reset de Q-Table corrupta** — Valores < -1.0 acumulados bajo el bug fueron eliminados
+
+**Mitigation (LEY 6):**
+- `hyperliquid.fetchOrderBook()` solo lee datos, no escribe a Redis — cero riesgo de Data Bleed
+- La normalización de Q-Table keys es puramente de lectura — no crea nuevas keys
+- Los cambios de umbral son en RAM del proceso executor — no afectan otros agentes
+
+**Rollback Plan:**
+```bash
+git revert HEAD
+pm2 delete all && pm2 start ecosystem.config.cjs
+redis-cli del metrics:ghost_maker_attempts metrics:ghost_maker_fills
 ```
 
 ---

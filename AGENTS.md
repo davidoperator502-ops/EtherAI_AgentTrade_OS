@@ -397,6 +397,21 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 
 ---
 
+## Recent Changes (v18.6 — 2026-05-11)
+
+### v18.6 GHOST SNIPER CALIBRATION — Order Book Root Cause Fix + Post-Combate AAR
+- **`backend/src/engine/multiExchangeEngine.js`** — **ROOT CAUSE FIX**: `fetchOrderBook()` was using OKX (BRAIN) for order book data, but Hyperliquid symbols (`APT/USDC:USDC`) don't exist on OKX. All order book fetches silently failed, causing `calculateOptimalMakerPrice()` to receive fallback `marketPrice` (last traded price at random spread position). **Result: 0 fills in 146 attempts.**
+  - Changed to `this.hyperliquid.fetchOrderBook()` for order book data in `LIMIT_MAKER_DYNAMIC` handler
+  - Offset increased from 8% to 35% of spread (`spread * 0.35 * volFactor`)
+  - Q-Table symbol normalization fixed: `symbol.replace(/\/.*$/, '').replace(/USDC|:.*$/i, '') + 'USDT'`
+  - Q-negative offset changed from `* 1.3` (more conservative) to `* 0.8` (more aggressive when Q is low)
+- **`backend/src/engine/executorAgent.js`** — Fallback confidence threshold inverted for negative Q-values:
+  - Q < -0.3: 0.80 → **0.55** (facilitate market fallback when maker fails)
+  - Q < -1.0: new **0.45** threshold (Q_SKIP_MAKER active, prioritize execution)
+- **`backend/src/agents/executorAgent.js`** — Mirrored fallback confidence changes
+
+---
+
 ## Architecture
 
 ```

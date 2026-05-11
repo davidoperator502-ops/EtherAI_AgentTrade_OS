@@ -246,16 +246,16 @@ class AnalystAgent {
       
       if (ranked.length >= 10) {
         const totalAssets = ranked.length / 2;
-        // FIXED: Expanded from Top 30% to Top 50% for higher frequency
-        const top50Count = Math.max(1, Math.ceil(totalAssets * 0.5)); // top 50% de pares
+        // [v18.3 SCALING] Expanded from Top 50% to Top 70% for higher throughput
+        const topCount = Math.max(1, Math.ceil(totalAssets * 0.7)); // top 70% de pares
         const top50Symbols = [];
         for (let i = 0; i < ranked.length; i += 2) {
           top50Symbols.push(ranked[i]);
-          if (top50Symbols.length >= top50Count) break;
+          if (top50Symbols.length >= topCount) break;
         }
         const isTop50 = top50Symbols.includes(symbol);
         if (!isTop50) {
-          log(`🚫 [BARRERA VOL] ${symbol} NO está en Top 50% ATR (ranked: ${totalAssets} activos, corte: top ${top50Count})`);
+          log(`🚫 [BARRERA VOL] ${symbol} NO está en Top 50% ATR (ranked: ${totalAssets} activos, corte: top ${topCount})`);
         }
         return isTop50;
       }
@@ -273,8 +273,8 @@ class AnalystAgent {
       if (!price) return true;
 
       const atrPercent = (atr / parseFloat(price)) * 100;
-      // Threshold: ATR debe ser >= 1.5% del precio (volatilidad suficiente)
-      const passes = atrPercent >= 1.5;
+      // [v18.3 SCALING] Threshold relaxed: 1.5% → 1.0% to allow more signals in low-volatility markets
+      const passes = atrPercent >= 1.0;
       if (!passes) {
         log(`🚫 [BARRERA VOL] ${symbol} ATR%=${atrPercent.toFixed(2)}% < 1.5% mínimo`);
       }
