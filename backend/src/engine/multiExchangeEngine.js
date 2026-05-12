@@ -192,7 +192,7 @@ class MultiExchangeEngine {
     } catch (_) { return 0; }
   }
 
-  calculateOptimalMakerPrice(side, bestBid, bestAsk, volatility, orderbookImbalance = 0, qValue = 0) {
+  calculateOptimalMakerPrice(symbol, side, bestBid, bestAsk, volatility, orderbookImbalance = 0, qValue = 0) {
     const spread = bestAsk - bestBid;
     if (spread <= 0) return side === 'buy' ? bestBid : bestAsk;
 
@@ -200,11 +200,12 @@ class MultiExchangeEngine {
     if (qValue < -1.0) return null;
 
     let volFactor = Math.max(0.2, 1 - Math.min(volatility * 10, 0.8));
-    // [v19.2] HYBRID OFFSET: absoluto para tight spreads, porcentual para wide
+    // [v19.4] HYBRID OFFSET & ZERO-FEE RADAR: absoluto para tight spreads, porcentual para wide
     let baseOffset;
+    let currentTickSize = 0;
     if (spread < 0.0005) {
-      const tickSize = bestAsk > 1000 ? 0.1 : bestAsk > 100 ? 0.01 : bestAsk > 1 ? 0.001 : bestAsk > 0.1 ? 0.0001 : 0.00001;
-      baseOffset = tickSize * 3;
+      currentTickSize = bestAsk > 1000 ? 0.1 : bestAsk > 100 ? 0.01 : bestAsk > 1 ? 0.001 : bestAsk > 0.1 ? 0.0001 : 0.00001;
+      baseOffset = currentTickSize * 1; // v19.4: 3→1 tick — 3 ticks cruza el spread en mercados líquidos
     } else {
       baseOffset = spread * 0.35 * volFactor;
     }
@@ -215,6 +216,9 @@ class MultiExchangeEngine {
     } else if (qValue < -0.3) {
       baseOffset *= 0.8; // v18.6: 1.3→0.8 — Q negativa no debe hacer más conservador, al revés
     }
+
+    // [v19.4] ZERO-FEE RADAR: debug logging obligatorio
+    console.log(`📡 [ZERO-FEE RADAR] ${symbol.replace('/USDC:USDC', 'USDT')} | Bid: $${bestBid.toFixed(4)} | Ask: $${bestAsk.toFixed(4)} | Spread: ${(spread * 100 / ((bestBid + bestAsk) / 2)).toFixed(3)}% | TickSize: $${currentTickSize || 'N/A'} | Offset: $${baseOffset.toFixed(4)}`);
 
     let imbalanceSkew = 0;
     if (Math.abs(orderbookImbalance) > 0.3) {
@@ -381,7 +385,7 @@ class MultiExchangeEngine {
         const bestAsk = ob.asks?.[0]?.[0] || 0;
         volatility = (atrValue > 0 && marketPrice > 0) ? atrValue / marketPrice : 0.01;
         imbalance = this._calcImbalance(ob);
-        makerPrice = this.calculateOptimalMakerPrice(side, bestBid, bestAsk, volatility, imbalance, ghostQ);
+        makerPrice = this.calculateOptimalMakerPrice(symbol, side, bestBid, bestAsk, volatility, imbalance, ghostQ);
       } catch (_) {
         makerPrice = price || marketPrice;
       }

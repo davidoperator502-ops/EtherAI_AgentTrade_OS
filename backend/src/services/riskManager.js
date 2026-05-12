@@ -1546,8 +1546,8 @@ async function calculateRiskLevels(signal) {
   const atrVolatilityPct = (atr / price) * 100; // ATR as percentage of price
   if (atrVolatilityPct < ATR_MIN_VOLATILITY_PCT) {
     const FEE_TAKER_LOCAL = parseFloat(process.env.TRADE_FEE_TAKER) || 0.00055;
-    const leverageForCalc = parseFloat(refined?.leverage) || parseFloat(process.env.MAX_LEVERAGE) || 10;
-    const positionForCalc = parseFloat(refined?.positionSizeUSD) || parseFloat(process.env.POSITION_SIZE_USD) || 50;
+    const leverageForCalc = parseFloat(process.env.MAX_LEVERAGE) || 10;
+    const positionForCalc = parseFloat(process.env.POSITION_SIZE_USD) || 50;
     const feeRoundTrip = positionForCalc * leverageForCalc * FEE_TAKER_LOCAL * 2;
     const projectedMove = positionForCalc * (atr / price);
     const minProfitNeeded = feeRoundTrip * 3.0;

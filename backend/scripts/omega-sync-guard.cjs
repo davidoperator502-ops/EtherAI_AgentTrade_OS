@@ -139,7 +139,7 @@ function extractOpen(positions) {
       positive(markPrice, entryPrice) * size
     );
 
-    if (positive(notional, 0) < 1.0) continue; // [v18.6] Dust filter: skip positions < $1
+    if (positive(notional, 0) < 5.0) continue; // [v19.7] Dust filter: skip positions < $5
 
     out.push({
       symbol,
@@ -228,8 +228,18 @@ function adoptedObjectFromPosition(pos, atr) {
   };
 }
 
-async function ensureExecutorMirror(redis, trade) {
+async function ensureExecutorMirror(redis, trade, logFn) {
   const symbol = canonical(trade.symbol);
+
+  // [v19.7] Anti-ghost circuit breaker: max 3 mirror attempts/hora por símbolo
+  const attemptKey = `guard:mirror_attempt:${symbol}`;
+  const attempts = parseInt(await redis.get(attemptKey) || '0', 10);
+  if (attempts >= 3) {
+    const logFn2 = logFn || log;
+    logFn2(`⏭️ [MIRROR] Saltado (${attempts} intentos/hora): ${symbol} — ghost blocklist activo`);
+    return false;
+  }
+
   const member = JSON.stringify({
     tradeId: trade.tradeId,
     symbol,
@@ -263,6 +273,10 @@ async function ensureExecutorMirror(redis, trade) {
     redis.set(`${MODE_PREFIX}:order:${trade.tradeId}`, JSON.stringify(order)),
     redis.set(`${MODE_PREFIX}:symbol_lock:${symbol}`, '1', 'PX', 86400000),
   ]);
+
+  // [v19.7] Increment mirror attempt counter with 1h sliding window
+  await redis.set(attemptKey, String(attempts + 1), 'EX', 3600);
+  return true;
 }
 
 async function loop(clients) {
@@ -292,8 +306,8 @@ async function loop(clients) {
     for (const pos of hlOpen) {
       if (!pending.bySymbol.has(pos.canonical)) {
         const notional = positive(pos.notional, pos.entryPrice * pos.size);
-        // [v19.3] Anti-fantasma: skip micro-posiciones residuales
-        if (!notional || notional < 3.0) {
+        // [v19.7] Anti-fantasma: skip micro-posiciones residuales (< $10)
+        if (!notional || notional < 10.0) {
           log(`⏭️ [ADOPT] Saltado (micro-fantasma): ${pos.symbol} — notional $${(notional || 0).toFixed(2)}`);
           continue;
         }
@@ -318,8 +332,8 @@ async function loop(clients) {
       const symbol = row.symbol;
       const trade = row.trade;
       if (!openSet.bySymbol.has(symbol)) {
-        await ensureExecutorMirror(redis, trade);
-        mirrored++;
+        const mirroredNow = await ensureExecutorMirror(redis, trade, log);
+        if (mirroredNow) mirrored++;
       }
       const lockKey = `${MODE_PREFIX}:symbol_lock:${symbol}`;
       const lockExists = await redis.exists(lockKey);

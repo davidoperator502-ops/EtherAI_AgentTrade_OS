@@ -1,0 +1,7 @@
+{
+  "metrics:ghost_q_rejection": 7,
+  "metrics:ghost_q_abort": 6,
+  "metrics:ghost_maker_attempts": 28,
+  "metrics:ghost_smart_fallbacks": 7,
+  "metrics:ghost_aborts": 6
+}

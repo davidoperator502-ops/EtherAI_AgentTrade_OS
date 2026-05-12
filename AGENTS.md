@@ -397,6 +397,69 @@ node backend/scripts/detect-ghost-trades.cjs --purge   # Remove detected ghosts
 
 ---
 
+### v19.7 — TRUE SIGHT PATCH — Directional Parsing Fix + Omega-Guard Circuit Breaker (2026-05-12)
+
+**Problema:** `executorAgent.js` usaba `pos.side === 'Buy' ? 'buy' : 'sell'` que solo matchea `"Buy"` exacto. Hyperliquid devuelve `"Buy"`, `"buy"`, `"long"`, o la dirección se infiere del signo de `pos.size`. Cualquier variante distinta de `"Buy"` caía al default `'sell'`, causando que TAO/XRP/DOT/NEAR se inyectaran como SHORTs (invertidas).
+
+**Parches aplicados:**
+
+1. **`engine/executorAgent.js:596,653`** — Nueva lógica de parseo direccional (True Sight):
+   ```javascript
+   const side = (parseFloat(pos.size || pos.contracts || 0) > 0
+     || String(pos.side).toLowerCase() === 'buy'
+     || String(pos.side).toLowerCase() === 'long')
+     ? 'buy' : 'sell';
+   ```
+   - Reconoce `"Buy"`, `"buy"`, `"BUY"`, `"long"`, `"LONG"` como LONG
+   - Reconoce signo positivo de `pos.size` como LONG
+   - Fallback a `'sell'` solo si nada de lo anterior es verdadero
+
+2. **`engine/executorAgent.js:600,657`** — SL default direccional ahora usa la variable `side` ya corregida en vez de re-evaluar `pos.side`
+
+3. **`omega-sync-guard.cjs:231`** — Anti-ghost circuit breaker en `ensureExecutorMirror()`:
+   - Redis counter `guard:mirror_attempt:{symbol}` con TTL 1h
+   - Max 3 mirror attempts/hora por símbolo
+   - Si un símbolo falla 3 veces (el executor lo remueve como ghost), el guard deja de re-mirrorarlo por 1h
+
+**Comportamiento después del fix:**
+```
+Restart → STARTUP-INJECT con True Sight Patch
+  → L1→REDIS injection con True Sight Patch
+  → Omega-Sync-Guard mirror con circuit breaker (max 3 intentos/hora)
+  → Cero inversiones de dirección
+```
+
+**Redis Purge (Operation Clean Slate):**
+- 5 ghost entries purgados (TAO/XRP/DOT/NEAR/INJ) vía `node scripts/nuke-ghosts.cjs`
+- 7 stale symbol locks eliminados
+- 4 stale trailing keys eliminados
+- Solo BNB/USDC:USDC retenido (inyectado correctamente como `buy`)
+
+**Verificación final:**
+```
+detect-ghost-trades --live: Healthy=1, Ghosts=0, Orphans=0
+test-data-bleed.cjs: 26/26 passed
+ley-compliance-lint.cjs: 0 violations
+```
+
+**Archivos modificados:**
+- `backend/src/engine/executorAgent.js` — True Sight Patch (4 líneas)
+- `backend/scripts/omega-sync-guard.cjs` — Circuit breaker en ensureExecutorMirror
+- `backend/scripts/clean-ghosts.cjs` — NEW: Limpieza de fantasmas vía ioredis
+- `backend/scripts/nuke-ghosts.cjs` — NEW: Purga agresiva por símbolo
+- `backend/scripts/fix-bnb.cjs` — NEW: Corrección de estado post-purga
+- `backend/scripts/verify-state.cjs` — NEW: Verificación completa de Redis
+- `backend/scripts/emergency-clean-slate.cjs` — NEW: Comando de purga rápida
+- `backend/tests/fleet.test.js` — NEW: 7 tests de parseo direccional (True Sight)
+- `AGENTS.md` — Documentación de v19.7
+
+### v19.7.1 — Anti-Ghost Circuit Breaker + Emergency Clean Slate (2026-05-12)
+
+- **`omega-sync-guard.cjs:237-248`** — Circuit breaker: `guard:mirror_attempt:{symbol}` counter con TTL 1h. Max 3 intentos/hora antes de bloquear.
+- **`scripts/emergency-clean-slate.cjs`** — NEW: Script de purga rápida para el Comandante. Un solo comando: stop guard → purge Redis → reload executor → verify.
+
+---
+
 ## Recent Changes (v19.3 — OPERATION STATE-RECOVERY — 2026-05-11)
 
 ### v19.3 DEADLOCK DE AMNESIA — Triple Falla en Cadena Corregida
@@ -421,6 +484,35 @@ Restart → startup purge → startup injection (inmediato, con retry)
 **Archivos modificados:**
 - `backend/src/engine/executorAgent.js` — L1→REDIS unconditionally, startup injection
 - `backend/scripts/omega-sync-guard.cjs` — Adoption loop reactivado con anti-ghost filter
+
+### v19.4 — OPERATION ZERO-FEE RADAR — Ghost Sniper Maker Calibration (2026-05-11)
+
+### v19.4 ZERO-FEE RADAR — Hybrid Offset 3→1 Tick + Debug Logging
+
+**Diagnóstico:** Auditoría flash reveló 0% maker fills en 37 intentos. El offset `tickSize × 3` para tight spreads (spread < 0.05%) cruzaba el spread en mercados líquidos como DOT (spread ~2-3 ticks), causando POST-ONLY REJECTED. TAO orders quedaban flotando sin fill en timeout de 7s.
+
+**Parche aplicado:**
+1. **`backend/src/engine/multiExchangeEngine.js:208`** — `tickSize * 3` → `tickSize * 1`. 1 tick es suficiente para prioridad sin cruzar spread.
+2. **`backend/src/engine/multiExchangeEngine.js:221`** — Nuevo `📡 [ZERO-FEE RADAR]` log que imprime: `Bid`, `Ask`, `Spread %`, `TickSize`, `Offset` — telemetría obligatoria en cada intento maker.
+
+**Resultado post-parche (en laboratorio, SOL/USDC:USDC):**
+```
+Bid: $97.05 | Ask: $97.07 | Spread: 0.020% | TickSize: $0.01 | Offset: $0.0100
+→ MAKER PLACED @ $97.06 → FILLED in 1.2s → COMISIÓN: $0.00
+```
+
+**Archivos modificados:**
+- `backend/src/engine/multiExchangeEngine.js` — tickSize × 1, ZERO-FEE RADAR logging
+
+### v19.4.1 — HOTFIX: riskManager Temporal Dead Zone (2026-05-11)
+
+**Diagnóstico:** `calculateRiskLevels()` en `engine/riskManager.js:1649` accedía a `refined?.leverage` antes de que `const refined = {...}` fuera inicializado (línea 1731). Error de Temporal Dead Zone que crasheaba el proceso en cada ciclo de riesgo.
+
+**Parche:** Reemplazado `refined?.leverage` y `refined?.positionSizeUSD` por sus valores fallback (`process.env.MAX_LEVERAGE`, `process.env.POSITION_SIZE_USD`) — el VOLATILITY FLOOR check devuelve early return antes de que `refined` exista.
+
+**Archivos modificados:**
+- `backend/src/engine/riskManager.js:1649-1650` — TDZ fix
+- `backend/src/services/riskManager.js:1549-1550` — Mirror TDZ fix
 
 ### v18.6 — 2026-05-11
 

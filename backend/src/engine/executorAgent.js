@@ -591,16 +591,29 @@ class ExecutorAgent {
             for (const pos of exchangePositions) {
               const posBase = pos.symbol.replace(/\/.*$/, '').replace(/USDT.*$|USDC.*$|:.*$/i, '');
               const estimatedValue = parseFloat(pos.entryPrice || 0) * parseFloat(pos.size || 0);
-              if (estimatedValue < 1.0) continue;
+              if (estimatedValue < 5.0) {
+                await this.redisCmd.set(`${REDIS_PREFIX}:no_reinject:${posBase}`, '1', 'PX', 21600000);
+                log(`🔧 [STARTUP-INJECT] Saltado (polvo<$5): ${pos.symbol} — valor $${estimatedValue.toFixed(2)}`);
+                continue;
+              }
+              const noReinjectKey = `${REDIS_PREFIX}:no_reinject:${posBase}`;
+              if (await this.redisCmd.exists(noReinjectKey)) {
+                log(`🔧 [STARTUP-INJECT] Saltado (no_reinject): ${pos.symbol}`);
+                continue;
+              }
               const tradeId = 'live-inject-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6);
-              const side = pos.side === 'Buy' ? 'buy' : 'sell';
+              const side = (parseFloat(pos.size || pos.contracts || 0) > 0 || String(pos.side).toLowerCase() === 'buy' || String(pos.side).toLowerCase() === 'long') ? 'buy' : 'sell';
               const entryPrice = parseFloat(pos.entryPrice || 0);
-              const order = { symbol: pos.symbol, side, entryPrice, stopLoss: 0, takeProfit: 0, size: parseFloat(pos.size || 0), exchange: 'hyperliquid' };
+              const rawSl = parseFloat(pos.stopLoss || pos.sl || 0);
+              const rawTp = parseFloat(pos.takeProfit || pos.tp || 0);
+              const sl = rawSl !== 0 ? rawSl : (side === 'buy' ? entryPrice * 0.97 : entryPrice * 1.03);
+              const tp = rawTp !== 0 ? rawTp : (side === 'buy' ? entryPrice * 1.009 : entryPrice * 0.991);
+              const order = { symbol: pos.symbol, side, entryPrice, stopLoss: sl, takeProfit: tp, size: parseFloat(pos.size || 0), exchange: 'hyperliquid' };
               await this.redisCmd.set(`${REDIS_PREFIX}:order:${tradeId}`, JSON.stringify(order));
               await this.redisCmd.sadd(OPEN_TRADES_SET, JSON.stringify({ tradeId, symbol: pos.symbol, executorMode: 'LIVE' }));
               await this.redisCmd.set(`${REDIS_PREFIX}:symbol_lock:${pos.symbol}`, '1', 'PX', 86400000);
               injected++;
-              log(`🔧 [STARTUP-INJECT] Inyectado: ${pos.symbol} ${side} | Entry: ${entryPrice}`);
+              log(`🔧 [STARTUP-INJECT] Inyectado: ${pos.symbol} ${side} | Entry: ${entryPrice} | SL: ${sl}`);
             }
             if (injected > 0) log(`✅ [STARTUP-INJECT] ${injected} posiciones recuperadas desde Hyperliquid en boot`);
           }
@@ -646,14 +659,22 @@ class ExecutorAgent {
               if (redisBases.has(posBase)) continue;
 
               const tradeId = 'live-inject-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6);
-              const side = pos.side === 'Buy' ? 'buy' : 'sell';
+              const side = (parseFloat(pos.size || pos.contracts || 0) > 0 || String(pos.side).toLowerCase() === 'buy' || String(pos.side).toLowerCase() === 'long') ? 'buy' : 'sell';
               const entryPrice = parseFloat(pos.entryPrice || pos.avgPrice || 0);
-              const sl = parseFloat(pos.stopLoss || pos.sl || 0);
-              const tp = parseFloat(pos.takeProfit || pos.tp || 0);
+              const rawSl = parseFloat(pos.stopLoss || pos.sl || 0);
+              const rawTp = parseFloat(pos.takeProfit || pos.tp || 0);
+              const sl = rawSl !== 0 ? rawSl : (side === 'buy' ? entryPrice * 0.97 : entryPrice * 1.03);
+              const tp = rawTp !== 0 ? rawTp : (side === 'buy' ? entryPrice * 1.009 : entryPrice * 0.991);
               const size = parseFloat(pos.size || pos.contracts || 0);
               const estimatedValue = entryPrice * size;
-              if (estimatedValue < 1.0) {
-                log(`🔧 [L1→REDIS] Saltado (polvo): ${pos.symbol} — valor $${estimatedValue.toFixed(2)}`);
+              if (estimatedValue < 5.0) {
+                log(`🔧 [L1→REDIS] Saltado (polvo<$5): ${pos.symbol} — valor $${estimatedValue.toFixed(2)}`);
+                await this.redisCmd.set(`${REDIS_PREFIX}:no_reinject:${posBase}`, '1', 'PX', 21600000);
+                continue;
+              }
+              const noReinjectKey = `${REDIS_PREFIX}:no_reinject:${posBase}`;
+              if (await this.redisCmd.exists(noReinjectKey)) {
+                log(`🔧 [L1→REDIS] Saltado (no_reinject): ${pos.symbol}`);
                 continue;
               }
 
@@ -765,8 +786,12 @@ class ExecutorAgent {
                   await this.redisCmd.del(`${REDIS_PREFIX}:trailing_sl:${parsed.tradeId}`);
                   await this.redisCmd.del(`${REDIS_PREFIX}:trailing_tp:${parsed.tradeId}`);
                   if (parsed.symbol) await this.releaseSymbol(parsed.symbol);
+                  const baseForNoReinject = (parsed.symbol || '').replace(/\/.*$/, '').replace(/USDT.*$|USDC.*$|:.*$/i, '');
+                  if (baseForNoReinject) {
+                    await this.redisCmd.set(`${REDIS_PREFIX}:no_reinject:${baseForNoReinject}`, '1', 'PX', 21600000);
+                  }
                   cleanedCount++;
-                  log(`🧹 [RECONCILE] Stale trade purged: ${parsed.tradeId} (${parsed.symbol}) — no position on exchange`);
+                  log(`🧹 [RECONCILE] Stale trade purged: ${parsed.tradeId} (${parsed.symbol}) — no position on exchange + no_reinject`);
                 }
               }
             }
